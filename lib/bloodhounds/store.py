@@ -20,6 +20,24 @@ class DataError(Exception):
     """A state file is unreadable or malformed; exit 1."""
 
 
+# The shape of findings.json and snapshot.json. It changes whenever their shape does, and a file of another schema is
+# refused rather than misread.
+SCHEMA = 2
+
+
+def schema_refusal(shown_path):
+    return ("{} is not a schema {} file, the only kind this version of claude-bloodhounds reads. Delete it and scan "
+            "again.".format(shown_path, SCHEMA))
+
+
+class SchemaError(DataError):
+    """findings.json or snapshot.json was written in another shape than SCHEMA; exit 1."""
+
+    def __init__(self, path):
+        super().__init__("bloodhounds: " + schema_refusal(path))
+        self.path = path
+
+
 class ScanBusy(Exception):
     """Another scan holds the lock; exit 3."""
 
@@ -104,6 +122,14 @@ def read_json(path):
         return None
     except ValueError as error:
         raise DataError("bloodhounds: {} is not valid JSON: {}".format(path, error))
+
+
+def read_state(path):
+    """findings.json or snapshot.json, or None when it does not exist; SchemaError when it is not of SCHEMA."""
+    doc = read_json(path)
+    if doc is not None and (not isinstance(doc, dict) or doc.get("schema") != SCHEMA):
+        raise SchemaError(path)
+    return doc
 
 
 def plugin_version(root):

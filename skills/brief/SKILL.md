@@ -22,8 +22,10 @@ changes unless the user approves it here.
 
 ## Steps
 
-1. Read `findings.json`. If the file is missing, or `generated_at` is over 26 h old, run the scan first
-   (about a minute; Bash timeout 600000 ms):
+1. Read `findings.json`. If its `schema`, or that of `snapshot.json`, is not 2, another version of
+   claude-bloodhounds wrote the file: read no further, and tell the user to delete it and scan again. If
+   the file is missing, or `generated_at` is over 26 h old, run the scan first (about a minute; Bash
+   timeout 600000 ms):
 
    ```bash
    BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan

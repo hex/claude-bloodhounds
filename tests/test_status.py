@@ -154,6 +154,43 @@ class StatusTest(ScanCase):
             "so it must be yours: set BLOODHOUNDS_DATA_DIR to a folder you own.\n").format(shared.st_uid, os.getuid()))
         self.assertEqual(os.stat("/tmp").st_mode, shared.st_mode)
 
+    def test_a_findings_file_of_another_schema_is_refused_by_every_reader(self):
+        self.mac.brew_vulns([formula("examplelib", "1.0.0", [vuln("CVE-2099-0801", "HIGH", fixed=["1.0.1"])])])
+        self.scan()
+        path = os.path.join(self.data, "findings.json")
+        # The shape an earlier build wrote: schema 1, and brew-vuln findings without their formula.
+        earlier = json.loads(self.read("findings.json"))
+        earlier["schema"] = 1
+        for item in earlier["findings"]:
+            del item["formula"]
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(earlier, handle)
+        snapshot_written = os.stat(os.path.join(self.data, "snapshot.json")).st_mtime_ns
+        refusal = "{} is not a schema 2 file, the only kind this version of claude-bloodhounds reads. Delete it and scan again."
+
+        result = self.cli("status", env={"HOME": self.tmp})
+
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(json.loads(result.stdout), {
+            "systemMessage": "claude-bloodhounds: " + refusal.format("~/data/findings.json"),
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": "claude-bloodhounds cannot read ~/data/findings.json, which is not a schema 2 file. "
+                                     "Offer to delete it and run /claude-bloodhounds:scan.",
+            },
+        })
+
+        from bloodhounds.store import SchemaError
+        with self.assertRaises(SchemaError) as raised:
+            self.scan(now=NOW + timedelta(hours=1))
+        self.assertEqual(str(raised.exception), "bloodhounds: " + refusal.format(path))
+        self.assertEqual(os.stat(os.path.join(self.data, "snapshot.json")).st_mtime_ns, snapshot_written)
+
+        result = self.cli("suppress", "brew-vuln:examplelib:CVE-2099-0801", "--reason", "accepted", "--days", "7")
+
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "bloodhounds: " + refusal.format(path) + "\n"))
+        self.assertFalse(os.path.exists(os.path.join(self.data, "suppressions.json")))
+
     def test_status_runs_no_collector(self):
         self.scan()
         os.remove(os.path.join(self.data, "snapshot.json"))

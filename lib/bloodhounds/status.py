@@ -7,7 +7,7 @@ import os
 import re
 
 from .analyze import SEVERITIES, upgrade_counts
-from .store import home_relative, parse_time, read_json
+from .store import SCHEMA, SchemaError, home_relative, parse_time, read_state, schema_refusal
 
 STALE_HOURS = 26
 CONTEXT_LIMIT = 800
@@ -59,7 +59,15 @@ def hook_output(system_message, context):
 def render(data_dir, now, home):
     """The hook's JSON object, or None when there is nothing new and the report is fresh."""
     report = os.path.join(data_dir, "report.md")
-    doc = read_json(os.path.join(data_dir, "findings.json"))
+    findings = os.path.join(data_dir, "findings.json")
+    try:
+        doc = read_state(findings)
+    except SchemaError:
+        shown = home_relative(findings, home)
+        return hook_output(
+            "claude-bloodhounds: " + schema_refusal(shown),
+            "claude-bloodhounds cannot read {}, which is not a schema {} file. Offer to delete it and run "
+            "/claude-bloodhounds:scan.".format(shown, SCHEMA))
     if doc is None or not os.path.exists(report):
         return hook_output(
             "claude-bloodhounds: no scan report yet. Run {}.".format(SCAN_OR_SCHEDULE),

@@ -2,7 +2,7 @@
 import os
 from datetime import timedelta
 
-from .store import DataError, UsageError, format_time, parse_time, read_json, write_json
+from .store import DataError, UsageError, format_time, parse_time, read_json, read_state, write_json
 
 MAX_DAYS = 365
 
@@ -29,7 +29,7 @@ def load(data_dir):
 
 
 def add(data_dir, fingerprint, reason, days, now):
-    findings = read_json(os.path.join(data_dir, "findings.json"))
+    findings = read_state(os.path.join(data_dir, "findings.json"))
     known = {f["fingerprint"] for f in findings["findings"]} if findings else set()
     if fingerprint not in known:
         raise UsageError("bloodhounds: the last scan has no finding {!r}; copy the fingerprint from report.md".format(fingerprint))

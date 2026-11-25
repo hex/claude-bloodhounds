@@ -5,7 +5,7 @@ Every function here is pure: the scan passes in what it read and writes what com
 import re
 from datetime import timedelta
 
-from .store import format_time, parse_time
+from .store import SCHEMA, format_time, parse_time
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 FIRST_RUN_KEV_DAYS = 7
@@ -446,7 +446,7 @@ def analyze(snapshot, kev, epss, previous, suppressions, now, report_path):
     counts["suppressed"] = sum(1 for f in found if f["status"] == "suppressed")
     counts["resolved"] = len(resolved)
     return {
-        "schema": 1,
+        "schema": SCHEMA,
         "generated_at": format_time(now),
         "snapshot_taken_at": snapshot["taken_at"],
         "report_path": report_path,

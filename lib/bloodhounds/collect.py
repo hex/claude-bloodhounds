@@ -12,7 +12,7 @@ import signal
 import subprocess
 from xml.parsers.expat import ExpatError
 
-from .store import format_time
+from .store import SCHEMA, format_time
 
 ARD_FLAG = "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd"
 SHARING_LABELS = (
@@ -510,7 +510,7 @@ def parse_vulns(doc, errors):
 def take_snapshot(sources, now):
     errors = Errors()
     snapshot = {
-        "schema": 1,
+        "schema": SCHEMA,
         "taken_at": format_time(now),
         "os": collect_os(sources, errors),
         "pending_updates": collect_pending_updates(sources, errors),

@@ -262,4 +262,4 @@ The scan reaches two hosts: the KEV catalog at `www.cisa.gov` and the EPSS API a
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
 | A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`; `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
-| "is not a schema 1 findings file" | Move `findings.json` aside; the next scan starts over and reports everything as new. |
+| "is not a schema 2 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again; the next scan starts over and reports everything as new. |
