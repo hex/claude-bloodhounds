@@ -19,7 +19,8 @@ GENERIC_WORDS = frozenset((
     "components", "engine", "runtime", "agent", "http", "https", "internet",
 ))
 DISTINCTIVE_LENGTH = 4
-# An Apple entry whose product names one of these, or Apple's "Multiple Products", concerns software every Mac has.
+# An Apple entry whose product names one of these concerns software every Mac has. Multiple Products is Apple's name
+# for an entry that spans its systems.
 APPLE_MAC_PRODUCTS = ("macos", "os x", "safari", "webkit", "xcode", "multiple products")
 APPLE_MATCH = "macOS, Safari, WebKit or Xcode (compare with this Mac's macOS version, its apps and pending updates)"
 
