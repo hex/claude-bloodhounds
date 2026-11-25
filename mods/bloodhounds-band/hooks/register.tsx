@@ -97,11 +97,13 @@ export const register: Register = on => {
       shown.open.length === 0 ? 'nothing open' : others.length === 0 ? 'open' : `${critical === undefined ? '' : '· '}${others.join(' · ')} open`
     const isStale = shown.ageHours >= STALE_HOURS
     // One line: on a narrow terminal the counts are cut at their end, and the label and Brief keep their width.
+    // A stale age leads, so its warning survives the cut.
     return (
       <Box flexDirection="row" gap={1}>
         {label}
         <Box flexShrink={1}>
           <Text wrap="truncate-end">
+            {isStale ? <Text color={STALE_YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
             {critical === undefined ? null : <Text weight="bold">{`${critical.count} critical `}</Text>}
             <Text dimColor>{open}</Text>
             {shown.newFindings > 0 ? <Text weight="bold">{` · ${shown.newFindings} new`}</Text> : null}
@@ -110,11 +112,7 @@ export const register: Register = on => {
                 {` · ${plural(shown.newKev, 'new KEV entry', 'new KEV entries')} (${plural(shown.kevMatches, 'possible match', 'possible matches')})`}
               </Text>
             ) : null}
-            {isStale ? (
-              <Text color={STALE_YELLOW}>{` · scanned ${shown.ageHours} h ago`}</Text>
-            ) : (
-              <Text dimColor>{` · scanned ${shown.ageHours} h ago`}</Text>
-            )}
+            {isStale ? null : <Text dimColor>{` · scanned ${shown.ageHours} h ago`}</Text>}
           </Text>
         </Box>
         <Box flexShrink={0}>

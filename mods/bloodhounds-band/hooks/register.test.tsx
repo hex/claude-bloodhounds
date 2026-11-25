@@ -137,7 +137,7 @@ test('a report with nothing open says so', async ($, on) => {
   expect((await bandNow($))[1]?.text).toBe('nothing open · scanned 0 h ago')
 })
 
-test('a scan 26 hours old shows its age in yellow, and the band moves the age on each minute', async ($, on) => {
+test('a scan 26 hours old shows its age in yellow at the front of the row, and the band moves the age on each minute', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS + 25 * HOUR_MS + 59 * MINUTE_MS })
   const { write } = world(on)
   write(findings({ new_kev: [] }))
@@ -146,7 +146,9 @@ test('a scan 26 hours old shows its age in yellow, and the band moves the age on
 
   await clock.advance(MINUTE_MS)
 
-  expect((await bandNow($)).at(-1)).toEqual({ text: ' · scanned 26 h ago', color: 'warning', weight: undefined, dimColor: undefined })
+  const stale = await bandNow($)
+  expect(stale[1]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open · 118 new')
+  expect(stale[2]).toEqual({ text: 'scanned 26 h ago · ', color: 'warning', weight: undefined, dimColor: undefined })
 })
 
 test('a new scan written while the session runs shows on the next poll', async ($, on) => {

@@ -172,8 +172,8 @@ KEV entries and their possible matches, and how many hours ago the scan ran.
 bloodhounds 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ]
 ```
 
-The label is in Claude Code's red. A critical count shows in bold, and the age turns yellow once
-the scan is over 26 h old. Brief runs `/claude-bloodhounds:brief`. With no report yet the row says
+The label is in Claude Code's red. A critical count shows in bold. Once the scan is over 26 h old its
+age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`. With no report yet the row says
 so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
 written in another schema, the row says why.
 
