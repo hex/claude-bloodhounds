@@ -4,7 +4,7 @@ Advisory text from OSV and the KEV catalog goes inside fenced blocks: it is quot
 """
 import re
 
-from .analyze import SEVERITIES, SHARING_NAMES
+from .analyze import SEVERITIES, SHARING_NAMES, upgrade_counts
 from .store import home_relative
 
 POSTURE_NAMES = (
@@ -134,10 +134,19 @@ def advisory_text(item):
     advisory_id = item["fingerprint"][len("brew-vuln:{}:".format(item["formula"]["name"])):]
     lines = ["{}: {}, {}, KEV {}, EPSS {}".format(advisory_id, item["severity"], status_text(item),
                                                   "yes" if item["kev"] else "no", epss_text(item["epss"])),
-             item["evidence"], "Fingerprint: " + item["fingerprint"]]
+             item["evidence"], "Fix: " + item["fix"], "Fingerprint: " + item["fingerprint"]]
     if item["advisory"]:
         lines.append("Summary: " + item["advisory"])
     return "\n".join(lines)
+
+
+def formula_fix(group):
+    """A formula's fix in the advisories table: the upgrade with how far it goes for each advisory, or the advice the
+    advisories share when Homebrew offers no upgrade."""
+    upgrade_to = group[0]["formula"]["upgrade_to"]
+    if upgrade_to is None:
+        return group[0]["fix"]
+    return "brew upgrade {} to {}: {}".format(group[0]["formula"]["name"], upgrade_to, upgrade_counts(group))
 
 
 def homebrew_advisories(findings):
@@ -151,7 +160,7 @@ def homebrew_advisories(findings):
         scores = [f["epss"] for f in group if f["epss"] is not None]
         lines.append("| {} | {} | {} | {} | {} | {} |".format(
             group[0]["formula"]["name"], cell(group[0]["formula"]["version"]), severity_counts(group),
-            epss_text(max(scores) if scores else None), "yes" if any(f["kev"] for f in group) else "no", cell(group[0]["fix"])))
+            epss_text(max(scores) if scores else None), "yes" if any(f["kev"] for f in group) else "no", cell(formula_fix(group))))
     lines.append("")
     for group in groups:
         lines += ["### {} {}".format(group[0]["formula"]["name"], group[0]["formula"]["version"]), ""]

@@ -49,13 +49,20 @@ changes unless the user approves it here.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before
    changing Remote Login, Screen Sharing or Remote Management: the organisation may rely on them.
 6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose `formula.upgrade_to` holds a
-   version; their fix reads `brew upgrade <name> (<installed> to <current>)`. Rank them as in step 3.
+   version; their fix reads `brew upgrade <name> (<installed> to <current>): <label>`. `formula.upgrade`
+   says how far the upgrade goes for that advisory: `reaches-fix` ("fixed by the upgrade": Homebrew's
+   version is at or past the advisory's fixed version), `short-of-fix` ("not fixed by the upgrade": it
+   stays below the fixed version, so the advisory stays open), or `fix-unverified` ("fix unverified": the
+   advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines).
+   Offer all three, with these labels; never say an upgrade fixes an advisory that is not `reaches-fix`.
+   Rank them as in step 3.
    Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
    list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a
    fix. Never offer a pinned formula either (its fix names the pin): `brew upgrade` leaves it, so
-   tell the user about the pin and leave `brew unpin` to them. Ask with AskUserQuestion, multiSelect, one option per formula named `<formula>` with its
-   advisory count and worst severity as the description, at most four per question; ask again for the
-   rest. If the user picks none, change nothing.
+   tell the user about the pin and leave `brew unpin` to them. Ask with AskUserQuestion, multiSelect,
+   one option per formula named `<formula>` with its advisory count, worst severity and label counts (as
+   in report.md's Homebrew advisories table) as the description, at most four per question; ask again
+   for the rest. If the user picks none, change nothing.
 7. Preview before upgrading. `brew upgrade` also upgrades the outdated dependencies and dependents of
    the formulae it names, so the picked names are not the whole change. Run
    `brew upgrade --dry-run --formula <picked names>` and show the user every formula it says it would

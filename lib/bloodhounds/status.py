@@ -6,7 +6,7 @@ import json
 import os
 import re
 
-from .analyze import SEVERITIES
+from .analyze import SEVERITIES, upgrade_counts
 from .store import home_relative, parse_time, read_json
 
 STALE_HOURS = 26
@@ -32,15 +32,18 @@ def listing(items, budget):
 
 
 def new_finding_items(new):
-    """Each new finding by fingerprint, except Homebrew advisories: one item per formula, with its worst severity."""
+    """Each new finding by fingerprint, except Homebrew advisories: one item per formula, with its worst severity and,
+    when Homebrew has an upgrade, how far it goes for those advisories."""
     items, advisories = [], {}
     for item in new:
         if item["kind"] == "brew-vuln":
             advisories.setdefault(item["formula"]["name"], []).append(item)
         else:
             items.append(safe_id(item["fingerprint"]))
-    items += ["{} ({}, {})".format(safe_id(name), plural(len(group), "advisory", "advisories"), group[0]["severity"])
-              for name, group in advisories.items()]
+    for name, group in advisories.items():
+        counts = upgrade_counts(group)
+        items.append("{} ({}, {}{})".format(safe_id(name), plural(len(group), "advisory", "advisories"), group[0]["severity"],
+                                            "; " + counts if counts else ""))
     return items
 
 

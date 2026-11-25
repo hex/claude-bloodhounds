@@ -118,8 +118,8 @@ def brew_findings(snapshot, kev_ids, scores):
     vulns = brew["vulns"]
     if vulns is not None:
         for item in vulns["findings"]:
-            advice = upgrade_advice(brew["outdated"], item["formula"])
             for vuln in item["vulnerabilities"]:
+                advice = upgrade_advice(brew["outdated"], item["formula"], item["version"], vuln["fixed_versions"])
                 found.append(brew_vuln_finding(item, vuln, advice, kev_ids, scores))
         stale = vulns["outdated_without_sbom"]
         if not vulns["complete"] or vulns["skipped"] or vulns["unscanned"] or stale:
@@ -148,8 +148,58 @@ def brew_findings(snapshot, kev_ids, scores):
     return found
 
 
-def upgrade_advice(outdated, name):
-    """The fix for a vulnerable formula, and the version `brew upgrade` would bring or None.
+# How far upgrading a formula to Homebrew's newer version goes for one of its advisories, by the key a finding
+# stores in formula.upgrade. The report, the session-start note and the brief skill all use these words.
+UPGRADE_LABELS = {
+    "reaches-fix": "fixed by the upgrade",
+    "short-of-fix": "not fixed by the upgrade",
+    "fix-unverified": "fix unverified",
+}
+PLAIN_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:_\d+)?$")
+
+
+def version_key(text):
+    """A plain dotted version as numbers for comparing, without a leading v, Homebrew's _N revision or trailing zeros.
+    None for any other form, such as a pre-release."""
+    match = PLAIN_VERSION.match(text)
+    if match is None:
+        return None
+    parts = [int(p) for p in match.group(1).split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def upgrade_reach(installed, target, fixed_versions):
+    """The UPGRADE_LABELS key for upgrading from installed to target, for an advisory fixed in fixed_versions.
+
+    A fixed version at or below the installed one belongs to another release line, since brew vulns still finds the
+    installed version affected. The upgrade reaches the fix when the target is at or past every other fixed version,
+    and falls short when it is below all of them. Anything else is unverified: no fixed version, only fix commits, a
+    version that does not compare, or a target between the fixes of several release lines.
+    """
+    target_key = version_key(target)
+    keys = [version_key(v) for v in fixed_versions]
+    if target_key is None or not keys or None in keys:
+        return "fix-unverified"
+    installed_key = version_key(installed)
+    above = keys if installed_key is None else [k for k in keys if k > installed_key]
+    if above and target_key >= max(above):
+        return "reaches-fix"
+    if above and target_key < min(above):
+        return "short-of-fix"
+    return "fix-unverified"
+
+
+def upgrade_counts(group):
+    """How many of a formula's advisories each upgrade label covers, as "2 fixed by the upgrade, 1 fix unverified"."""
+    return ", ".join("{} {}".format(n, label) for key, label in UPGRADE_LABELS.items()
+                     for n in [sum(1 for f in group if f["formula"]["upgrade"] == key)] if n)
+
+
+def upgrade_advice(outdated, name, installed, fixed_versions):
+    """The fix for one advisory of a vulnerable formula, the version `brew upgrade` would bring or None, and the
+    upgrade's UPGRADE_LABELS key or None.
 
     Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing, and `brew upgrade`
     leaves a pinned one as it is. brew vulns and brew outdated both name a formula from a tap in full (user/tap/name),
@@ -157,14 +207,16 @@ def upgrade_advice(outdated, name):
     """
     if outdated is None:
         return ("Homebrew's list of outdated formulae could not be read: run `brew outdated {}` "
-                "to see whether it has a newer version.".format(name), None)
+                "to see whether it has a newer version.".format(name), None, None)
     entry = next((o for o in outdated if not o["cask"] and o["name"] == name), None)
     if entry is None:
-        return "Homebrew has no newer version of {} yet. Remove it if you do not need it.".format(name), None
+        return "Homebrew has no newer version of {} yet. Remove it if you do not need it.".format(name), None, None
     if entry["pinned"]:
         return ("{0} is pinned at {1}, so brew upgrade leaves it; Homebrew has {2}. Run `brew unpin {0}` yourself "
-                "if you mean to upgrade it.".format(name, entry["installed"], entry["current"]), None)
-    return "brew upgrade {} ({} to {})".format(name, entry["installed"], entry["current"]), entry["current"]
+                "if you mean to upgrade it.".format(name, entry["installed"], entry["current"]), None, None)
+    upgrade = upgrade_reach(installed, entry["current"], fixed_versions)
+    return ("brew upgrade {} ({} to {}): {}".format(name, entry["installed"], entry["current"], UPGRADE_LABELS[upgrade]),
+            entry["current"], upgrade)
 
 
 def fix_words(vuln):
@@ -189,12 +241,13 @@ def brew_vuln_finding(item, vuln, advice, kev_ids, scores):
     evidence = "brew vulns rates it {}; {}.".format(vuln["severity"], fix_words(vuln))
     if in_kev:
         evidence += " CISA lists it as exploited in the wild (KEV)."
-    fix, upgrade_to = advice
+    fix, upgrade_to, upgrade = advice
     return finding(
         "brew-vuln:{}:{}".format(item["formula"], vuln["id"]), "brew-vuln", "brew.vulns", severity,
         "{} {}: {}".format(item["formula"], item["version"], vuln["id"]), evidence, fix,
         cves=vuln["cves"], kev=in_kev, epss=max(known) if known else None, advisory=vuln["summary"] or None,
-        formula={"name": item["formula"], "version": item["version"], "upgrade_to": upgrade_to},
+        formula={"name": item["formula"], "version": item["version"], "fixed_versions": vuln["fixed_versions"],
+                 "upgrade_to": upgrade_to, "upgrade": upgrade},
     )
 
 
@@ -270,8 +323,10 @@ def build_findings(snapshot, kev, scores, previous):
                 carried["carried_from"] = old["carried_from"] or previous["snapshot_taken_at"]
                 if old["kind"] == "brew-vuln":
                     # The upgrade on offer is the one Homebrew has now, not the one it had at the last scan.
-                    carried["fix"], upgrade_to = upgrade_advice(snapshot["brew"]["outdated"], old["formula"]["name"])
-                    carried["formula"] = dict(old["formula"], upgrade_to=upgrade_to)
+                    carried["fix"], upgrade_to, upgrade = upgrade_advice(
+                        snapshot["brew"]["outdated"], old["formula"]["name"], old["formula"]["version"],
+                        old["formula"]["fixed_versions"])
+                    carried["formula"] = dict(old["formula"], upgrade_to=upgrade_to, upgrade=upgrade)
                 found[old["fingerprint"]] = carried
     return list(found.values())
 

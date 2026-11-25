@@ -196,8 +196,15 @@ class BrewTest(ScanCase):
             {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": False},
             {"name": "example/tap/otherlib", "installed_versions": ["2.0.0"], "current_version": "2.0.5", "pinned": False},
             {"name": "pinnedlib", "installed_versions": ["3.0.0"], "current_version": "3.0.4", "pinned": True}]}))
+        # Upgrading examplelib from 1.0.0 to 1.0.3 reaches 1.0.1, stays below 2.0.0, and cannot be compared with a fix
+        # commit. Of 0.9.5 and 1.0.5, only 1.0.5 is above the installed 1.0.0, so 1.0.3 stays below the fix of this
+        # release line. 1.0.3 lies between 1.0.2 and 1.1.5, the fixes of two release lines, so either may apply.
         self.mac.brew_vulns([
-            formula("examplelib", "1.0.0", [vuln("CVE-2099-0107", "HIGH", fixed=["1.0.1"])]),
+            formula("examplelib", "1.0.0", [vuln("CVE-2099-0107", "HIGH", fixed=["1.0.1"]),
+                                            vuln("CVE-2099-0112", "HIGH", fixed=["2.0.0"]),
+                                            vuln("CVE-2099-0113", "HIGH", fixed=["0123456789abcdef0123456789abcdef01234567"]),
+                                            vuln("CVE-2099-0114", "HIGH", fixed=["0.9.5", "1.0.5"]),
+                                            vuln("CVE-2099-0115", "HIGH", fixed=["1.0.2", "1.1.5"])]),
             formula("otherlib", "2.0.0", [vuln("CVE-2099-0108", "HIGH", fixed=["2.0.1"])]),
             formula("pinnedlib", "3.0.0", [vuln("CVE-2099-0109", "HIGH", fixed=["3.0.1"])]),
         ])
@@ -215,7 +222,18 @@ class BrewTest(ScanCase):
 
         upgrade = self.finding(doc, "brew-vuln:examplelib:CVE-2099-0107")
         self.assertEqual((upgrade["fix"], upgrade["formula"]), (
-            "brew upgrade examplelib (1.0.0 to 1.0.3)", {"name": "examplelib", "version": "1.0.0", "upgrade_to": "1.0.3"}))
+            "brew upgrade examplelib (1.0.0 to 1.0.3): fixed by the upgrade",
+            {"name": "examplelib", "version": "1.0.0", "fixed_versions": ["1.0.1"], "upgrade_to": "1.0.3", "upgrade": "reaches-fix"}))
+        self.assertEqual([(f["fix"], f["formula"]["upgrade"]) for f in (
+            self.finding(doc, "brew-vuln:examplelib:" + advisory)
+            for advisory in ("CVE-2099-0112", "CVE-2099-0113", "CVE-2099-0114", "CVE-2099-0115"))], [
+            ("brew upgrade examplelib (1.0.0 to 1.0.3): not fixed by the upgrade", "short-of-fix"),
+            ("brew upgrade examplelib (1.0.0 to 1.0.3): fix unverified", "fix-unverified"),
+            ("brew upgrade examplelib (1.0.0 to 1.0.3): not fixed by the upgrade", "short-of-fix"),
+            ("brew upgrade examplelib (1.0.0 to 1.0.3): fix unverified", "fix-unverified"),
+        ])
+        self.assertIn("| examplelib | 1.0.0 | 5 high | unknown | no | brew upgrade examplelib to 1.0.3: 1 fixed by the upgrade, "
+                      "2 not fixed by the upgrade, 2 fix unverified |", self.read("report.md"))
         waiting = self.finding(doc, "brew-vuln:otherlib:CVE-2099-0108")
         self.assertEqual((waiting["fix"], waiting["formula"]["upgrade_to"]), (
             "Homebrew has no newer version of otherlib yet. Remove it if you do not need it.", None))

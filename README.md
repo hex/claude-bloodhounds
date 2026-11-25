@@ -154,7 +154,12 @@ it says how many more the report has. Advisory text never goes into it.
 new findings and KEV entries ranked by KEV, EPSS and exposure, and says which possible KEV matches are
 real once it has checked the versions. It then offers, by name, the vulnerable formulae that
 `brew outdated` lists, since upgrading any other formula changes nothing. It skips a pinned formula,
-which `brew upgrade` leaves untouched, and names the pin. For the ones you pick it
+which `brew upgrade` leaves untouched, and names the pin. Each offer labels every advisory of the
+formula: "fixed by the upgrade" when Homebrew's version is at or past the advisory's fixed version,
+"not fixed by the upgrade" when it stays below it, and "fix unverified" when the advisory names only
+a fix commit, a version that does not compare, or fixes on two or more release lines. A fixed version at
+or below the installed one belongs to another release line and does not count. The report's Homebrew
+advisories table and the session-start note use the same labels. For the ones you pick it
 first runs `brew upgrade --dry-run --formula <names>` and shows every formula that would change,
 because Homebrew also upgrades outdated dependencies and dependents. Only after you approve that
 whole set does it run `brew upgrade --formula <names>`, then it scans again and shows what changed. A
