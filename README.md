@@ -153,7 +153,8 @@ it says how many more the report has. Advisory text never goes into it.
 `/claude-bloodhounds:brief` reads the report (scanning first when the report is over 26 h old), explains the
 new findings and KEV entries ranked by KEV, EPSS and exposure, and says which possible KEV matches are
 real once it has checked the versions. It then offers, by name, the vulnerable formulae that
-`brew outdated` lists, since upgrading any other formula changes nothing. For the ones you pick it
+`brew outdated` lists, since upgrading any other formula changes nothing. It skips a pinned formula,
+which `brew upgrade` leaves untouched, and names the pin. For the ones you pick it
 first runs `brew upgrade --dry-run --formula <names>` and shows every formula that would change,
 because Homebrew also upgrades outdated dependencies and dependents. Only after you approve that
 whole set does it run `brew upgrade --formula <names>`, then it scans again and shows what changed. A
