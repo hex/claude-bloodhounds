@@ -1,0 +1,105 @@
+"""A collector that fails never reads as clean; Homebrew's absence and brew vulns' exit codes are handled."""
+import json
+import os
+import time
+import unittest
+from datetime import timedelta
+
+from tests.support import NOW, ScanCase, formula, vuln
+
+PENDING = ("Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n"
+           "* Label: macOS 27.0.1-26A200\n\tTitle: macOS 27.0.1, Version: 27.0.1, Size: 1000KiB, Recommended: YES, Action: restart, \n")
+
+
+class CollectorFailureTest(ScanCase):
+    def snapshot(self):
+        return json.loads(self.read("snapshot.json"))
+
+    def test_failed_firewall_check_reads_unknown_and_rates_like_off(self):
+        self.mac.respond_fixed("firewall", err="socketfilterfw: permission denied", code=1)
+        self.mac.respond("launchctl", "print system/com.openssh.sshd", out="system/com.openssh.sshd = {\n}\n")
+
+        doc = self.scan()
+
+        self.assertEqual(self.snapshot()["posture"]["firewall"], "unknown")
+        self.assertEqual(self.snapshot()["errors"], [
+            {"collector": "posture.firewall", "message": "firewall exited 1: socketfilterfw: permission denied"}])
+        self.assertIn("| Firewall | unknown |", self.read("report.md"))
+        self.assertEqual(self.finding(doc, "coverage:collector:posture.firewall")["severity"], "info")
+        self.assertEqual(self.finding(doc, "sharing:remote_login")["severity"], "high")
+        self.assertNotIn("posture:firewall:off", self.fingerprints(doc))
+
+    def test_timed_out_update_check_reads_unknown(self):
+        self.mac.sources["softwareupdate"]["timeout"] = 1
+        self.mac.respond_fixed("softwareupdate", err="No new software available.\n", sleep=5)
+
+        started = time.monotonic()
+        self.scan()
+        elapsed = time.monotonic() - started
+
+        snapshot = self.snapshot()
+        self.assertIsNone(snapshot["pending_updates"])
+        self.assertEqual([e["collector"] for e in snapshot["errors"]], ["pending_updates"])
+        self.assertTrue(snapshot["errors"][0]["message"].endswith("--list timed out after 1 s"), snapshot["errors"][0])
+        self.assertIn("| Pending Apple updates | unknown |", self.read("report.md"))
+        self.assertLess(elapsed, 4.5)
+
+    def test_findings_of_a_section_that_failed_are_carried_not_resolved(self):
+        self.mac.respond_fixed("softwareupdate", out=PENDING)
+        first = self.scan()
+        self.assertEqual(self.finding(first, "os-update:macOS 27.0.1")["severity"], "high")
+
+        self.mac.respond_fixed("softwareupdate", err="Cannot reach the update server.\n", code=1)
+        second = self.scan(now=NOW + timedelta(days=1))
+
+        carried = self.finding(second, "os-update:macOS 27.0.1")
+        self.assertEqual((carried["status"], carried["carried_from"]), ("unchanged", "2026-11-20T09:00:00Z"))
+        self.assertEqual(second["resolved"], [])
+
+
+class BrewTest(ScanCase):
+    def snapshot(self):
+        return json.loads(self.read("snapshot.json"))
+
+    def test_absent_brew_gives_no_brew_findings(self):
+        self.mac.sources["brew"] = None
+        self.mac.respond("launchctl", "print system/com.openssh.sshd", out="loaded\n")
+
+        doc = self.scan()
+
+        self.assertEqual(self.snapshot()["brew"], {"present": False, "installed": None, "outdated": None, "vulns": None})
+        self.assertEqual(self.snapshot()["errors"], [])
+        self.assertEqual(self.fingerprints(doc), ["sharing:remote_login"])
+        self.assertIn("| Homebrew | not installed |", self.read("report.md"))
+
+    def test_vulns_exit_1_with_json_is_parsed(self):
+        self.mac.brew_vulns([formula("examplelib", "1.0.0", [vuln("CVE-2099-0101", "HIGH", fixed=["1.0.1"])])], code=1)
+
+        doc = self.scan()
+
+        self.assertEqual(self.snapshot()["errors"], [])
+        self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0101")["severity"], "high")
+
+    def test_vulns_nonzero_without_json_is_an_error(self):
+        self.mac.respond("brew", "vulns --json", out="", err="Error: Unknown command: vulns", code=1)
+
+        doc = self.scan()
+
+        self.assertIsNone(self.snapshot()["brew"]["vulns"])
+        self.assertEqual(self.snapshot()["errors"], [
+            {"collector": "brew.vulns", "message": "brew vulns exited 1 without JSON on stdout: Error: Unknown command: vulns"}])
+        self.assertEqual(self.finding(doc, "coverage:collector:brew.vulns")["severity"], "info")
+
+    def test_incomplete_vulns_scan_lists_what_it_missed(self):
+        self.mac.brew_vulns([], complete=False, skipped=["skipped-one", "skipped-two"],
+                            unscanned={"tap-formula": "untrusted_tap"})
+
+        doc = self.scan()
+
+        coverage = self.finding(doc, "coverage:brew-vulns-incomplete")
+        self.assertEqual(coverage["evidence"],
+                         "complete=false; 3 skipped or unscanned: skipped-one, skipped-two, tap-formula (untrusted_tap).")
+
+
+if __name__ == "__main__":
+    unittest.main()
