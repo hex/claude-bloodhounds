@@ -1,11 +1,12 @@
-// ABOUTME: Tests the bloodhounds band against findings.json files held in memory: what the row above the prompt shows
-// ABOUTME: with no scan, an unreadable file, a fresh report and a stale one, and what its buttons run.
+// ABOUTME: Tests the bloodhounds band and pane against findings.json and brief --json output held in memory: what each
+// ABOUTME: shows with no scan, an unreadable file, a fresh report and a stale one, and what their buttons and command run.
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { BRIEF_COMMAND, SCAN_COMMAND } from './register'
+import { BRIEF_COMMAND, PANE_COMMAND, PANE_ID, SCAN_COMMAND } from './register'
 
 const DATA = '/data/claude-bloodhounds'
+const ROOT = '/plugins/claude-bloodhounds'
 const FINDINGS = `${DATA}/findings.json`
 // 2026-11-25T11:00:00Z
 const SCANNED_MS = Date.UTC(2026, 10, 25, 11)
@@ -20,6 +21,62 @@ const BAND = {
 
 type Doc = Record<string, unknown>
 
+const NVD = 'https://nvd.nist.gov/vuln/detail/'
+const APPLE = 'https://support.apple.com/en-us/100100'
+
+// What bloodhounds brief --json prints for the machine tests/test_brief.py builds: Remote Login on, a pending macOS
+// update, examplelib upgradable, otherlib with no newer version, one CVE in both, one possible KEV match.
+const BRIEF = {
+  version: 1,
+  generated_at: '2026-11-25T11:00:00Z',
+  age_hours: 1,
+  stale: false,
+  counts: { critical: 0, high: 3, medium: 3, low: 2, info: 2, new: 10, suppressed: 0, resolved: 0 },
+  kev: 'fresh',
+  epss: 'fresh',
+  actions: [
+    { fingerprint: 'sharing:remote_login', severity: 'high', title: 'Remote Login (ssh) is on',
+      fix: 'Turn it off in System Settings > General > Sharing if you do not use it.', is_new: true, network: true, link: null },
+    { fingerprint: 'os-update:macOS 27.0.1', severity: 'high', title: 'macOS 27.0.1 is available',
+      fix: 'Install it from System Settings > General > Software Update.', is_new: false, network: false,
+      link: { label: 'Apple security releases', url: APPLE } },
+    { fingerprint: 'posture:firewall:off', severity: 'medium', title: 'The application firewall is off',
+      fix: 'Turn on the firewall in System Settings > Network > Firewall.', is_new: true, network: false, link: null },
+  ],
+  homebrew: [
+    { formula: 'examplelib', version: '1.0.0', url: 'https://formulae.brew.sh/formula/examplelib',
+      severities: { high: 1, low: 1 }, worst: 'high', advisories: 2, cves: 2, kev: false,
+      top_epss: { score: 0.04, cve: 'CVE-2099-0504', url: NVD + 'CVE-2099-0504' },
+      upgrade_to: '1.0.3', upgrade: '1 fixed by the upgrade, 1 fix unverified', fix: null },
+    { formula: 'otherlib', version: '2.0.0', url: 'https://formulae.brew.sh/formula/otherlib',
+      severities: { medium: 1, low: 1 }, worst: 'medium', advisories: 2, cves: 1, kev: true,
+      top_epss: { score: 0.0123, cve: 'CVE-2099-0502', url: NVD + 'CVE-2099-0502' },
+      upgrade_to: null, upgrade: null, fix: 'Homebrew has no newer version of otherlib yet. Remove it if you do not need it.' },
+  ],
+  shared: [{ formulae: ['examplelib', 'otherlib'], cves: [{ cve: 'CVE-2099-0502', url: NVD + 'CVE-2099-0502' }] }],
+  outdated: '1 Homebrew formulae and 0 casks are outdated',
+  new_kev: { count: 1, matches: [{ cve: 'CVE-2099-0501', url: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2099-0501',
+    vendor: 'Examplesoft', product: 'examplelib', matched_on: ['formula:examplelib'] }] },
+  unknown: [{ title: 'brew vulns did not check every formula', fix: 'Run brew vulns again.' }],
+  report: '~/data/report.md',
+  sources: [
+    { label: 'CISA KEV catalog', url: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog' },
+    { label: 'FIRST EPSS', url: 'https://www.first.org/epss/' },
+    { label: 'OSV', url: 'https://osv.dev' },
+    { label: 'Apple security releases', url: APPLE },
+  ],
+}
+
+// /bloodhounds as typed at the prompt.
+const TYPED = { command: PANE_COMMAND, args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } } as const
+
+const PANE = {
+  plugin: 'claude-bloodhounds',
+  component: 'Pane',
+  requestId: PANE_ID,
+  props: { title: 'bloodhounds', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+} as const
+
 function findings(overrides: Doc = {}): Doc {
   return {
     schema: 2,
@@ -33,11 +90,37 @@ function findings(overrides: Doc = {}): Doc {
   }
 }
 
-// findings.json's text and mtime are this world's whole state; a test changes them between polls.
+type Run = { argv: readonly string[]; env: Record<string, string> | undefined }
+type Opened = { id: string; title: string | undefined }
+
+// findings.json's text and mtime, and what brief --json prints, are this world's whole state; a test changes them
+// between polls. It records the commands run, the processes started and the panes opened.
 function world(on: On, env: Record<string, string> = {}) {
-  const state = { text: undefined as string | undefined, mtimeMs: 1, commands: [] as string[] }
+  const state = {
+    text: undefined as string | undefined,
+    mtimeMs: 1,
+    commands: [] as string[],
+    brief: { exitCode: 0, stdout: JSON.stringify(BRIEF), stderr: '' },
+    runs: [] as Run[],
+    opened: [] as Opened[],
+    placed: { isPlaced: true } as { isPlaced: true } | { isPlaced: false; reason: string },
+    toasts: [] as string[],
+  }
   mock.env(on, env)
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: ROOT } }))
+  on('process.run', (_, e) => {
+    state.runs.push({ argv: e.argv, env: e.init?.env })
+    return { value: { ...state.brief, isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.open', (_, e) => {
+    state.opened.push({ id: e.id, title: e.title })
+    return { value: state.placed }
+  })
+  on('ui.toast', (_, e) => {
+    state.toasts.push(e.text)
+    return { value: undefined }
+  })
   on('fs.exists', (_, e) => ({ value: e.path === FINDINGS && state.text !== undefined }))
   on('fs.stat', (_, e) => {
     if (e.path !== FINDINGS || state.text === undefined) throw new Error(`ENOENT: ${e.path}`)
@@ -224,4 +307,157 @@ test('the band yields to a survey', async ($, on) => {
   await start($)
 
   expect(await bandNow($, 'terminal', { hasSurvey: true })).toEqual([])
+})
+
+
+type Drawn = { texts: Seen[]; links: [unknown, unknown][]; buttons: unknown[] }
+
+// The pane as drawn now: its texts with the props that colour them, its links and its buttons, top to bottom.
+async function paneNow($: Parameters<TestBody>[0], surface: 'terminal' | 'desktop' = 'terminal'): Promise<Drawn> {
+  const ui = await $.ui.mount({ ...PANE, surface })
+  const texts = await ui.findAll({ type: 'Text' })
+  const links = await ui.findAll({ type: 'Link' })
+  const buttons = await ui.findAll({ type: 'Button' })
+  await ui.unmount()
+  return {
+    texts: texts.map(t => ({ text: t.text, color: t.props.color, weight: t.props.weight, dimColor: t.props.dimColor })),
+    links: links.map(l => [l.props.label, l.props.href]),
+    buttons: buttons.map(b => b.props.label),
+  }
+}
+
+function seen(drawn: Drawn, text: string): Seen | undefined {
+  return drawn.texts.find(t => t.text === text)
+}
+
+test('the pane shows the brief: severities in colour, fixes under findings, formulae and ids linked to their sources', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on)
+  write(findings())
+  await start($)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const drawn = await paneNow($, surface)
+    expect([', 3 medium', '3 high', ', 2 low'].map(text => seen(drawn, text))).toEqual([
+      { text: ', 3 medium', color: 'warning', weight: undefined, dimColor: undefined },
+      { text: '3 high', color: 'error', weight: undefined, dimColor: undefined },
+      { text: ', 2 low', color: undefined, weight: undefined, dimColor: true },
+    ])
+    expect(seen(drawn, '3 high, 3 medium, 2 low, 2 info open')?.text).toBe('3 high, 3 medium, 2 low, 2 info open')
+    expect(seen(drawn, 'scanned 1 h ago · 10 new · 0 resolved · KEV fresh · EPSS fresh')?.text).toBeDefined()
+    expect(seen(drawn, 'Fix first')).toEqual({ text: 'Fix first', color: 'error', weight: 'bold', dimColor: undefined })
+    expect(seen(drawn, 'Remote Login (ssh) is on (new)')?.text).toBeDefined()
+    expect(seen(drawn, 'macOS 27.0.1 is available')?.text).toBeDefined()
+    expect(seen(drawn, 'Turn it off in System Settings > General > Sharing if you do not use it.')?.dimColor).toBe(true)
+    expect(seen(drawn, 'upgrade to 1.0.3: 1 fixed by the upgrade, 1 fix unverified')?.text).toBeDefined()
+    expect(seen(drawn, 'top EPSS 4.00% (one CVE)')?.dimColor).toBe(true)
+    expect(seen(drawn, ' · in KEV')).toEqual({ text: ' · in KEV', color: 'error', weight: 'bold', dimColor: undefined })
+    expect(seen(drawn, 'Homebrew has no newer version of otherlib yet. Remove it if you do not need it.')?.dimColor).toBe(true)
+    expect(seen(drawn, 'is in examplelib and otherlib: one vulnerability, listed once per formula.')?.text).toBeDefined()
+    expect(
+      seen(drawn, '1 entry since the last scan; 1 possible match. Brief checks each against the installed version.')?.text,
+    ).toBeDefined()
+    expect(seen(drawn, 'Examplesoft examplelib, matched on formula:examplelib')?.text).toBeDefined()
+    expect(seen(drawn, 'Full report: ~/data/report.md')?.text).toBeDefined()
+    expect(drawn.links).toEqual([
+      ['Apple security releases', APPLE],
+      ['examplelib', 'https://formulae.brew.sh/formula/examplelib'],
+      ['CVE-2099-0504', NVD + 'CVE-2099-0504'],
+      ['otherlib', 'https://formulae.brew.sh/formula/otherlib'],
+      ['CVE-2099-0502', NVD + 'CVE-2099-0502'],
+      ['CVE-2099-0502', NVD + 'CVE-2099-0502'],
+      ['CVE-2099-0501', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2099-0501'],
+      ['CISA KEV catalog', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog'],
+      ['FIRST EPSS', 'https://www.first.org/epss/'],
+      ['OSV', 'https://osv.dev'],
+      ['Apple security releases', APPLE],
+    ])
+    expect(drawn.buttons).toEqual(['Brief', 'Scan'])
+  }
+})
+
+test("the pane runs the plugin's brief --json on the data folder once per scan, and moves the age on each minute", async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS + 25 * HOUR_MS + 59 * MINUTE_MS })
+  const { state, write } = world(on)
+  write(findings())
+  await start($)
+  await clock.advance(MINUTE_MS)
+
+  expect(state.runs).toEqual([
+    { argv: ['/usr/bin/python3', '-I', '-S', `${ROOT}/bin/bloodhounds`, 'brief', '--json'], env: { BLOODHOUNDS_DATA_DIR: DATA } },
+  ])
+  expect(seen(await paneNow($), 'scanned 26 h ago (stale: scan again)')).toEqual({
+    text: 'scanned 26 h ago (stale: scan again)', color: 'warning', weight: undefined, dimColor: false,
+  })
+
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect(state.runs.length).toBe(2)
+})
+
+test('a failing brief --json shows its error in the pane, and the band still shows the counts', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.brief = { exitCode: 1, stdout: '', stderr: 'bloodhounds: findings.json is not a schema 2 file\n' }
+  write(findings())
+  await start($)
+
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual([
+    'bloodhounds brief --json failed: bloodhounds: findings.json is not a schema 2 file',
+  ])
+  expect((await bandNow($))[1]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+})
+
+test('brief output of another version, or with a link that is not https, is refused naming what is wrong', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, version: 2 }) }
+  write(findings())
+  await start($)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual([
+    'bloodhounds brief --json failed: it is version 2, and this pane reads only version 1',
+  ])
+
+  const sources = [{ label: 'OSV', url: 'javascript:alert(1)' }]
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, sources }) }
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual([
+    'bloodhounds brief --json failed: sources[0].url is "javascript:alert(1)", not an https link',
+  ])
+})
+
+test('with no scan the pane offers Scan, which runs the scan skill', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state } = world(on)
+  await start($)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([
+    'No scan yet. A scan takes about a minute and changes nothing on this Mac.',
+  ])
+  await ui.press({ key: 'pane-scan' })
+  await ui.unmount()
+
+  expect(state.commands).toEqual([SCAN_COMMAND])
+  expect(state.runs).toEqual([])
+})
+
+test('nothing opens the pane at session start; /bloodhounds and Details open it and say why when it is not drawn', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  write(findings())
+  await start($)
+  expect(state.opened).toEqual([])
+
+  expect(await $.command.run(TYPED)).toEqual({ text: 'bloodhounds pane opened.' })
+
+  state.placed = { isPlaced: false, reason: 'the terminal is 80 columns wide' }
+  expect(await $.command.run(TYPED)).toEqual({ text: 'bloodhounds pane: the terminal is 80 columns wide' })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await band.press({ key: 'details' })
+  await band.unmount()
+
+  expect(state.opened).toEqual([0, 1, 2].map(() => ({ id: PANE_ID, title: 'bloodhounds' })))
+  expect(state.toasts).toEqual(['bloodhounds pane: the terminal is 80 columns wide'])
 })

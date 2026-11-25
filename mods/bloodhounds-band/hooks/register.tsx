@@ -1,60 +1,35 @@
-// ABOUTME: Draws one row above the prompt from the last scan's findings.json: open findings by severity, what is new,
-// ABOUTME: new KEV entries and the scan's age. Its Brief button runs /claude-bloodhounds:brief; it reads, never scans.
+// ABOUTME: Draws one row above the prompt from the last scan's findings.json, and the bloodhounds pane with its brief.
+// ABOUTME: Brief runs /claude-bloodhounds:brief, Details or /bloodhounds opens the pane; the mod reads, never scans.
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
-import type { Band, OpenCount } from '../types'
+import type { Band, Brief, PaneView } from '../types'
+import { RED, YELLOW } from './look'
+import { drawPane } from './pane'
+import { STALE_HOURS, parseBrief, parseFindings } from './report'
+import type { Report } from './report'
 
-// The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
-export const SCHEMA = 2
-// Severities in the order status.py and the report list them.
-export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
-// A scan older than this reads as stale: STALE_HOURS in lib/bloodhounds/status.py.
-export const STALE_HOURS = 26
-// Claude Code's red, the band's own colour, so it follows the light and dark themes.
-export const BAND_RED = 'error'
-// Claude Code's yellow, for a stale scan.
-export const STALE_YELLOW = 'warning'
 // Each minute: picks up a scan the daily schedule wrote and moves the age on.
 const POLL_MS = 60_000
+// How long bloodhounds brief --json may take; it reads findings.json and never scans.
+const BRIEF_TIMEOUT_MS = 30_000
 export const BRIEF_COMMAND = 'claude-bloodhounds:brief'
 export const SCAN_COMMAND = 'claude-bloodhounds:scan'
+export const PANE_COMMAND = 'bloodhounds'
+export const PANE_ID = 'bloodhounds'
 
-const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band)
-
-type Report = { open: OpenCount[]; newFindings: number; newKev: number; kevMatches: number; generatedAtMs: number }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function count(counts: Record<string, unknown>, key: string): number {
-  const value = counts[key]
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-    throw new Error(`counts.${key} is ${JSON.stringify(value)}, not a count`)
-  }
-  return value
-}
-
-// Parses findings.json text into the counts the band shows; throws naming the field that is wrong.
-export function parseFindings(text: string): Report {
-  const doc: unknown = JSON.parse(text)
-  if (!isRecord(doc)) throw new Error('it is not a JSON object')
-  if (doc.schema !== SCHEMA) {
-    throw new Error(`it is schema ${JSON.stringify(doc.schema)}, and this version reads only schema ${SCHEMA}. Delete it and scan again`)
-  }
-  const { counts, new_kev: newKev, generated_at: generatedAt } = doc
-  if (!isRecord(counts)) throw new Error('counts is not an object')
-  if (!Array.isArray(newKev)) throw new Error('new_kev is not a list')
-  const generatedAtMs = typeof generatedAt === 'string' ? Date.parse(generatedAt) : NaN
-  if (Number.isNaN(generatedAtMs)) throw new Error(`generated_at is ${JSON.stringify(generatedAt)}, not a time`)
-  const open = SEVERITIES.map(severity => ({ severity, count: count(counts, severity) })).filter(item => item.count > 0)
-  const kevMatches = newKev.filter(entry => isRecord(entry) && entry.possible_match === true).length
-  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, generatedAtMs }
-}
+// Change a tag when its value's type changes: the atom then declines what an earlier version stored.
+const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-1' })
+const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-1' })
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
+}
+
+// Opens the pane, or says why the surface did not draw it.
+async function openPane($: EngineInterface): Promise<string> {
+  const opened = await $.ui.open({ id: PANE_ID, title: 'bloodhounds' })
+  return opened.isPlaced ? 'bloodhounds pane opened.' : `bloodhounds pane: ${opened.reason}`
 }
 
 export const register: Register = on => {
@@ -65,7 +40,7 @@ export const register: Register = on => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const label = (
       <Box flexShrink={0}>
-        <Text color={BAND_RED} weight="bold">
+        <Text color={RED} weight="bold">
           bloodhounds
         </Text>
       </Box>
@@ -96,14 +71,14 @@ export const register: Register = on => {
     const open =
       shown.open.length === 0 ? 'nothing open' : others.length === 0 ? 'open' : `${critical === undefined ? '' : '· '}${others.join(' · ')} open`
     const isStale = shown.ageHours >= STALE_HOURS
-    // One line: on a narrow terminal the counts are cut at their end, and the label and Brief keep their width.
+    // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
     // A stale age leads, so its warning survives the cut.
     return (
       <Box flexDirection="row" gap={1}>
         {label}
         <Box flexShrink={1}>
           <Text wrap="truncate-end">
-            {isStale ? <Text color={STALE_YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
+            {isStale ? <Text color={YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
             {critical === undefined ? null : <Text weight="bold">{`${critical.count} critical `}</Text>}
             <Text dimColor>{open}</Text>
             {shown.newFindings > 0 ? <Text weight="bold">{` · ${shown.newFindings} new`}</Text> : null}
@@ -115,35 +90,81 @@ export const register: Register = on => {
             {isStale ? null : <Text dimColor>{` · scanned ${shown.ageHours} h ago`}</Text>}
           </Text>
         </Box>
-        <Box flexShrink={0}>
+        <Box flexShrink={0} flexDirection="row" gap={1}>
           <Button key="brief" label="Brief" onPress={() => $.command.run({ command: BRIEF_COMMAND })} />
+          <Button
+            key="details"
+            label="Details"
+            onPress={async () => {
+              const said = await openPane($)
+              if (said !== 'bloodhounds pane opened.') $.ui.toast(said)
+            }}
+          />
         </Box>
       </Box>
     )
   })
 
-  on('session.start', async ($, e, next) => {
-    let path: string | undefined
+  on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
+    return drawPane($.ui.resolve(e), await read($, pane), {
+      brief: () => $.command.run({ command: BRIEF_COMMAND }),
+      scan: () => $.command.run({ command: SCAN_COMMAND }),
+    })
+  })
+
+  on('command.run', { command: PANE_COMMAND }, async $ => {
     try {
-      const dir = (await $.env.get('BLOODHOUNDS_DATA_DIR')) || (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
-      if (!dir) throw new Error('Claude Code gave no CLAUDE_PLUGIN_DATA')
-      path = `${dir}/findings.json`
+      return { text: await openPane($) }
     } catch (error) {
-      await update($, band, (): Band => ({ kind: 'unreadable', reason: `no data folder: ${(error as Error).message}` }))
+      return { text: `bloodhounds pane: ${(error as Error).message}` }
+    }
+  })
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({ name: PANE_COMMAND, description: "Open the bloodhounds pane: the last scan's brief, with links" })
+    let dir: string
+    let root: string
+    try {
+      const hookEnv = await $.process.hookEnv()
+      const found = (await $.env.get('BLOODHOUNDS_DATA_DIR')) || hookEnv.CLAUDE_PLUGIN_DATA
+      if (!found) throw new Error('Claude Code gave no CLAUDE_PLUGIN_DATA')
+      if (!hookEnv.CLAUDE_PLUGIN_ROOT) throw new Error('Claude Code gave no CLAUDE_PLUGIN_ROOT')
+      dir = found
+      root = hookEnv.CLAUDE_PLUGIN_ROOT
+    } catch (error) {
+      const unreadable = { kind: 'unreadable', reason: `no data folder: ${(error as Error).message}` } as const
+      await update($, band, (): Band => unreadable)
+      await update($, pane, (): PaneView => unreadable)
       return next(e)
     }
-    const findings = path
+    const findings = `${dir}/findings.json`
     let readMtimeMs: number | undefined
     let report: Report | undefined
+    let brief: { kind: 'read'; brief: Brief } | { kind: 'failed'; reason: string } | undefined
 
-    const show = async (shown: Band) => {
-      if (JSON.stringify(await read($, band)) !== JSON.stringify(shown)) await update($, band, () => shown)
+    const show = async (shownBand: Band, shownPane: PaneView) => {
+      if (JSON.stringify(await read($, band)) !== JSON.stringify(shownBand)) await update($, band, () => shownBand)
+      if (JSON.stringify(await read($, pane)) !== JSON.stringify(shownPane)) await update($, pane, () => shownPane)
+    }
+
+    // The CLI groups and ranks the findings for the pane, as it does for the brief skill.
+    const readBrief = async (): Promise<typeof brief> => {
+      try {
+        const ran = await $.process.run(['/usr/bin/python3', '-I', '-S', `${root}/bin/bloodhounds`, 'brief', '--json'], {
+          env: { BLOODHOUNDS_DATA_DIR: dir },
+          timeoutMs: BRIEF_TIMEOUT_MS,
+        })
+        if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `it exited ${ran.exitCode}`)
+        return { kind: 'read', brief: parseBrief(ran.stdout) }
+      } catch (error) {
+        return { kind: 'failed', reason: `bloodhounds brief --json failed: ${(error as Error).message}` }
+      }
     }
 
     const poll = async () => {
       if (!(await $.fs.exists(findings))) {
         readMtimeMs = undefined
-        await show({ kind: 'no-scan' })
+        await show({ kind: 'no-scan' }, { kind: 'no-scan' })
         return
       }
       try {
@@ -152,15 +173,20 @@ export const register: Register = on => {
           readMtimeMs = mtimeMs
           report = undefined
           report = parseFindings(await $.fs.read(findings))
+          brief = await readBrief()
         }
       } catch (error) {
-        await show({ kind: 'unreadable', reason: `cannot read findings.json: ${(error as Error).message}` })
+        const unreadable = { kind: 'unreadable', reason: `cannot read findings.json: ${(error as Error).message}` } as const
+        await show(unreadable, unreadable)
         return
       }
-      if (report === undefined) return
+      if (report === undefined || brief === undefined) return
       const ageHours = Math.max(0, Math.floor(((await $.clock.now()) - report.generatedAtMs) / 3_600_000))
       const { generatedAtMs: _, ...counts } = report
-      await show({ kind: 'report', ...counts, ageHours })
+      await show(
+        { kind: 'report', ...counts, ageHours },
+        brief.kind === 'read' ? { kind: 'brief', brief: brief.brief, ageHours } : { kind: 'unreadable', reason: brief.reason },
+      )
     }
 
     await poll()

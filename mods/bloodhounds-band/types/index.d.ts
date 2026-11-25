@@ -1,5 +1,5 @@
-// ABOUTME: The bloodhounds band's session state: what the row above the prompt shows about the last scan.
-// ABOUTME: The poll of findings.json writes it; the AbovePrompt hook reads it.
+// ABOUTME: The bloodhounds mod's session state: the band's counts above the prompt and the pane's brief.
+// ABOUTME: The poll of findings.json writes both; the AbovePrompt and Pane hooks read them.
 
 // One severity with findings still open, such as { severity: 'high', count: 16 }.
 export type OpenCount = { severity: string; count: number }
@@ -19,8 +19,56 @@ export type Band =
       ageHours: number
     }
 
+// A name and the page it links to: an https url the CLI built from a checked id, or null when the id did not pass.
+export type Ref = { label: string; url: string | null }
+
+// One finding to fix that is not a Homebrew advisory: sharing, a listener, the firewall, an OS update.
+export type Action = { severity: string; title: string; fix: string; isNew: boolean; link: Ref | null }
+
+// The highest EPSS score of any one of a formula's CVEs, never a combined chance.
+export type TopEpss = { score: number; cve: Ref | null }
+
+// One formula's open advisories. upgradeTo and upgrade are set when Homebrew has a newer version; fix otherwise.
+export type FormulaRow = {
+  formula: Ref
+  version: string
+  open: readonly OpenCount[]
+  kev: boolean
+  topEpss: TopEpss | null
+  upgradeTo: string | null
+  upgrade: string | null
+  fix: string | null
+}
+
+// A KEV entry added since the last scan whose vendor or product shares a word with an app or formula here.
+export type KevMatch = { cve: Ref; vendor: string; product: string; matchedOn: readonly string[] }
+
+// What bloodhounds brief --json says, less the age, which the poll moves on each minute.
+export type Brief = {
+  open: readonly OpenCount[]
+  newFindings: number
+  resolved: number
+  kev: string
+  epss: string
+  actions: readonly Action[]
+  homebrew: readonly FormulaRow[]
+  shared: readonly { formulae: readonly string[]; cves: readonly Ref[] }[]
+  outdated: string | null
+  newKev: { count: number; matches: readonly KevMatch[] }
+  unknown: readonly { title: string; fix: string }[]
+  report: string
+  sources: readonly Ref[]
+}
+
+// The pane's view: the band's states, or the brief with the scan's age in whole hours.
+export type PaneView =
+  | null
+  | { kind: 'no-scan' }
+  | { kind: 'unreadable'; reason: string }
+  | { kind: 'brief'; brief: Brief; ageHours: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'claude-bloodhounds': { band: Band }
+    'claude-bloodhounds': { band: Shaped<Band>; pane: Shaped<PaneView> }
   }
 }
