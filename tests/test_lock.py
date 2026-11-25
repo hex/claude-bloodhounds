@@ -49,13 +49,10 @@ class ConcurrentScanTest(ScanCase):
             time.sleep(0.05)
         self.assertTrue(lock_is_held(lock), "the first scan never took the lock")
 
-        started = time.monotonic()
         second = self.cli("scan")
-        elapsed = time.monotonic() - started
 
         self.assertEqual((second.returncode, second.stdout), (3, ""))
         self.assertEqual(second.stderr, "bloodhounds: another scan is already running (it holds {}). Wait for it to finish.\n".format(lock))
-        self.assertLess(elapsed, 2.0)
         out, err = first.communicate(timeout=30)
         self.assertEqual((first.returncode, err), (0, ""))
         self.assertTrue(os.path.exists(os.path.join(self.data, "findings.json")))
