@@ -8,8 +8,9 @@ Fixes land in the latest release only. Expect a reply within a week.
 
 - The scan runs read-only commands, listed in the README, with no sudo and no password prompt.
   Each runs in its own process group with a timeout; the scan kills the group when one overruns.
-- The only command the plugin's skills run that changes the Mac is `brew upgrade <names>`, for the
-  formulae you approve in the brief. For macOS updates, casks, sharing and firewall changes, the
+- The only command the plugin's skills run that changes the Mac is `brew upgrade --formula <names>`,
+  for the formulae you pick in the brief, and only after you approve every formula its dry run lists:
+  Homebrew also upgrades the outdated dependencies and dependents of the names it gets. For macOS updates, casks, sharing and firewall changes, the
   brief prints the steps for you to take.
 - `schedule install` writes one LaunchAgent in your user account and a copy of the plugin's `bin` and
   `lib` in the data folder. `schedule uninstall` removes both.
