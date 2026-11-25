@@ -1,4 +1,5 @@
 """KEV and EPSS outages: a cached catalog is used and its age shown; with no cache, KEV is unknown."""
+import json
 import unittest
 from datetime import timedelta
 
@@ -39,6 +40,20 @@ class KevOutageTest(ScanCase):
         report = self.read("report.md")
         self.assertIn("KEV status is unknown: no finding below can be marked as exploited in the wild.", report)
         self.assertIn("## New in KEV\n\nUnknown: the KEV catalog is unavailable.", report)
+
+    def test_epss_scores_that_are_not_numbers_from_0_to_1_fall_back_to_the_cache(self):
+        for bad in (True, 10 ** 400, "NaN", 1.5):
+            with self.subTest(epss=repr(bad)[:12]):
+                self.feeds.epss({"CVE-2099-0301": 0.25})
+                self.scan()
+                body = {"status": "OK", "data": [{"cve": "CVE-2099-0301", "epss": bad, "percentile": "0.5"}]}
+                self.feeds.routes["/epss"] = (200, json.dumps(body).encode())
+
+                doc = self.scan(now=NOW + timedelta(hours=1))
+
+                self.assertEqual((doc["epss"]["status"], doc["epss"]["fetched_at"], doc["epss"]["error"]),
+                                 ("stale", "2026-11-20T09:00:00Z", "an EPSS row has an epss that is not a number from 0 to 1"))
+                self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["epss"], 0.25)
 
     def test_failed_epss_fetch_leaves_scores_unknown(self):
         doc = self.scan(epss_url=DOWN_URL)

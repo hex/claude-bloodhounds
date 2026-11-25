@@ -85,18 +85,29 @@ def refresh_kev(data_dir, now, url=KEV_URL):
     return {"status": "fresh", "fetched_at": catalog["fetched_at"], "error": None, "catalog": catalog}
 
 
+def epss_score(value):
+    """The API sends the score as a decimal string. A JSON number is accepted too, a boolean never."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise FeedError("an EPSS row has an epss that is not a number from 0 to 1")
+    try:
+        score = float(value)
+    except (ValueError, OverflowError):
+        raise FeedError("an EPSS row has an epss that is not a number from 0 to 1")
+    if not 0.0 <= score <= 1.0:
+        raise FeedError("an EPSS row has an epss that is not a number from 0 to 1")
+    return score
+
+
 def parse_epss(doc):
     if not isinstance(doc, dict) or not isinstance(doc.get("data"), list):
         raise FeedError("the EPSS answer has no data list")
     scores = {}
     for row in doc["data"]:
-        try:
-            cve, score = row["cve"], float(row["epss"])
-        except (KeyError, TypeError, ValueError):
-            raise FeedError("an EPSS row lacks a cve or a numeric epss")
-        if not (isinstance(cve, str) and CVE_ID.match(cve)) or not 0.0 <= score <= 1.0:
-            raise FeedError("an EPSS row has an invalid cve or a score outside 0 to 1")
-        scores[cve] = score
+        if not isinstance(row, dict) or "cve" not in row or "epss" not in row:
+            raise FeedError("an EPSS row lacks a cve or an epss")
+        if not (isinstance(row["cve"], str) and CVE_ID.match(row["cve"])):
+            raise FeedError("an EPSS row has an invalid cve")
+        scores[row["cve"]] = epss_score(row["epss"])
     return scores
 
 
