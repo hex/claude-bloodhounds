@@ -43,8 +43,10 @@ changes unless the user approves it here.
    Say which matches are real, which are not, and which you could not verify and why.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before
    changing Remote Login, Screen Sharing or Remote Management: the organisation may rely on them.
-6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose fix is `brew upgrade <name>`,
-   ranked as in step 3. Ask with AskUserQuestion, multiSelect, one option per formula named
+6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose `formula.upgrade_to` holds a
+   version; their fix reads `brew upgrade <name> (<installed> to <current>)`. Rank them as in step 3.
+   Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
+   list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a fix. Ask with AskUserQuestion, multiSelect, one option per formula named
    `<formula>` with the finding it fixes as the description, at most four per question; ask again for
    the rest. Run `brew upgrade <approved names>` only for the names the user picked. If they pick
    none, change nothing.

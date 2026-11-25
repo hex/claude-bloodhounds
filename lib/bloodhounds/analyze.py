@@ -108,8 +108,9 @@ def brew_findings(snapshot, kev_ids, scores):
     vulns = brew["vulns"]
     if vulns is not None:
         for item in vulns["findings"]:
+            advice = upgrade_advice(brew["outdated"], item["formula"])
             for vuln in item["vulnerabilities"]:
-                found.append(brew_vuln_finding(item, vuln, kev_ids, scores))
+                found.append(brew_vuln_finding(item, vuln, advice, kev_ids, scores))
         if not vulns["complete"] or vulns["skipped"] or vulns["unscanned"]:
             names = vulns["skipped"] + ["{} ({})".format(k, v) for k, v in vulns["unscanned"].items()]
             found.append(finding(
@@ -132,6 +133,23 @@ def brew_findings(snapshot, kev_ids, scores):
     return found
 
 
+def upgrade_advice(outdated, name):
+    """The fix for a vulnerable formula, and the version `brew upgrade` would bring or None.
+
+    Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing. Outdated
+    names can be tap-qualified while brew vulns uses the short name, so both forms match.
+    """
+    if outdated is None:
+        return ("Homebrew's list of outdated formulae could not be read: run `brew outdated {}` "
+                "to see whether it has a newer version.".format(name), None)
+    formulae = [o for o in outdated if not o["cask"]]
+    entry = next((o for o in formulae if o["name"] == name), None) or \
+        next((o for o in formulae if o["name"].rsplit("/", 1)[-1] == name), None)
+    if entry is None:
+        return "Homebrew has no newer version of {} yet. Remove it if you do not need it.".format(name), None
+    return "brew upgrade {} ({} to {})".format(name, entry["installed"], entry["current"]), entry["current"]
+
+
 def fix_words(vuln):
     fixes = vuln["fixed_versions"] + ["upstream fix commit " + c[:12] for c in vuln["fix_commits"]]
     if fixes:
@@ -141,7 +159,7 @@ def fix_words(vuln):
     return "no fixed version is published"
 
 
-def brew_vuln_finding(item, vuln, kev_ids, scores):
+def brew_vuln_finding(item, vuln, advice, kev_ids, scores):
     in_kev = any(c in kev_ids for c in vuln["cves"])
     known = [scores[c] for c in vuln["cves"] if c in scores]
     fixed = vuln["fix_published"]
@@ -154,13 +172,12 @@ def brew_vuln_finding(item, vuln, kev_ids, scores):
     evidence = "brew vulns rates it {}; {}.".format(vuln["severity"], fix_words(vuln))
     if in_kev:
         evidence += " CISA lists it as exploited in the wild (KEV)."
-    fix = "brew upgrade {}".format(item["formula"]) if fixed else \
-        "No fixed version yet. Remove {} if you do not need it.".format(item["formula"])
+    fix, upgrade_to = advice
     return finding(
         "brew-vuln:{}:{}".format(item["formula"], vuln["id"]), "brew-vuln", "brew.vulns", severity,
         "{} {}: {}".format(item["formula"], item["version"], vuln["id"]), evidence, fix,
         cves=vuln["cves"], kev=in_kev, epss=max(known) if known else None, advisory=vuln["summary"] or None,
-        formula={"name": item["formula"], "version": item["version"]},
+        formula={"name": item["formula"], "version": item["version"], "upgrade_to": upgrade_to},
     )
 
 

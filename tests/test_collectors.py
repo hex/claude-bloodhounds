@@ -171,6 +171,31 @@ class BrewTest(ScanCase):
             {"collector": "brew.vulns", "message": "brew vulns exited 1 without JSON on stdout: Error: Unknown command: vulns"}])
         self.assertEqual(self.finding(doc, "coverage:collector:brew.vulns")["severity"], "info")
 
+    def test_the_fix_offers_an_upgrade_only_when_homebrew_has_a_newer_version(self):
+        self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
+            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": False}]}))
+        self.mac.brew_vulns([
+            formula("examplelib", "1.0.0", [vuln("CVE-2099-0107", "HIGH", fixed=["1.0.1"])]),
+            formula("otherlib", "2.0.0", [vuln("CVE-2099-0108", "HIGH", fixed=["2.0.1"])]),
+        ])
+
+        doc = self.scan()
+
+        upgrade = self.finding(doc, "brew-vuln:examplelib:CVE-2099-0107")
+        self.assertEqual((upgrade["fix"], upgrade["formula"]), (
+            "brew upgrade examplelib (1.0.0 to 1.0.3)", {"name": "examplelib", "version": "1.0.0", "upgrade_to": "1.0.3"}))
+        waiting = self.finding(doc, "brew-vuln:otherlib:CVE-2099-0108")
+        self.assertEqual((waiting["fix"], waiting["formula"]["upgrade_to"]), (
+            "Homebrew has no newer version of otherlib yet. Remove it if you do not need it.", None))
+
+        self.mac.respond("brew", "outdated --json=v2 --greedy", err="Error: outdated failed", code=1)
+        doc = self.scan(now=NOW + timedelta(hours=1))
+
+        unknown = self.finding(doc, "brew-vuln:examplelib:CVE-2099-0107")
+        self.assertEqual((unknown["fix"], unknown["formula"]["upgrade_to"]), (
+            "Homebrew's list of outdated formulae could not be read: run `brew outdated examplelib` "
+            "to see whether it has a newer version.", None))
+
     def test_fixed_versions_and_upstream_commits_are_listed_and_other_values_dropped(self):
         self.mac.brew_vulns([formula("examplelib", "1.0.0", [
             vuln("CVE-2099-0102", "HIGH", fixed=["1.0.1", "0123456789abcdef0123456789abcdef01234567", "see the advisory"]),
