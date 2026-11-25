@@ -7,7 +7,7 @@ bash tests/run.sh
 ```
 
 It runs every `tests/test_*.py` under `/usr/bin/python3 -I -S`, the interpreter the plugin uses, in
-about two minutes. The tests drive the real collectors against a fake Mac: each command is a script
+about three minutes. The tests drive the real collectors against a fake Mac: each command is a script
 that answers from files (`tests/support.py`), with the argument lists the plugin really passes.
 The KEV catalog and EPSS come from a feed server on 127.0.0.1. All data in them is synthetic.
 

@@ -86,10 +86,11 @@ What gets past it:
   "falcon" also names a Python web framework.
 - Anything outside a Bash tool call in a Claude Code session with the plugin enabled.
 
-The guard decides any command of up to 256 KB in under 50 ms; its tests hold it to that. To keep
-that bound it denies, with a reason that says so, a command it would have to read in more than
-20,000 pieces (quoted strings, separators, substitutions, and plain text in a command that names a
-denied program), a command with more than 256 wrappers, keywords and assignments before its name,
+Its tests time fifteen 256 KB commands built to cost it most and require each to take under 50 ms.
+On an idle M4 Max the slowest takes about 25 ms; a loaded or slower Mac takes longer, and on the M4
+Max's efficiency cores the slowest took 69 ms of processor time. To bound the work it denies, with a
+reason that says so, a command it would have to read in more than 20,000 pieces (quoted strings,
+separators, substitutions, and plain text in a command that names a denied program), a command with more than 256 wrappers, keywords and assignments before its name,
 and one that nests substitutions or shells more than 32 deep. An unterminated quote makes the rest
 of the command data; the shell runs none of it either.
 

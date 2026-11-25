@@ -26,7 +26,7 @@ AGENT_REASON = "stops a security or management agent"
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # Stands in for text the shell fills in at run time: a variable, a command substitution.
 RUNTIME = "\0"
-# The pieces of shell the guard reads one by one before it gives up and denies, which keeps every command under 50 ms.
+# The pieces of shell the guard reads one by one before it gives up and denies, which bounds the time any command takes.
 STEP_LIMIT = 20000
 # Keywords, assignments, wrappers and their options the guard passes before a command's name.
 PREFIX_LIMIT = 256
