@@ -172,8 +172,10 @@ class BrewTest(ScanCase):
         self.assertEqual(self.finding(doc, "coverage:collector:brew.vulns")["severity"], "info")
 
     def test_the_fix_offers_an_upgrade_only_when_homebrew_has_a_newer_version(self):
+        # brew outdated and brew vulns both name a formula from a tap in full; the tap's otherlib is not the core one.
         self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
-            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": False}]}))
+            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": False},
+            {"name": "example/tap/otherlib", "installed_versions": ["2.0.0"], "current_version": "2.0.5", "pinned": False}]}))
         self.mac.brew_vulns([
             formula("examplelib", "1.0.0", [vuln("CVE-2099-0107", "HIGH", fixed=["1.0.1"])]),
             formula("otherlib", "2.0.0", [vuln("CVE-2099-0108", "HIGH", fixed=["2.0.1"])]),

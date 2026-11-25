@@ -146,15 +146,13 @@ def brew_findings(snapshot, kev_ids, scores):
 def upgrade_advice(outdated, name):
     """The fix for a vulnerable formula, and the version `brew upgrade` would bring or None.
 
-    Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing. Outdated
-    names can be tap-qualified while brew vulns uses the short name, so both forms match.
+    Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing. brew vulns and brew
+    outdated both name a formula from a tap in full (user/tap/name), so the names match exactly.
     """
     if outdated is None:
         return ("Homebrew's list of outdated formulae could not be read: run `brew outdated {}` "
                 "to see whether it has a newer version.".format(name), None)
-    formulae = [o for o in outdated if not o["cask"]]
-    entry = next((o for o in formulae if o["name"] == name), None) or \
-        next((o for o in formulae if o["name"].rsplit("/", 1)[-1] == name), None)
+    entry = next((o for o in outdated if not o["cask"] and o["name"] == name), None)
     if entry is None:
         return "Homebrew has no newer version of {} yet. Remove it if you do not need it.".format(name), None
     return "brew upgrade {} ({} to {})".format(name, entry["installed"], entry["current"]), entry["current"]
