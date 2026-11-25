@@ -60,9 +60,10 @@ def epss_line(epss):
 
 def coverage(doc, snapshot):
     lines = ["## Coverage", "", "- " + kev_line(doc["kev"]), "- " + epss_line(doc["epss"])]
-    for error in snapshot["errors"]:
-        lines.append("- {} failed: {}".format(error["collector"], error["message"]))
-    if not snapshot["errors"]:
+    if snapshot["errors"]:
+        lines.append("- These checks failed; what they cover is unknown. Their messages quote command output:")
+        lines += [""] + fence("\n".join("{}: {}".format(e["collector"], e["message"]) for e in snapshot["errors"])) + [""]
+    else:
         lines.append("- Every collector answered.")
     carried = [f for f in doc["findings"] if f["carried_from"]]
     if carried:
@@ -113,7 +114,10 @@ def finding_lines(item):
     if item["kind"] == "brew-vuln":
         lines.append("- KEV: {}. EPSS: {}.".format("yes" if item["kev"] else "no",
                                                     "unknown" if item["epss"] is None else "{:.3f}".format(item["epss"])))
-    lines += ["- Evidence: " + item["evidence"], "- Fix: " + item["fix"]]
+    if item["kind"] == "coverage":
+        lines += ["- Fix: " + item["fix"], "- Evidence, quoting command output:", ""] + fence(item["evidence"])
+    else:
+        lines += ["- Evidence: " + item["evidence"], "- Fix: " + item["fix"]]
     if item["advisory"]:
         lines += ["- Advisory summary, quoted from OSV:", ""] + fence(item["advisory"])
     return lines + [""]

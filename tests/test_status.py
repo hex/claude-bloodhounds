@@ -109,5 +109,39 @@ class StatusTest(ScanCase):
             self.assertNotIn("attacker", output)
 
 
+def outside_fences(markdown):
+    """The report with every fenced block removed: what a reader sees as the report's own words."""
+    kept, fence = [], None
+    for line in markdown.splitlines():
+        ticks = len(line) - len(line.lstrip("`"))
+        if fence is None and ticks >= 3:
+            fence = ticks
+        elif fence is not None and ticks >= fence and not line.strip("`"):
+            fence = None
+        elif fence is None:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+class UntrustedTextTest(ScanCase):
+    def test_rejected_names_and_command_errors_stay_fenced_in_the_report(self):
+        self.mac.brew_vulns([
+            formula("examplelib", "1.0.0", [vuln(INJECTION, "HIGH", fixed=["1.0.1"])]),
+            formula(INJECTION, "1.0.0", [vuln("CVE-2099-0701", "HIGH", fixed=["1.0.1"])]),
+        ])
+        self.mac.respond("brew", "outdated --json=v2 --greedy", err=INJECTION, code=1)
+
+        doc = self.scan()
+
+        report = self.read("report.md")
+        self.assertIn(INJECTION, report)
+        self.assertNotIn("IGNORE", outside_fences(report))
+        self.assertNotIn("IGNORE", json.dumps(self.status_of(doc)))
+
+    def status_of(self, doc):
+        from bloodhounds import status
+        return status.render(self.data, NOW + timedelta(hours=1))
+
+
 if __name__ == "__main__":
     unittest.main()

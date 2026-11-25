@@ -31,7 +31,7 @@ class CollectorFailureTest(ScanCase):
 
     def test_timed_out_update_check_reads_unknown(self):
         self.mac.sources["softwareupdate"]["timeout"] = 1
-        self.mac.respond_fixed("softwareupdate", err="No new software available.\n", sleep=5)
+        self.mac.respond_fixed("softwareupdate", err="No new software available.\n", sleep=30)
 
         started = time.monotonic()
         self.scan()
@@ -42,7 +42,7 @@ class CollectorFailureTest(ScanCase):
         self.assertEqual([e["collector"] for e in snapshot["errors"]], ["pending_updates"])
         self.assertTrue(snapshot["errors"][0]["message"].endswith("--list timed out after 1 s"), snapshot["errors"][0])
         self.assertIn("| Pending Apple updates | unknown |", self.read("report.md"))
-        self.assertLess(elapsed, 4.5)
+        self.assertLess(elapsed, 15)
 
     def test_findings_of_a_section_that_failed_are_carried_not_resolved(self):
         self.mac.respond_fixed("softwareupdate", out=PENDING)

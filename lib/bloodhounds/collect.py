@@ -352,7 +352,7 @@ def collect_brew(sources, errors):
 def valid_formula(name, collector, errors):
     if isinstance(name, str) and FORMULA_NAME.match(name):
         return True
-    errors.add(collector, "skipped a package name with unexpected characters: {!r}".format(str(name)[:80]))
+    errors.add(collector, "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -")
     return False
 
 
@@ -424,7 +424,7 @@ def parse_vulns(doc, errors):
         vulns = []
         for raw in item["vulnerabilities"]:
             if not (isinstance(raw["id"], str) and VULN_ID.match(raw["id"])):
-                errors.add("brew.vulns", "skipped an advisory id with unexpected characters: {!r}".format(str(raw["id"])[:80]))
+                errors.add("brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
                 continue
             ids = [raw["id"]] + [a for a in raw.get("aliases") or [] if isinstance(a, str)]
             vulns.append({

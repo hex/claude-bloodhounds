@@ -55,9 +55,9 @@ def parse_kev(doc):
             raise FeedError("KEV entry {} is not an object".format(index))
         cve, added = raw.get("cveID"), raw.get("dateAdded")
         if not (isinstance(cve, str) and CVE_ID.match(cve)):
-            raise FeedError("KEV entry {} has an invalid cveID {!r}".format(index, str(cve)[:40]))
+            raise FeedError("KEV entry {} has an invalid cveID".format(index))
         if not (isinstance(added, str) and DATE.match(added)):
-            raise FeedError("KEV entry {} ({}) has an invalid dateAdded {!r}".format(index, cve, str(added)[:40]))
+            raise FeedError("KEV entry {} ({}) has an invalid dateAdded".format(index, cve))
         entries.append({
             "cveID": cve,
             "dateAdded": added,
@@ -93,9 +93,9 @@ def parse_epss(doc):
         try:
             cve, score = row["cve"], float(row["epss"])
         except (KeyError, TypeError, ValueError):
-            raise FeedError("an EPSS row lacks a cve or a numeric epss: {!r}".format(row)[:200])
+            raise FeedError("an EPSS row lacks a cve or a numeric epss")
         if not (isinstance(cve, str) and CVE_ID.match(cve)) or not 0.0 <= score <= 1.0:
-            raise FeedError("an EPSS row is out of range: {!r}".format(row)[:200])
+            raise FeedError("an EPSS row has an invalid cve or a score outside 0 to 1")
         scores[cve] = score
     return scores
 

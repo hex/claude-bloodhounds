@@ -58,8 +58,9 @@ class DiffTest(ScanCase):
         self.scan(now=NOW + timedelta(hours=1))
         self.mac.respond("launchctl", "print system/com.openssh.sshd", out=SSH_LOADED)
         during = self.scan(now=NOW + timedelta(hours=2))
-        after = self.scan(now=NOW + timedelta(days=30))
-        later = self.scan(now=NOW + timedelta(days=30, hours=1))
+        expiry = parse_time(rule["until"])
+        after = self.scan(now=expiry + timedelta(seconds=1))
+        later = self.scan(now=expiry + timedelta(hours=1))
 
         self.assertEqual(self.finding(during, "sharing:remote_login")["status"], "suppressed")
         self.assertEqual((during["counts"]["new"], during["counts"]["suppressed"], during["counts"]["high"]), (0, 1, 0))
