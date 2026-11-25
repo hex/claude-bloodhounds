@@ -164,6 +164,8 @@ async function start($: Parameters<TestBody>[0]) {
 
 // 'error' is Claude Code's red and 'warning' its yellow, theme keys that follow light and dark themes.
 const LABEL: Seen = { text: '◉ bloodhounds', color: 'error', weight: 'bold', dimColor: undefined }
+// The rule between the label and what the band says.
+const SEPARATOR: Seen = { text: '│', color: 'subtle', weight: undefined, dimColor: undefined }
 
 // The report's whole line, which holds its styled parts and is cut at its end on a narrow terminal.
 function line(text: string): Seen {
@@ -179,6 +181,7 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
   for (const surface of ['terminal', 'desktop'] as const) {
     expect(await bandNow($, surface)).toEqual([
       LABEL,
+      SEPARATOR,
       line('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 3 h ago'),
       { text: '16 high', color: undefined, weight: undefined, dimColor: undefined },
       { text: '16', color: undefined, weight: 'bold', dimColor: undefined },
@@ -210,6 +213,7 @@ test('each count has its number bold and its severity in colour; nothing new and
   await start($)
   expect(await bandNow($)).toEqual([
     LABEL,
+    SEPARATOR,
     line('2 critical · 5 high open · scanned 0 h ago'),
     { text: '2 critical', color: undefined, weight: undefined, dimColor: undefined },
     { text: '2', color: undefined, weight: 'bold', dimColor: undefined },
@@ -229,7 +233,7 @@ test('criticals alone read as open', async ($, on) => {
   write(findings({ counts: { critical: 1, high: 0, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 0 }, new_kev: [] }))
   await start($)
 
-  expect((await bandNow($))[1]?.text).toBe('1 critical open · scanned 0 h ago')
+  expect((await bandNow($))[2]?.text).toBe('1 critical open · scanned 0 h ago')
 })
 
 test('a report with nothing open says so', async ($, on) => {
@@ -238,7 +242,7 @@ test('a report with nothing open says so', async ($, on) => {
   write(findings({ counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 5 }, new_kev: [] }))
   await start($)
 
-  expect((await bandNow($))[1]?.text).toBe('nothing open · scanned 0 h ago')
+  expect((await bandNow($))[2]?.text).toBe('nothing open · scanned 0 h ago')
 })
 
 test('a scan 26 hours old shows its age in yellow at the front of the row, and the band moves the age on each minute', async ($, on) => {
@@ -251,21 +255,22 @@ test('a scan 26 hours old shows its age in yellow at the front of the row, and t
   await clock.advance(MINUTE_MS)
 
   const stale = await bandNow($)
-  expect(stale[1]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open · 118 new')
-  expect(stale[2]).toEqual({ text: 'scanned 26 h ago · ', color: 'warning', weight: undefined, dimColor: undefined })
+  expect(stale[2]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open · 118 new')
+  expect(stale[3]).toEqual({ text: 'scanned 26 h ago · ', color: 'warning', weight: undefined, dimColor: undefined })
 })
 
 test('a new scan written while the session runs shows on the next poll', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
   await start($)
-  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', 'no scan yet'])
+  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', 'no scan yet'])
 
   write(findings({ new_kev: [] }))
   await clock.advance(MINUTE_MS)
 
-  expect((await bandNow($)).slice(0, 2).map(t => t.text)).toEqual([
+  expect((await bandNow($)).slice(0, 3).map(t => t.text)).toEqual([
     '◉ bloodhounds',
+    '│',
     '16 high · 72 medium · 27 low · 3 info open · 118 new · scanned 0 h ago',
   ])
 })
@@ -295,6 +300,7 @@ test('findings.json of another schema is refused with what to do, never read as 
 
   expect((await bandNow($)).map(t => t.text)).toEqual([
     '◉ bloodhounds',
+    '│',
     'cannot read findings.json: it is schema 1, and this version reads only schema 2. Delete it and scan again',
   ])
 })
@@ -304,12 +310,12 @@ test('findings.json that is not JSON, or misses a count, says what is wrong', as
   const { write } = world(on)
   write('{"schema": 2, "coun')
   await start($)
-  expect((await bandNow($))[1]?.text).toMatch(/^cannot read findings\.json: JSON Parse error/)
+  expect((await bandNow($))[2]?.text).toMatch(/^cannot read findings\.json: JSON Parse error/)
 
   const counts = { critical: 0, high: 1, medium: 0, low: 0, info: 0, suppressed: 0, resolved: 0 }
   write(findings({ counts }))
   await clock.advance(MINUTE_MS)
-  expect((await bandNow($))[1]?.text).toBe('cannot read findings.json: counts.new is undefined, not a count')
+  expect((await bandNow($))[2]?.text).toBe('cannot read findings.json: counts.new is undefined, not a count')
 })
 
 test('BLOODHOUNDS_DATA_DIR wins over the plugin data folder, as it does for the CLI', async ($, on) => {
@@ -318,7 +324,7 @@ test('BLOODHOUNDS_DATA_DIR wins over the plugin data folder, as it does for the 
   write(findings())
   await start($)
 
-  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', 'no scan yet'])
+  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', 'no scan yet'])
 })
 
 test('the band yields to a survey', async ($, on) => {
@@ -437,7 +443,7 @@ test('a failing brief --json shows its error in the pane, and the band still sho
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: bloodhounds: findings.json is not a schema 2 file',
   ])
-  expect((await bandNow($))[1]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
 })
 
 test('a brief read that failed is tried again on the next poll, with no new scan', async ($, on) => {

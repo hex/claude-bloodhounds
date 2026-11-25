@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Band, Brief, PaneView } from '../types'
-import { RED, YELLOW, severityStyle } from './look'
+import { RED, RULE, YELLOW, severityStyle } from './look'
 import { drawPane } from './pane'
 import { STALE_HOURS, parseBrief, parseFindings } from './report'
 import type { Report } from './report'
@@ -43,10 +43,11 @@ export const register: Register = on => {
     if (shown === null) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const label = (
-      <Box flexShrink={0}>
+      <Box flexShrink={0} flexDirection="row" gap={1}>
         <Text color={RED} weight="bold">
           {SYMBOL} bloodhounds
         </Text>
+        <Text color={RULE}>│</Text>
       </Box>
     )
     if (shown.kind === 'no-scan') {
