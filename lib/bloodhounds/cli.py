@@ -20,11 +20,29 @@ def scan_command(args, environ):
     return 0
 
 
+def suppress_command(args, environ):
+    import argparse
+    from . import suppress
+    parser = argparse.ArgumentParser(prog="bloodhounds suppress", add_help=False)
+    parser.add_argument("fingerprint")
+    parser.add_argument("--reason", required=True)
+    parser.add_argument("--days", type=int, required=True)
+    try:
+        options = parser.parse_args(args)
+    except SystemExit:
+        raise UsageError(USAGE)
+    until = suppress.add(data_dir(environ), options.fingerprint, options.reason, options.days, utc_now())
+    print("bloodhounds: {} suppressed until {}.".format(options.fingerprint, until))
+    return 0
+
+
 def main(argv, environ):
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     try:
         if command == "scan":
             return scan_command(args, environ)
+        if command == "suppress":
+            return suppress_command(args, environ)
         raise UsageError(USAGE)
     except UsageError as error:
         print(error, file=sys.stderr)

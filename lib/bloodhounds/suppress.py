@@ -29,8 +29,7 @@ def load(data_dir):
 
 
 def add(data_dir, fingerprint, reason, days, now):
-    from .store import read_json as read
-    findings = read(os.path.join(data_dir, "findings.json"))
+    findings = read_json(os.path.join(data_dir, "findings.json"))
     known = {f["fingerprint"] for f in findings["findings"]} if findings else set()
     if fingerprint not in known:
         raise UsageError("bloodhounds: the last scan has no finding {!r}; copy the fingerprint from report.md".format(fingerprint))
