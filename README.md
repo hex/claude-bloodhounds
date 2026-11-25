@@ -90,15 +90,15 @@ tell the installed one (`outdated_without_sbom`) carry forward the same way.
 | A formula advisory rated `HIGH` or `CRITICAL` with a fixed version | `brew-vuln:<formula>:<advisory id>` | high |
 | A formula advisory rated `MEDIUM`, `MODERATE` or unrated, with a fixed version | same | medium |
 | A formula advisory rated `LOW` with a fixed version, or any advisory with no fixed version | same | low |
-
-A fixed version is a version number or an upstream fix commit, as the Open Source Vulnerabilities
-database (OSV) lists them.
 | The firewall off | `posture:firewall:off` | medium |
 | A process outside Apple's system folders that listens on every interface while the firewall is off or unknown | `listener:any:<port>:<process>` | medium |
 | Outdated formulae and casks, in one finding | `brew-outdated` | info |
 | `brew vulns` incomplete, or formulae it skipped | `coverage:brew-vulns-incomplete` | info |
 | A check that failed | `coverage:collector:<check>` | info |
 | No KEV catalog, cached or fetched | `coverage:kev-unavailable` | info |
+
+A fixed version is a version number or an upstream fix commit, as the Open Source Vulnerabilities
+database (OSV) lists them.
 
 Apple's system folders are `/System/`, `/usr/bin/`, `/usr/sbin/`, `/usr/libexec/`, `/bin/`,
 `/sbin/` and `/Library/Apple/`. The scan reads a process's executable from the kernel, not the
