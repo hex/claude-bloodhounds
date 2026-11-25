@@ -75,7 +75,8 @@ are not in the port list; the sharing rows cover the ones that matter.
 A command that fails or runs past its timeout leaves its section unknown and records the error. The
 report shows unknown, never clean, and the findings that section produced in the last scan carry
 forward, marked as not rechecked, instead of showing as resolved. The advisories of a formula that
-`brew vulns` skipped or did not scan carry forward the same way.
+`brew vulns` skipped, did not scan, or checked against Homebrew's current version because it could not
+tell the installed one (`outdated_without_sbom`) carry forward the same way.
 
 ### Findings and severity
 

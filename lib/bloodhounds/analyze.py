@@ -121,14 +121,19 @@ def brew_findings(snapshot, kev_ids, scores):
             advice = upgrade_advice(brew["outdated"], item["formula"])
             for vuln in item["vulnerabilities"]:
                 found.append(brew_vuln_finding(item, vuln, advice, kev_ids, scores))
-        if not vulns["complete"] or vulns["skipped"] or vulns["unscanned"]:
-            names = vulns["skipped"] + ["{} ({})".format(k, v) for k, v in vulns["unscanned"].items()]
+        stale = vulns["outdated_without_sbom"]
+        if not vulns["complete"] or vulns["skipped"] or vulns["unscanned"] or stale:
+            names = (["{} (skipped)".format(n) for n in vulns["skipped"]]
+                     + ["{} ({})".format(k, v) for k, v in vulns["unscanned"].items()]
+                     + ["{} (installed version unknown)".format(n) for n in stale])
             found.append(finding(
                 "coverage:brew-vulns-incomplete", "coverage", "coverage", "info",
                 "brew vulns did not check every formula",
-                "complete={}; {} skipped or unscanned: {}.".format(
+                "complete={}; {} not checked: {}.".format(
                     "true" if vulns["complete"] else "false", len(names), ", ".join(names) or "none listed"),
-                "Formulae from untrusted taps are skipped until you run `brew trust` on them; the others lack data.",
+                "Formulae from untrusted taps are skipped until you run `brew trust` on them; the others lack data. "
+                "brew vulns checks an outdated formula whose installed version it cannot tell against Homebrew's "
+                "current version; upgrade it for an exact check.",
             ))
     outdated = brew["outdated"] or []
     if outdated:
@@ -228,16 +233,21 @@ def unknown_sources(snapshot):
 
 
 def unchecked_formulae(snapshot):
-    """Formulae brew vulns skipped or did not scan this run, by full and by short name; their advisories carry forward."""
+    """Whether brew vulns left a formula unchecked this run, by the formula's full name; their advisories carry forward.
+
+    It skipped the formula, checked it against Homebrew's current version because the installed one is unknown
+    (outdated_without_sbom), or did not scan it. The first two lists name a formula in full; unscanned_formulae is keyed
+    by the short name.
+    """
     vulns = snapshot["brew"]["vulns"] if snapshot["brew"]["present"] else None
     if vulns is None:
-        return set()
-    names = set(vulns["skipped"]) | set(vulns["unscanned"])
-    return names | {n.rsplit("/", 1)[-1] for n in names}
+        return lambda name: False
+    in_full = set(vulns["skipped"]) | set(vulns["outdated_without_sbom"])
+    return lambda name: name in in_full or name.rsplit("/", 1)[-1] in vulns["unscanned"]
 
 
 def not_rechecked(old, unknown, unchecked):
-    return old["source"] in unknown or (old["kind"] == "brew-vuln" and old["formula"]["name"] in unchecked)
+    return old["source"] in unknown or (old["kind"] == "brew-vuln" and unchecked(old["formula"]["name"]))
 
 
 def worst(a, b):

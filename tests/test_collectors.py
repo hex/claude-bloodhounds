@@ -107,20 +107,31 @@ class PostureTest(ScanCase):
 
 class BrewCoverageTest(ScanCase):
     def test_advisories_of_formulae_brew_vulns_did_not_check_are_carried_not_resolved(self):
+        # brew vulns names a formula in full in findings, skipped_formulae and outdated_without_sbom, and by its
+        # short name in the keys of unscanned_formulae.
         self.mac.brew_vulns([
             formula("examplelib", "1.0.0", [vuln("CVE-2099-0104", "HIGH", fixed=["1.0.1"])]),
             formula("otherlib", "2.0.0", [vuln("CVE-2099-0105", "HIGH", fixed=["2.0.1"])]),
-            formula("tapformula", "3.0.0", [vuln("CVE-2099-0106", "LOW")]),
+            formula("example/tap/tapformula", "3.0.0", [vuln("CVE-2099-0106", "LOW")]),
+            formula("example/tap/untrustedlib", "4.0.0", [vuln("CVE-2099-0110", "LOW")]),
+            formula("stalelib", "5.0.0", [vuln("CVE-2099-0111", "HIGH", fixed=["5.0.1"])]),
         ])
         self.scan()
 
-        self.mac.brew_vulns([], complete=False, skipped=["example/tap/tapformula"], unscanned={"examplelib": "untrusted_tap"})
+        self.mac.brew_vulns([], complete=False, skipped=["example/tap/tapformula"], outdated_without_sbom=["stalelib"],
+                            unscanned={"examplelib": "untrusted_tap", "untrustedlib": "untrusted_tap"})
         second = self.scan(now=NOW + timedelta(days=1))
 
-        for fingerprint in ("brew-vuln:examplelib:CVE-2099-0104", "brew-vuln:tapformula:CVE-2099-0106"):
-            carried = self.finding(second, fingerprint)
-            self.assertEqual((carried["status"], carried["carried_from"]), ("unchanged", "2026-11-20T09:00:00Z"))
+        for fingerprint in ("brew-vuln:examplelib:CVE-2099-0104", "brew-vuln:example/tap/tapformula:CVE-2099-0106",
+                            "brew-vuln:example/tap/untrustedlib:CVE-2099-0110", "brew-vuln:stalelib:CVE-2099-0111"):
+            with self.subTest(fingerprint=fingerprint):
+                carried = self.finding(second, fingerprint)
+                self.assertEqual((carried["status"], carried["carried_from"]), ("unchanged", "2026-11-20T09:00:00Z"))
         self.assertEqual([r["fingerprint"] for r in second["resolved"]], ["brew-vuln:otherlib:CVE-2099-0105"])
+        self.assertEqual(json.loads(self.read("snapshot.json"))["brew"]["vulns"]["outdated_without_sbom"], ["stalelib"])
+        self.assertEqual(self.finding(second, "coverage:brew-vulns-incomplete")["evidence"], (
+            "complete=false; 4 not checked: example/tap/tapformula (skipped), examplelib (untrusted_tap), "
+            "untrustedlib (untrusted_tap), stalelib (installed version unknown)."))
 
 
 class ManagementTest(ScanCase):
@@ -246,7 +257,7 @@ class BrewTest(ScanCase):
 
         coverage = self.finding(doc, "coverage:brew-vulns-incomplete")
         self.assertEqual(coverage["evidence"],
-                         "complete=false; 3 skipped or unscanned: skipped-one, skipped-two, tap-formula (untrusted_tap).")
+                         "complete=false; 3 not checked: skipped-one (skipped), skipped-two (skipped), tap-formula (untrusted_tap).")
 
 
 if __name__ == "__main__":

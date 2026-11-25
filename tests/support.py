@@ -103,13 +103,13 @@ class FakeMac:
         with open(os.path.join(contents, "Info.plist"), "wb") as handle:
             handle.write(info_plist)
 
-    def brew_vulns(self, findings, complete=True, skipped=(), unscanned=None, code=0):
+    def brew_vulns(self, findings, complete=True, skipped=(), unscanned=None, outdated_without_sbom=(), code=0):
         doc = {
             "findings": findings,
             "skipped_formulae": list(skipped),
             "checked": 3,
             "complete": complete,
-            "outdated_without_sbom": [],
+            "outdated_without_sbom": list(outdated_without_sbom),
             "unscanned_formulae": unscanned or {},
         }
         self.respond("brew", "vulns --json", out=json.dumps(doc), code=code)

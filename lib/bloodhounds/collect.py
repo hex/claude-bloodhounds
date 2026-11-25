@@ -494,15 +494,16 @@ def parse_vulns(doc, errors):
             errors.add("brew.vulns", "read the version of {} as unknown: it holds characters outside {}".format(item["formula"], VERSION_CHARS))
             version = "unknown"
         findings.append({"formula": item["formula"], "version": version, "vulnerabilities": vulns})
-    unscanned = doc["unscanned_formulae"]
-    if not isinstance(unscanned, dict) or not isinstance(doc["skipped_formulae"], list):
-        raise ValueError("skipped_formulae must be a list and unscanned_formulae an object")
+    unscanned, stale = doc["unscanned_formulae"], doc["outdated_without_sbom"]
+    if not isinstance(unscanned, dict) or not isinstance(doc["skipped_formulae"], list) or not isinstance(stale, list):
+        raise ValueError("skipped_formulae and outdated_without_sbom must be lists and unscanned_formulae an object")
     return {
         "complete": bool(doc["complete"]),
         "checked": int(doc["checked"]),
         "findings": findings,
         "skipped": sorted(str(s) for s in doc["skipped_formulae"]),
         "unscanned": {str(k): str(v) for k, v in sorted(unscanned.items())},
+        "outdated_without_sbom": sorted(str(s) for s in stale),
     }
 
 
