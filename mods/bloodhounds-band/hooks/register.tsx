@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Band, Brief, PaneView } from '../types'
-import { RED, YELLOW } from './look'
+import { RED, YELLOW, severityStyle } from './look'
 import { drawPane } from './pane'
 import { STALE_HOURS, parseBrief, parseFindings } from './report'
 import type { Report } from './report'
@@ -70,10 +70,6 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const critical = shown.open.find(item => item.severity === 'critical')
-    const others = shown.open.filter(item => item.severity !== 'critical').map(item => `${item.count} ${item.severity}`)
-    const open =
-      shown.open.length === 0 ? 'nothing open' : others.length === 0 ? 'open' : `${critical === undefined ? '' : '· '}${others.join(' · ')} open`
     const isStale = shown.ageHours >= STALE_HOURS
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
     // A stale age leads, so its warning survives the cut.
@@ -83,8 +79,15 @@ export const register: Register = on => {
         <Box flexShrink={1}>
           <Text wrap="truncate-end">
             {isStale ? <Text color={YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
-            {critical === undefined ? null : <Text weight="bold">{`${critical.count} critical `}</Text>}
-            <Text dimColor>{open}</Text>
+            {shown.open.length === 0 ? <Text dimColor>nothing open</Text> : null}
+            {shown.open.map((item, index) => (
+              <Text {...severityStyle(item.severity)}>
+                {index === 0 ? null : <Text dimColor>{' · '}</Text>}
+                <Text weight="bold">{`${item.count}`}</Text>
+                {` ${item.severity}`}
+              </Text>
+            ))}
+            {shown.open.length === 0 ? null : <Text dimColor>{' open'}</Text>}
             {shown.newFindings > 0 ? <Text weight="bold">{` · ${shown.newFindings} new`}</Text> : null}
             {shown.newKev > 0 ? (
               <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0}>
@@ -113,7 +116,7 @@ export const register: Register = on => {
     return drawPane($.ui.resolve(e), await read($, pane), {
       brief: () => $.command.run({ command: BRIEF_COMMAND }),
       scan: () => $.command.run({ command: SCAN_COMMAND }),
-    })
+    }, e.props.bodyColumns)
   })
 
   on('command.run', { command: 'bloodhounds' }, async $ => {

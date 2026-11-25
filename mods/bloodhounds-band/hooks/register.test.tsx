@@ -146,7 +146,7 @@ function world(on: On, env: Record<string, string> = {}) {
   return { state, write }
 }
 
-type Seen = { text: string; color?: unknown; weight?: unknown; dimColor?: unknown }
+type Seen = { text: string; color?: unknown; weight?: unknown; dimColor?: unknown; backgroundColor?: unknown }
 
 // The band's texts as drawn now, left to right, with the props that colour them; the engine's own row is left out.
 async function bandNow($: Parameters<TestBody>[0], surface: 'terminal' | 'desktop' = 'terminal', props: Doc = {}): Promise<Seen[]> {
@@ -180,7 +180,18 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
     expect(await bandNow($, surface)).toEqual([
       LABEL,
       line('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 3 h ago'),
-      { text: '16 high · 72 medium · 27 low · 3 info open', color: undefined, weight: undefined, dimColor: true },
+      { text: '16 high', color: 'error', weight: undefined, dimColor: undefined },
+      { text: '16', color: undefined, weight: 'bold', dimColor: undefined },
+      { text: ' · 72 medium', color: 'warning', weight: undefined, dimColor: undefined },
+      { text: ' · ', color: undefined, weight: undefined, dimColor: true },
+      { text: '72', color: undefined, weight: 'bold', dimColor: undefined },
+      { text: ' · 27 low', color: undefined, weight: undefined, dimColor: true },
+      { text: ' · ', color: undefined, weight: undefined, dimColor: true },
+      { text: '27', color: undefined, weight: 'bold', dimColor: undefined },
+      { text: ' · 3 info', color: undefined, weight: undefined, dimColor: true },
+      { text: ' · ', color: undefined, weight: undefined, dimColor: true },
+      { text: '3', color: undefined, weight: 'bold', dimColor: undefined },
+      { text: ' open', color: undefined, weight: undefined, dimColor: true },
       { text: ' · 118 new', color: undefined, weight: 'bold', dimColor: undefined },
       { text: ' · 2 new KEV entries (1 possible match)', color: undefined, weight: 'bold', dimColor: false },
       { text: ' · scanned 3 h ago', color: undefined, weight: undefined, dimColor: true },
@@ -188,7 +199,7 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
   }
 })
 
-test('the critical count alone is bold; nothing new and no new KEV entries leave only the counts and the age', async ($, on) => {
+test('each count is in its severity colour with its number bold; nothing new and no new KEV entries leave only the counts and the age', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
   write(findings({ counts: { critical: 2, high: 5, medium: 0, low: 0, info: 0, new: 0, suppressed: 4, resolved: 2 }, new_kev: [] }))
@@ -196,8 +207,12 @@ test('the critical count alone is bold; nothing new and no new KEV entries leave
   expect(await bandNow($)).toEqual([
     LABEL,
     line('2 critical · 5 high open · scanned 0 h ago'),
-    { text: '2 critical ', color: undefined, weight: 'bold', dimColor: undefined },
-    { text: '· 5 high open', color: undefined, weight: undefined, dimColor: true },
+    { text: '2 critical', color: 'error', weight: 'bold', dimColor: undefined },
+    { text: '2', color: undefined, weight: 'bold', dimColor: undefined },
+    { text: ' · 5 high', color: 'error', weight: undefined, dimColor: undefined },
+    { text: ' · ', color: undefined, weight: undefined, dimColor: true },
+    { text: '5', color: undefined, weight: 'bold', dimColor: undefined },
+    { text: ' open', color: undefined, weight: undefined, dimColor: true },
     { text: ' · scanned 0 h ago', color: undefined, weight: undefined, dimColor: true },
   ])
 })
@@ -320,7 +335,13 @@ async function paneNow($: Parameters<TestBody>[0], surface: 'terminal' | 'deskto
   const buttons = await ui.findAll({ type: 'Button' })
   await ui.unmount()
   return {
-    texts: texts.map(t => ({ text: t.text, color: t.props.color, weight: t.props.weight, dimColor: t.props.dimColor })),
+    texts: texts.map(t => ({
+      text: t.text,
+      color: t.props.color,
+      weight: t.props.weight,
+      dimColor: t.props.dimColor,
+      backgroundColor: t.props.backgroundColor,
+    })),
     links: links.map(l => [l.props.label, l.props.href]),
     buttons: buttons.map(b => b.props.label),
   }
@@ -338,20 +359,25 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const drawn = await paneNow($, surface)
-    expect([', 3 medium', '3 high', ', 2 low'].map(text => seen(drawn, text))).toEqual([
-      { text: ', 3 medium', color: 'warning', weight: undefined, dimColor: undefined },
-      { text: '3 high', color: 'error', weight: undefined, dimColor: undefined },
-      { text: ', 2 low', color: undefined, weight: undefined, dimColor: true },
+    expect([' 3 HIGH ', ' 3 MEDIUM ', ' 2 LOW ', ' 2 INFO '].map(text => seen(drawn, text))).toEqual([
+      { text: ' 3 HIGH ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'error' },
+      { text: ' 3 MEDIUM ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'warning' },
+      { text: ' 2 LOW ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'inactive' },
+      { text: ' 2 INFO ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'inactive' },
     ])
-    expect(seen(drawn, '3 high, 3 medium, 2 low, 2 info open')?.text).toBe('3 high, 3 medium, 2 low, 2 info open')
-    expect(seen(drawn, 'scanned 1 h ago · 10 new · 0 resolved · KEV fresh · EPSS fresh')?.text).toBeDefined()
+    expect(seen(drawn, 'scanned 1 h ago · 10 new · 0 resolved')?.text).toBeDefined()
+    expect(seen(drawn, 'KEV fresh · EPSS fresh')?.dimColor).toBe(true)
     expect(seen(drawn, 'Fix first')).toEqual({ text: 'Fix first', color: 'error', weight: 'bold', dimColor: undefined })
-    expect(seen(drawn, 'Remote Login (ssh) is on (new)')?.text).toBeDefined()
+    expect(seen(drawn, ' HIGH ')?.backgroundColor).toBe('error')
+    expect(seen(drawn, 'Remote Login (ssh) is on')?.weight).toBe('bold')
+    expect(seen(drawn, ' NEW ')).toEqual({ text: ' NEW ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'claude' })
     expect(seen(drawn, 'macOS 27.0.1 is available')?.text).toBeDefined()
     expect(seen(drawn, 'Turn it off in System Settings > General > Sharing if you do not use it.')?.dimColor).toBe(true)
     expect(seen(drawn, 'upgrade to 1.0.3: 1 fixed by the upgrade, 1 fix unverified')?.text).toBeDefined()
-    expect(seen(drawn, 'top EPSS 4.00% (one CVE)')?.dimColor).toBe(true)
-    expect(seen(drawn, ' · in KEV')).toEqual({ text: ' · in KEV', color: 'error', weight: 'bold', dimColor: undefined })
+    expect(seen(drawn, 'upgrade to 1.0.3')?.color).toBe('success')
+    expect(seen(drawn, '4.00%')?.text).toBeDefined()
+    expect(seen(drawn, 'EPSS is the highest score of any one CVE: its chance of exploitation in the next 30 days.')?.dimColor).toBe(true)
+    expect(seen(drawn, ' IN KEV ')).toEqual({ text: ' IN KEV ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'error' })
     expect(seen(drawn, 'Homebrew has no newer version of otherlib yet. Remove it if you do not need it.')?.dimColor).toBe(true)
     expect(seen(drawn, 'is in examplelib and otherlib: one vulnerability, listed once per formula.')?.text).toBeDefined()
     expect(

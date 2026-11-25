@@ -172,7 +172,7 @@ KEV entries and their possible matches, and how many hours ago the scan ran.
 ◉ bloodhounds 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Details ]
 ```
 
-The label, `◉ bloodhounds`, is in Claude Code's red. A critical count shows in bold. Once the scan is over 26 h old its
+The label, `◉ bloodhounds`, is in Claude Code's red. Each count shows in its severity's color with its number in bold: critical and high in red, medium in yellow, low and info dim. Once the scan is over 26 h old its
 age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. With no report yet the row says
 so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
 written in another schema, the row says why.
@@ -184,16 +184,21 @@ label and the buttons keep their width and the counts lose their end.
 
 ## The pane
 
-The pane shows the brief beside the transcript: open counts with each severity in its color, the
-findings to fix first with their fixes, each Homebrew formula with its highest single-CVE EPSS score
-and its upgrade, new KEV matches, what the scan could not check, and links to the National
-Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple's security releases. Details in
+The pane shows the brief beside the transcript: open counts as severity badges, a table of the
+findings to fix first with their fixes, a table of Homebrew formulae with their open advisories by
+severity, highest single-CVE EPSS score and upgrade, new KEV matches, what the scan could not check,
+and links to the National Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple's
+security releases. Each section has a heading with a rule under it, and a thin rule separates the
+rows of a table. Details in
 the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to
 draw it, `/bloodhounds` says why.
 
-Its rows stack instead of forming a table, so it reads the same at 40 columns as at 140. It runs
-`bloodhounds brief --json` once per scan, when `findings.json` changes, and shows that command's
-error when it fails. Brief and Scan in the pane run the same skills as the band.
+Badges are text on a filled background: red for critical and high, yellow for medium, grey for low
+and info, Claude Code's orange for a new finding. Every color is one of Claude Code's theme colors,
+so the pane follows its light and dark themes. The tables size their columns to the pane's width. It runs
+`bloodhounds brief --json` once per scan, when `findings.json` changes. When that command fails, the
+pane shows its error and runs it again a minute later. Brief and Scan in the pane run the same
+skills as the band.
 
 ## The brief
 
