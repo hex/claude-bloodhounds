@@ -246,6 +246,24 @@ class BrewTest(ScanCase):
             "Homebrew's list of outdated formulae could not be read: run `brew outdated examplelib` "
             "to see whether it has a newer version.", None))
 
+    def test_an_advisory_found_at_homebrews_version_is_not_fixed_by_the_upgrade(self):
+        # brew vulns cannot tell stalelib's installed version (outdated_without_sbom), so it checked Homebrew's 2.0.0,
+        # the upgrade target, and found it affected: neither advisory is fixed by upgrading to it.
+        self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
+            {"name": "stalelib", "installed_versions": ["1.0.0"], "current_version": "2.0.0", "pinned": False}]}))
+        self.mac.brew_vulns([formula("stalelib", "1.0.0", [
+            vuln("CVE-2099-0116", "HIGH", fixed=["1.5.0"]),
+            vuln("CVE-2099-0117", "HIGH", fixed=["0123456789abcdef0123456789abcdef01234567"]),
+        ])], outdated_without_sbom=["stalelib"])
+
+        doc = self.scan()
+
+        self.assertEqual([(f["fix"], f["formula"]["upgrade"]) for f in (
+            self.finding(doc, "brew-vuln:stalelib:" + advisory) for advisory in ("CVE-2099-0116", "CVE-2099-0117"))], [
+            ("brew upgrade stalelib (1.0.0 to 2.0.0): not fixed by the upgrade", "short-of-fix"),
+            ("brew upgrade stalelib (1.0.0 to 2.0.0): not fixed by the upgrade", "short-of-fix"),
+        ])
+
     def test_fixed_versions_and_upstream_commits_are_listed_and_other_values_dropped(self):
         self.mac.brew_vulns([formula("examplelib", "1.0.0", [
             vuln("CVE-2099-0102", "HIGH", fixed=["1.0.1", "0123456789abcdef0123456789abcdef01234567", "see the advisory"]),

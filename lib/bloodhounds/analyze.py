@@ -120,11 +120,13 @@ def brew_findings(snapshot, kev_ids, scores):
     found = []
     vulns = brew["vulns"]
     if vulns is not None:
-        for item in vulns["findings"]:
-            for vuln in item["vulnerabilities"]:
-                advice = upgrade_advice(brew["outdated"], item["formula"], item["version"], vuln["fixed_versions"])
-                found.append(brew_vuln_finding(item, vuln, advice, kev_ids, scores))
         stale = vulns["outdated_without_sbom"]
+        for item in vulns["findings"]:
+            checked_at = CHECKED_AT_CURRENT if item["formula"] in stale else CHECKED_AT_INSTALLED
+            for vuln in item["vulnerabilities"]:
+                advice = upgrade_advice(brew["outdated"], item["formula"], item["version"], vuln["fixed_versions"],
+                                        checked_at)
+                found.append(brew_vuln_finding(item, vuln, advice, kev_ids, scores))
         if not vulns["complete"] or vulns["skipped"] or vulns["unscanned"] or stale:
             names = (["{} (skipped)".format(n) for n in vulns["skipped"]]
                      + ["{} ({})".format(k, v) for k, v in vulns["unscanned"].items()]
@@ -158,6 +160,9 @@ UPGRADE_LABELS = {
     "short-of-fix": "not fixed by the upgrade",
     "fix-unverified": "fix unverified",
 }
+# Which version brew vulns checked an advisory against: the installed one, or Homebrew's current one because it could
+# not tell the installed one (outdated_without_sbom).
+CHECKED_AT_INSTALLED, CHECKED_AT_CURRENT = "installed", "current"
 PLAIN_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:_\d+)?$")
 
 
@@ -200,13 +205,14 @@ def upgrade_counts(group):
                      for n in [sum(1 for f in group if f["formula"]["upgrade"] == key)] if n)
 
 
-def upgrade_advice(outdated, name, installed, fixed_versions):
+def upgrade_advice(outdated, name, installed, fixed_versions, checked_at):
     """The fix for one advisory of a vulnerable formula, the version `brew upgrade` would bring or None, and the
     upgrade's UPGRADE_LABELS key or None.
 
     Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing, and `brew upgrade`
     leaves a pinned one as it is. brew vulns and brew outdated both name a formula from a tap in full (user/tap/name),
-    so the names match exactly.
+    so the names match exactly. An advisory brew vulns found at Homebrew's current version (CHECKED_AT_CURRENT)
+    affects the upgrade target itself, so the upgrade falls short of its fix whatever the fixed versions say.
     """
     if outdated is None:
         return ("Homebrew's list of outdated formulae could not be read: run `brew outdated {}` "
@@ -217,7 +223,10 @@ def upgrade_advice(outdated, name, installed, fixed_versions):
     if entry["pinned"]:
         return ("{0} is pinned at {1}, so brew upgrade leaves it; Homebrew has {2}. Run `brew unpin {0}` yourself "
                 "if you mean to upgrade it.".format(name, entry["installed"], entry["current"]), None, None)
-    upgrade = upgrade_reach(installed, entry["current"], fixed_versions)
+    if checked_at == CHECKED_AT_CURRENT:
+        upgrade = "short-of-fix"
+    else:
+        upgrade = upgrade_reach(installed, entry["current"], fixed_versions)
     return ("brew upgrade {} ({} to {}): {}".format(name, entry["installed"], entry["current"], UPGRADE_LABELS[upgrade]),
             entry["current"], upgrade)
 
@@ -328,7 +337,7 @@ def build_findings(snapshot, kev, scores, previous):
                     # The upgrade on offer is the one Homebrew has now, not the one it had at the last scan.
                     carried["fix"], upgrade_to, upgrade = upgrade_advice(
                         snapshot["brew"]["outdated"], old["formula"]["name"], old["formula"]["version"],
-                        old["formula"]["fixed_versions"])
+                        old["formula"]["fixed_versions"], CHECKED_AT_INSTALLED)
                     carried["formula"] = dict(old["formula"], upgrade_to=upgrade_to, upgrade=upgrade)
                 found[old["fingerprint"]] = carried
     return list(found.values())

@@ -55,7 +55,8 @@ changes unless the user approves it here.
    version; their fix reads `brew upgrade <name> (<installed> to <current>): <label>`. `formula.upgrade`
    says how far the upgrade goes for that advisory: `reaches-fix` ("fixed by the upgrade": Homebrew's
    version is at or past the advisory's fixed version), `short-of-fix` ("not fixed by the upgrade": it
-   stays below the fixed version, so the advisory stays open), or `fix-unverified` ("fix unverified": the
+   stays below the fixed version, or `brew vulns` found the advisory in Homebrew's version itself, so the
+   advisory stays open), or `fix-unverified` ("fix unverified": the
    advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines).
    Offer all three, with these labels; never say an upgrade fixes an advisory that is not `reaches-fix`.
    Rank them as in step 3.

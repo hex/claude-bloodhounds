@@ -161,7 +161,9 @@ which `brew upgrade` leaves untouched, and names the pin. Each offer labels ever
 formula: "fixed by the upgrade" when Homebrew's version is at or past the advisory's fixed version,
 "not fixed by the upgrade" when it stays below it, and "fix unverified" when the advisory names only
 a fix commit, a version that does not compare, or fixes on two or more release lines. A fixed version at
-or below the installed one belongs to another release line and does not count. The report's Homebrew
+or below the installed one belongs to another release line and does not count. An advisory that
+`brew vulns` found while checking Homebrew's version, because it could not tell the installed one, is
+"not fixed by the upgrade": that version is the upgrade's target. The report's Homebrew
 advisories table and the session-start note use the same labels. For the ones you pick it
 first runs `brew upgrade --dry-run --formula <names>` and shows every formula that would change,
 because Homebrew also upgrades outdated dependencies and dependents. Only after you approve that
