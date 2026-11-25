@@ -7,6 +7,7 @@ import contextlib
 import fcntl
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -19,7 +20,8 @@ LAUNCHCTL = ["/bin/launchctl"]
 COPIED = ("bin", "lib", ".claude-plugin")
 STAGING_PREFIX = ".runtime-"
 # The agent's command: run the copy, or, once it is gone, say in the log how to remove the agent. $1 is the copy's
-# bloodhounds, $2 the launchd service, $3 the agent file.
+# bloodhounds; $2 and $3 are the launchd service and the agent file, quoted for the shell, since the log prints them as a
+# command to paste.
 RUN_SCAN = ('if [ -f "$1" ]; then exec /usr/bin/python3 -I -S "$1" scan; fi; '
             'printf "claude-bloodhounds: the daily scan cannot run: %s is missing. Uninstalling the plugin deletes its '
             'data folder and this copy with it. Remove this schedule: launchctl bootout %s && rm %s\\n" "$1" "$2" "$3" >&2; '
@@ -112,7 +114,7 @@ def agent(data_dir, home, uid):
     return {
         "Label": LABEL,
         "ProgramArguments": ["/bin/sh", "-c", RUN_SCAN, "claude-bloodhounds", os.path.join(runtime_dir(data_dir), "bin", "bloodhounds"),
-                             service_name(uid), plist_path(home)],
+                             shlex.quote(service_name(uid)), shlex.quote(plist_path(home))],
         "EnvironmentVariables": {"BLOODHOUNDS_DATA_DIR": data_dir},
         "StartCalendarInterval": {"Hour": 9, "Minute": 0},
         "RunAtLoad": True,

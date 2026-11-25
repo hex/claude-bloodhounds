@@ -5,6 +5,7 @@ The fake keeps its own loaded state, so no test ever loads a real job.
 import json
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -47,7 +48,8 @@ def plugin_version():
 
 class ScheduleTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="bloodhounds-schedule-")
+        # A space in every path, as in a home folder named "Jane Roe".
+        self.tmp = tempfile.mkdtemp(prefix="bloodhounds schedule-")
         self.home = os.path.join(self.tmp, "home")
         self.data = os.path.join(self.tmp, "data")
         os.makedirs(self.home)
@@ -124,10 +126,11 @@ class ScheduleTest(unittest.TestCase):
         ran = self.run_agent()
 
         self.assertEqual((ran.returncode, ran.stdout), (1, ""))
-        self.assertEqual(ran.stderr, (
+        message, remove = ran.stderr.split(" Remove this schedule: ")
+        self.assertEqual(message, (
             "claude-bloodhounds: the daily scan cannot run: {} is missing. Uninstalling the plugin deletes its data folder "
-            "and this copy with it. Remove this schedule: launchctl bootout gui/501/{} && rm {}\n").format(
-            os.path.join(self.runtime, "bin", "bloodhounds"), LABEL, self.plist))
+            "and this copy with it.").format(os.path.join(self.runtime, "bin", "bloodhounds")))
+        self.assertEqual(shlex.split(remove), ["launchctl", "bootout", "gui/501/" + LABEL, "&&", "rm", self.plist])
 
     def test_session_start_refreshes_a_copy_from_another_version(self):
         self.schedule("install")
