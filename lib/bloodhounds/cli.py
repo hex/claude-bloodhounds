@@ -39,6 +39,9 @@ def suppress_command(args, environ):
 def main(argv, environ):
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     try:
+        if command == "guard":
+            from . import guard
+            return guard.main(sys.stdin, sys.stdout)
         if command == "scan":
             return scan_command(args, environ)
         if command == "status":
