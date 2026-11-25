@@ -21,8 +21,10 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-export function drawPane(ui: Ui, view: PaneView, run: Run, columns: number) {
+export function drawPane(ui: Ui, view: PaneView, run: Run, bodyColumns: number) {
   const { Box, Text, Button } = ui
+  // The brief keeps a column clear on each side of the pane's frame.
+  const columns = bodyColumns - 2
   const scan = <Button key="pane-scan" label="Scan" onPress={run.scan} />
   if (view === null) return <Text dimColor>Reading the last scan.</Text>
   if (view.kind === 'no-scan') {
@@ -42,7 +44,7 @@ export function drawPane(ui: Ui, view: PaneView, run: Run, columns: number) {
     )
   }
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" paddingX={1}>
       {summary(ui, view.brief, view.ageHours)}
       <Box flexDirection="row" gap={1} marginTop={1}>
         <Button key="pane-brief" label="Brief" onPress={run.brief} />
@@ -74,6 +76,7 @@ function rule(ui: Ui, columns: number) {
 
 // A section's title in red, then a rule to the pane's edge.
 function heading(ui: Ui, title: string, columns: number) {
+  const ruleColumns = Math.max(0, columns - title.length - 1)
   const { Box, Text } = ui
   return (
     <Box flexDirection="row" gap={1} marginTop={1}>
@@ -82,7 +85,7 @@ function heading(ui: Ui, title: string, columns: number) {
           {title}
         </Text>
       </Box>
-      <Box flexShrink={1}>{rule(ui, columns)}</Box>
+      <Box flexShrink={1}>{rule(ui, ruleColumns)}</Box>
     </Box>
   )
 }
