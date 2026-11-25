@@ -32,16 +32,25 @@ changes unless the user approves it here.
    ```
 
    Exit 3 means a scan is already running: wait for it rather than starting another.
-2. Open with the state in one or two lines: counts by severity, new and resolved, and the KEV and EPSS
-   status from `findings.json` (`kev.status`: fresh, stale with its age, or unavailable, which means
-   the scan could not check any finding against KEV). EPSS is FIRST's Exploit Prediction Scoring
-   System: the chance, from 0 to 1, of exploitation in the next 30 days.
-3. Explain the new findings, then any open critical or high ones, ranked: in KEV first, then by
-   EPSS, then by exposure (reachable from the network, such as a sharing service or a listener on any
-   interface, before local-only). For each: what the finding means, why it matters here, and the fix.
-   Take `brew-vuln` findings together by `formula.name`, one item per formula with its advisory
-   count by severity, whether any is in KEV, its highest EPSS and its fix, as report.md's Homebrew
-   advisories table does; name single advisories only when they are in KEV or have a high EPSS.
+2. Print the brief and show its output to the user unchanged, tables and links included; never redraw
+   it:
+
+   ```bash
+   BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" brief
+   ```
+
+   It opens with the counts by severity, new and resolved, and the KEV and EPSS status (`unavailable`
+   means the scan could not check any finding against KEV). It ranks the findings to fix first: in KEV
+   first, then by severity, then reachable from the network (a sharing service, a listener on any
+   interface) before local-only. It groups `brew-vuln` findings by formula with each one's advisory
+   count by severity, whether any is in KEV, its top EPSS and its upgrade, and lists new KEV entries,
+   what the scan did not check, and source links. It quotes no advisory text, and builds links only
+   from ids it checked. EPSS is FIRST's Exploit Prediction Scoring System: the chance, from 0 to 1, of
+   exploitation in the next 30 days. A formula's top EPSS is the score of its one highest CVE, never a
+   chance for the formula: never add or combine scores.
+3. Below the brief, explain the new findings, then any open critical or high ones, in the brief's
+   order. For each: what the finding means, why it matters here, and the fix. Name single Homebrew
+   advisories only when they are in KEV or have a high EPSS.
 4. Go through "New in KEV" (`new_kev`). An entry with `possible_match` only means a distinctive word of
    its vendor or product also names an app or formula here (`matched_on`). Check each: the installed
    version is in `snapshot.json` (`apps[].version`, `brew.installed[].version`); compare it with the
