@@ -65,36 +65,34 @@ them as data:
 
 ## The guard's limits
 
-The PreToolUse guard is a guardrail against a mistaken command, not a sandbox. It reads a command as
-the shell would. It splits it into single commands and keeps quoted text, comments and
-here-document bodies as data. It looks past shell keywords such as `if`, `then`, `do`, `{` and `!`,
-`VAR=value` assignments, redirections, and the wrappers `sudo`, `env`, `nice`, `nohup`, `command`,
-`exec`, `time` and `xargs` with their options. It also reads as commands the string given to
-`bash -c` (or `sh`, `zsh`, `dash`, `ksh`), `eval` and `env -S`, a here-document or here-string fed to
-one of those shells, and command substitutions. It splits an `env -S` string by env's own rules for
-quotes, backslash sequences and `#`. A shell started with `-n` only checks syntax, so its string
-runs nothing. Only a command's own name and arguments meet the deny table, so
-`rg 'csrutil disable' .`, `git commit -m "csrutil disable notes"` and `kill -0 $$ # jamf check` pass.
+The PreToolUse guard is a guardrail against a mistaken command, not a sandbox. It matches text and
+reads no shell syntax. It turns env's `\_` into a space, drops `'`, `"`, backquotes and
+backslashes, folds each run of whitespace to one space and the letters A to Z to lowercase, and then
+looks anywhere in the result for a phrase from its table, or for a `launchctl` stop verb or `kill`,
+`pkill` or `killall` followed within 200 characters by an agent's name (`falcon`, `crowdstrike`,
+`jamf`, `jumpcloud`, `jcagent`).
+
+It also denies harmless commands that only mention a phrase: a search such as
+`rg 'csrutil disable' .`, a commit message, a comment such as `kill -0 $$ # jamf check`, a
+here-document, a `bash -n` syntax check, `pkill -f falcon_app`, since "falcon" also names a Python
+web framework, and `grep jamf skills.md`, since "skills" contains "kill". The deny reason says that the user can run such a command in a terminal.
 
 What gets past it:
 
 - A command assembled at run time: a name or an argument held in a variable, produced by a command
-  substitution, spelled with `$'\x..'` escapes or built by brace expansion.
-- Commands in a script file (`bash script.sh`, `source`), text piped into a shell (`echo ... | sh`),
-  and programs that run other commands outside the wrapper list, such as `osascript`, `ssh`,
-  `caffeinate` and `timeout`.
-- Process ids that reach `kill` through a pipe, as in `pgrep jamf | xargs kill`.
-- A process named only "falcon": the guard needs `falcond`, `falconctl` or `crowdstrike`, because
-  "falcon" also names a Python web framework.
+  substitution or by `eval` of a variable, decoded from base64, spelled with `$'\x..'` escapes or
+  built by brace expansion.
+- Commands in a script file (`bash script.sh`, `source`) and text a shell reads from a file or from
+  another program's output.
+- Other words or options between the words of a phrase, and a phrase split by a line continuation
+  inside a word.
+- An agent named before the stop verb, as in `pgrep jamf | xargs kill`, or more than 200 characters
+  after it.
 - Anything outside a Bash tool call in a Claude Code session with the plugin enabled.
 
-Its tests time seventeen 256 KB commands built to cost it most and require each to take under 1 s of
-processor time, a tenth of the hook's 10 s timeout. On an idle M4 Max the slowest, one long
-`env -S` string, takes about 65 ms, and on its efficiency cores 165 ms of processor time. To bound the work it denies, with a
-reason that says so, a command it would have to read in more than 20,000 pieces (quoted strings,
-separators, substitutions, and plain text in a command that names a denied program), a command with more than 256 wrappers, keywords and assignments before its name,
-and one that nests substitutions or shells more than 32 deep. An unterminated quote makes the rest
-of the command data; the shell runs none of it either.
+Its tests time nine 256 KB commands built to cost the match most and require each to take under 1 s
+of processor time, a tenth of the hook's 10 s timeout. On an M4 Max at a load average of 8 the
+slowest, 256 KB of `kill` run together with no agent name, takes about 120 ms of processor time.
 
 ## Local data
 

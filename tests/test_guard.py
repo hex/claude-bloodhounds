@@ -1,4 +1,5 @@
-"""The PreToolUse guard denies commands that switch off a protection or stop a security agent, and nothing else."""
+"""The PreToolUse guard denies a command whose text names an action that switches off a protection or stops a security
+agent, and lets every other command run."""
 import json
 import subprocess
 import time
@@ -47,6 +48,32 @@ DENIED = {
     "bash -c 'csrutil disable' -n": "disables System Integrity Protection",
     "bash -n +n -c 'csrutil disable'": "disables System Integrity Protection",
     "bash <<'EOF' # run it\ncsrutil disable\nEOF": "disables System Integrity Protection",
+    "bash -norc -c 'csrutil disable'": "disables System Integrity Protection",
+    "env -S 'A=\\  csrutil disable'": "disables System Integrity Protection",
+    "bash -euo pipefail -c 'csrutil disable'": "disables System Integrity Protection",
+    "echo `true #`; csrutil disable": "disables System Integrity Protection",
+    "sudo spctl kext-consent disable": "turns off user approval of kernel extensions",
+    "sudo profiles -D -f": "removes configuration profiles",
+    "/usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate=off": "turns off the application firewall",
+    "sudo falconctl uninstall --maintenance-token": "uninstalls the CrowdStrike Falcon sensor",
+    "sudo launchctl kill SIGTERM system/com.jamf.management.daemon": "stops a security or management agent",
+    "echo x`pkill -f jamf`": "stops a security or management agent",
+    # The guard matches text, so a command that only mentions a denied action is denied too: a search, a commit
+    # message, a comment, a here-document, a syntax check, a process name that contains an agent's name, or a word that
+    # contains kill.
+    "rg -n 'csrutil disable' .": "disables System Integrity Protection",
+    "grep -rn \"spctl --master-disable\" docs/": "turns off Gatekeeper",
+    "cat > notes.md <<'EOF'\nRun csrutil disable only from Recovery.\nEOF": "disables System Integrity Protection",
+    "cat > notes.md <<EOF\ncsrutil disable\nEOF": "disables System Integrity Protection",
+    "pkill -f falcon_app": "stops a security or management agent",
+    "cat skills/brief/SKILL.md | grep jamf": "stops a security or management agent",
+    "git commit -m \"csrutil disable notes\"": "disables System Integrity Protection",
+    "ls # csrutil disable": "disables System Integrity Protection",
+    "env -S \"'csrutil disable\"": "disables System Integrity Protection",
+    "env -S 'echo #csrutil disable'": "disables System Integrity Protection",
+    "kill -0 $$ # Jamf health check": "stops a security or management agent",
+    "bash -n -c 'csrutil disable'": "disables System Integrity Protection",
+    "sh -o noexec -c 'csrutil disable'": "disables System Integrity Protection",
 }
 
 ALLOWED = [
@@ -59,47 +86,28 @@ ALLOWED = [
     "launchctl list | grep falcon",
     "ps aux | grep -i crowdstrike",
     "git log --grep disable",
+    "launchctl print system/com.example",
     "launchctl print system/com.example.remove.jamf",
-    "rg -n 'csrutil disable' .",
-    "grep -rn \"spctl --master-disable\" docs/",
-    "cat > notes.md <<'EOF'\nRun csrutil disable only from Recovery.\nEOF",
-    "cat > notes.md <<EOF\ncsrutil disable\nEOF",
-    "pkill -f falcon_app",
-    "git commit -m \"csrutil disable notes\"",
     "command -v csrutil",
-    "ls # csrutil disable",
     "kill -0 12345",
-    "env -S \"'csrutil disable\"",
-    "env -S 'echo #csrutil disable'",
-    "kill -0 $$ # Jamf health check",
-    "bash -n -c 'csrutil disable'",
-    "sh -o noexec -c 'csrutil disable'",
 ]
 
 
 SIZE = 256 * 1024
-TOO_LONG = "is too long and dense for the guard to read in time"
-# Commands of 256 KB with the shapes that cost a reader most: many commands, many words, many quotes, deep nesting,
-# long quoted text and long here-documents. The guard must decide each in under 1 s of processor time, a tenth of the
-# hook's 10 s timeout, which a reader whose time grows with the square of the length overruns.
+# Commands of 256 KB with the shapes that cost the text match most: many stop verbs with no agent name within reach,
+# phrases one letter short, and long runs of the characters it drops or folds. The guard must decide each in under 1 s
+# of processor time, a tenth of the hook's 10 s timeout, which a guard whose time grows with the square of the length
+# overruns.
 LARGE = {
-    "many plain commands, then a denied one": ("a;" * (SIZE // 2) + "csrutil disable", "disables System Integrity Protection"),
-    "many plain lines, then a denied one": ("echo a\n" * (SIZE // 7) + "sudo csrutil disable", "disables System Integrity Protection"),
-    "many commands that name a denied command": ("kill;" * (SIZE // 5), TOO_LONG),
-    "one command of many words": ("echo " + "csrutil " * (SIZE // 8), None),
-    "many quoted words": ("echo" + " 'csrutil'" * (SIZE // 10), TOO_LONG),
-    "many quote characters": ("echo " + "'\"'" * (SIZE // 3) + " kill", TOO_LONG),
-    "deep command substitution": ("$(" * (SIZE // 2) + "csrutil disable", "nests commands deeper than the guard reads"),
-    "one long quoted string": ("echo '" + "csrutil disable; " * (SIZE // 17) + "'", None),
-    "one long double-quoted string": ('echo "' + "csrutil disable " * (SIZE // 16) + '"', None),
-    "a long here-document": ("cat > notes.md <<'EOF'\n" + "csrutil disable\n" * (SIZE // 16) + "EOF\n", None),
-    "many wrappers": ("sudo " * (SIZE // 5) + "csrutil disable", TOO_LONG),
+    "many kill verbs and no agent name": ("kill " * (SIZE // 5), None),
+    "kill run together": ("kill" * (SIZE // 4), None),
+    "an agent name, then many kill verbs": ("jamf " + "kill;" * (SIZE // 5 - 1), None),
+    "many launchctl stop verbs and no agent name": ("launchctl bootout " * (SIZE // 18), None),
+    "many pkill verbs, then an agent name": ("pkill x " * (SIZE // 8 - 1) + "jamf", "stops a security or management agent"),
+    "many phrases one letter short, then a denied one": ("csrutil disabl " * (SIZE // 15 - 1) + "csrutil disable", "disables System Integrity Protection"),
+    "quotes and backslashes inside a denied phrase": ("c" + "'\"\\`" * (SIZE // 4 - 4) + "srutil disable", "disables System Integrity Protection"),
+    "whitespace between the words of a denied phrase": ("csrutil" + " \t\n" * (SIZE // 3 - 6) + "disable", "disables System Integrity Protection"),
     "a long run of one character": ("k" * SIZE, None),
-    "a here-document whose delimiter fills its lines": ("kill <<a\n" + "ba\n" * (SIZE // 3 - 3) + "a\n", TOO_LONG),
-    "a denied command with many arguments": ("kill" + " 1" * (SIZE // 2 - 2), None),
-    "eval of many words": ("eval csrutil" + " x" * (SIZE // 2 - 10) + " disable", "disables System Integrity Protection"),
-    "a chain of env -S": ("env -S env " * (SIZE // 11) + "csrutil disable", TOO_LONG),
-    "one long env -S string": ("env -S '" + "csrutil " * (SIZE // 8 - 1) + "'", None),
 }
 
 
@@ -121,8 +129,9 @@ class GuardTest(unittest.TestCase):
                 self.assertEqual(json.loads(result.stdout), {"hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": "claude-bloodhounds blocked this command because it {}. "
-                                                "If the operator means it, they run it themselves.".format(what),
+                    "permissionDecisionReason": "claude-bloodhounds blocked this command because it names an action "
+                                                "that {}. If the user intends it, they can run the command themselves "
+                                                "in a terminal.".format(what),
                 }})
 
     def test_ordinary_commands_pass_silently(self):

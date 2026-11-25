@@ -202,21 +202,24 @@ file in `~/Library/LaunchAgents/`.
 
 ### The guard
 
-A PreToolUse hook on Bash denies, with a reason, a command that:
+A PreToolUse hook on Bash denies, with a reason, a command whose text names an action that:
 
 - disables SIP (`csrutil disable`, `csrutil authenticated-root disable`),
-- turns off Gatekeeper (`spctl --master-disable`, `--global-disable`),
+- turns off Gatekeeper (`spctl --master-disable`, `--global-disable`) or the user's approval of
+  kernel extensions (`spctl kext-consent disable`),
 - turns off FileVault (`fdesetup disable`),
 - removes configuration profiles (`profiles remove`, `-R`, `-D`),
 - turns off the application firewall (`socketfilterfw --setglobalstate off`),
 - unloads or kills a CrowdStrike, Jamf or JumpCloud agent (`launchctl bootout`, `unload`,
-  `remove`, `disable` or `kill`, and `kill`, `pkill` or `killall`), runs `falconctl unload`
-  or `uninstall`, removes the Jamf framework (`jamf removeFramework`), or uninstalls a system
-  extension (`systemextensionsctl uninstall`).
+  `remove`, `disable` or `kill`, and `kill`, `pkill` or `killall`, with the agent's name
+  within 200 characters after it), runs `falconctl unload` or `uninstall`, removes the Jamf
+  framework (`jamf removeFramework`), or uninstalls a system extension
+  (`systemextensionsctl uninstall`).
 
-It reads the command as the shell would and matches only a command's own name and arguments, past
-`sudo` and the other wrappers and inside `bash -c` strings, so a search or a commit message that
-quotes one of these commands passes. Every other command passes with no output.
+It matches text: it drops quotes, backquotes and backslashes, folds whitespace and letter case, and
+looks for these phrases anywhere in the command. It also denies a harmless command that only
+mentions one, such as `rg 'csrutil disable' .` or a commit message; run that one yourself in a
+terminal. It misses a command assembled at run time. Every other command passes with no output.
 [SECURITY.md](SECURITY.md) says what the guard can miss.
 
 ## The command line
