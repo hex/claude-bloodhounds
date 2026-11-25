@@ -101,9 +101,14 @@ def render(data_dir, now, home):
 
 
 def refresh_runtime(data_dir, plugin_root):
-    """Brings the scheduled scan's copy of the CLI to this plugin's files. Without a schedule there is no copy."""
+    """Brings the scheduled scan's copy of the CLI to this plugin's files, and finishes a refresh that was stopped.
+
+    Without a schedule there is no copy: no data/runtime and no .runtime-* folder a refresh left.
+    """
     runtime = os.path.join(data_dir, "runtime")
-    if not os.path.isdir(runtime) or os.path.realpath(runtime) == os.path.realpath(plugin_root):
+    if not any(name == "runtime" or name.startswith(".runtime-") for name in os.listdir(data_dir)):
+        return
+    if os.path.realpath(runtime) == os.path.realpath(plugin_root):
         return
     from . import schedule
     schedule.refresh_runtime(data_dir, plugin_root, at_session_start=True)

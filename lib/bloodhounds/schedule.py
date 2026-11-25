@@ -1,7 +1,7 @@
 """The daily scan as a per-user LaunchAgent that runs a copy of the CLI kept in the data folder.
 
-The plugin's folder changes with every version, so the agent runs data/runtime instead. The
-SessionStart status refreshes that copy when it differs from the plugin's files.
+The plugin's folder changes with every version, so the agent runs data/runtime instead: a symbolic link to a copy
+folder beside it. The SessionStart status refreshes that copy when it differs from the plugin's files.
 """
 import contextlib
 import fcntl
@@ -48,6 +48,25 @@ def runtime_dir(data_dir):
     return os.path.join(data_dir, "runtime")
 
 
+def remove(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
+
+
+def remove_copies(data_dir, keep=None):
+    """Removes every copy folder and link a refresh made in data_dir except the one named keep."""
+    for name in os.listdir(data_dir):
+        if name.startswith(STAGING_PREFIX) and name != keep:
+            remove(os.path.join(data_dir, name))
+
+
+def has_copy(data_dir):
+    """Whether a schedule keeps a copy here: data/runtime, or what a refresh left when it was stopped."""
+    return os.path.lexists(runtime_dir(data_dir)) or any(n.startswith(STAGING_PREFIX) for n in os.listdir(data_dir))
+
+
 def tree_files(root):
     """Every file under root by relative path, with its bytes, leaving out compiled Python."""
     files = {}
@@ -81,30 +100,34 @@ def runtime_lock(data_dir, wait):
 
 
 def refresh_runtime(data_dir, plugin_root, at_session_start=False):
-    """Makes data/runtime an exact copy of the plugin's bin, lib and manifest, swapped in whole. Returns whether it copied.
+    """Points data/runtime at an exact copy of the plugin's bin, lib and manifest. Returns whether it copied.
 
-    One process copies at a time. At session start it refreshes only a copy that exists, and leaves the work to
-    another process that holds the lock, so a session never waits for it.
+    It copies into a new folder beside the link, then swaps the link in one rename, so the agent finds a whole copy
+    whenever a refresh stops; the next refresh removes what a stopped one left. One process refreshes at a time. At
+    session start it refreshes only where a schedule keeps a copy, and leaves the work to another process that holds
+    the lock, so a session never waits for it.
     """
     runtime = runtime_dir(data_dir)
     if os.path.realpath(plugin_root) == os.path.realpath(runtime):
         raise UsageError("bloodhounds: run this from the plugin, not from its copy in {}".format(runtime))
     with runtime_lock(data_dir, wait=not at_session_start) as held:
-        if not held or (at_session_start and not os.path.isdir(runtime)) or runtime_is_current(runtime, plugin_root):
+        if not held or (at_session_start and not has_copy(data_dir)):
             return False
-        for name in os.listdir(data_dir):
-            if name.startswith(STAGING_PREFIX):
-                shutil.rmtree(os.path.join(data_dir, name))
+        current = os.path.basename(os.readlink(runtime)) if os.path.islink(runtime) else None
+        remove_copies(data_dir, keep=current)
+        if current is not None and runtime_is_current(runtime, plugin_root):
+            return False
         staging = tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=data_dir)
         for name in COPIED:
             shutil.copytree(os.path.join(plugin_root, name), os.path.join(staging, name),
                             ignore=shutil.ignore_patterns("__pycache__"))
-        old = staging + ".old"
-        if os.path.exists(runtime):
-            os.rename(runtime, old)
-        os.rename(staging, runtime)
-        if os.path.exists(old):
-            shutil.rmtree(old)
+        link = staging + ".link"
+        os.symlink(os.path.basename(staging), link)
+        if current is None and os.path.lexists(runtime):
+            # A rename cannot put the link in place of a folder.
+            remove(runtime)
+        os.replace(link, runtime)
+        remove_copies(data_dir, keep=os.path.basename(staging))
     return True
 
 
@@ -176,8 +199,9 @@ def uninstall(data_dir, plugin_root, home, launchctl, uid):
     if os.path.exists(path):
         os.remove(path)
     with runtime_lock(data_dir, wait=True):
-        if os.path.exists(runtime_dir(data_dir)):
-            shutil.rmtree(runtime_dir(data_dir))
+        if os.path.lexists(runtime_dir(data_dir)):
+            remove(runtime_dir(data_dir))
+        remove_copies(data_dir)
     if os.path.exists(logs_dir(home)):
         shutil.rmtree(logs_dir(home))
     return "removed the daily scan; scan results stay in {}".format(data_dir)

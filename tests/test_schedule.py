@@ -2,11 +2,13 @@
 
 The fake keeps its own loaded state, so no test ever loads a real job.
 """
+import itertools
 import json
 import os
 import plistlib
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -26,6 +28,24 @@ exit 99
 
 
 COPIED = ("bin", "lib", ".claude-plugin")
+# Runs a refresh and kills it with SIGKILL just before its step-th call that copies, renames, links or removes files.
+STOPPED_REFRESH = """
+import os, shutil, signal, sys
+sys.path.insert(0, sys.argv[1])
+from bloodhounds import schedule
+calls = 0
+def stopping(real):
+    def call(*args, **kwargs):
+        global calls
+        calls += 1
+        if calls == int(sys.argv[4]):
+            os.kill(os.getpid(), signal.SIGKILL)
+        return real(*args, **kwargs)
+    return call
+for module, name in ((os, "rename"), (os, "replace"), (os, "symlink"), (os, "remove"), (shutil, "rmtree"), (shutil, "copytree")):
+    setattr(module, name, stopping(getattr(module, name)))
+schedule.refresh_runtime(sys.argv[2], sys.argv[3])
+"""
 
 
 def tree(root, names=None):
@@ -85,6 +105,13 @@ class ScheduleTest(unittest.TestCase):
         agent = self.agent()
         return subprocess.run(agent["ProgramArguments"], capture_output=True, text=True, timeout=30,
                               env=dict(agent["EnvironmentVariables"], PATH="/usr/bin:/bin", HOME=self.home))
+
+    def assert_one_whole_copy(self):
+        """data/runtime holds exactly the plugin's files, and the data folder holds nothing else a refresh made."""
+        self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
+        copy = os.path.realpath(self.runtime)
+        self.assertEqual(os.path.dirname(copy), os.path.realpath(self.data))
+        self.assertEqual(sorted(os.listdir(self.data)), sorted({"runtime", "runtime.lock", os.path.basename(copy)}))
 
     def run_cli(self, bin_path, *args):
         return subprocess.run(PYTHON + [bin_path] + list(args), capture_output=True, text=True, timeout=30,
@@ -160,8 +187,42 @@ class ScheduleTest(unittest.TestCase):
             session.stderr.close()
 
         self.assertEqual(results, [(0, "")] * 8)
-        self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
-        self.assertEqual(sorted(os.listdir(self.data)), ["runtime", "runtime.lock"])
+        self.assert_one_whole_copy()
+
+    def test_a_refresh_killed_at_any_step_leaves_a_whole_copy_and_the_next_session_start_finishes_it(self):
+        self.schedule("install")
+        manifest = os.path.join(self.runtime, ".claude-plugin", "plugin.json")
+        fresh = tree(ROOT, COPIED)
+        for step in itertools.count(1):
+            with open(manifest, "w") as handle:
+                json.dump({"name": "claude-bloodhounds", "version": "2000.1.1"}, handle)
+            stale = tree(self.runtime)
+
+            stopped = subprocess.run(PYTHON + ["-c", STOPPED_REFRESH, os.path.join(ROOT, "lib"), self.data, ROOT, str(step)],
+                                     capture_output=True, text=True, timeout=30)
+            if stopped.returncode == 0:
+                break
+            with self.subTest(step=step):
+                self.assertEqual((stopped.returncode, stopped.stderr), (-signal.SIGKILL, ""))
+                left = tree(self.runtime)
+                self.assertTrue(left in (stale, fresh), "a refresh killed at step {} left {} files in runtime: {}".format(
+                    step, len(left), sorted(left)[:4]))
+
+                started = self.run_cli(os.path.join(ROOT, "bin", "bloodhounds"), "status")
+
+                self.assertEqual((started.returncode, started.stderr), (0, ""))
+                self.assert_one_whole_copy()
+        self.assert_one_whole_copy()
+        self.assertGreater(step, 4)
+
+        # No data/runtime, and the copy renamed away beside it, as a stopped refresh of two renames left it.
+        os.rename(os.path.realpath(self.runtime), os.path.join(self.data, ".runtime-interrupted.old"))
+        os.remove(self.runtime)
+
+        started = self.run_cli(os.path.join(ROOT, "bin", "bloodhounds"), "status")
+
+        self.assertEqual((started.returncode, started.stderr), (0, ""))
+        self.assert_one_whole_copy()
 
     def test_install_repairs_an_incomplete_copy(self):
         self.schedule("install")
@@ -172,8 +233,16 @@ class ScheduleTest(unittest.TestCase):
 
         self.assertEqual(self.schedule("install"), "the daily scan was already installed; refreshed its copy of the CLI")
 
-        self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
-        self.assertEqual(sorted(os.listdir(self.data)), ["runtime", "runtime.lock"])
+        self.assert_one_whole_copy()
+
+        copy = os.path.realpath(self.runtime)
+        os.remove(self.runtime)
+        os.rename(copy, self.runtime)
+        os.remove(os.path.join(self.runtime, "bin", "bloodhounds"))
+
+        self.assertEqual(self.schedule("install"), "the daily scan was already installed; refreshed its copy of the CLI")
+
+        self.assert_one_whole_copy()
 
     def test_uninstall_unloads_and_removes_everything_it_wrote(self):
         self.schedule("install")
@@ -183,7 +252,7 @@ class ScheduleTest(unittest.TestCase):
 
         self.assertEqual(self.calls(), ["bootout gui/501/" + LABEL])
         self.assertFalse(os.path.exists(self.plist))
-        self.assertFalse(os.path.exists(self.runtime))
+        self.assertEqual(os.listdir(self.data), ["runtime.lock"])
         self.assertFalse(os.path.exists(self.logs))
         self.schedule("uninstall")
         self.assertEqual(self.calls(), ["bootout gui/501/" + LABEL])

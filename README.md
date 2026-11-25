@@ -167,8 +167,10 @@ Screen Sharing or Remote Management.
 `~/Library/LaunchAgents/com.github.hex.claude-bloodhounds.plist` and loads it with
 `launchctl bootstrap gui/<uid>`. It scans at 09:00 and at login. The agent runs a copy of the
 plugin's `bin` and `lib` kept in the data folder, because the plugin's own folder changes with
-each version. The session-start hook replaces that copy whole when its files differ from the
-plugin's, one session at a time, and `schedule install` repairs a copy that is incomplete. Running
+each version. The session-start hook replaces that copy when its files differ from the plugin's,
+one session at a time, and `schedule install` repairs a copy that is incomplete. `runtime` in the
+data folder is a link to the copy, and a refresh swaps it in one rename, so a refresh stopped
+partway leaves the last whole copy in place and the next session start finishes the job. Running
 install again changes nothing that is current. `schedule status` and `schedule uninstall` do what they say;
 uninstall keeps the scan results. The scheduled scans write their output to
 `~/Library/Logs/claude-bloodhounds/`.
@@ -236,7 +238,7 @@ The data folder holds:
 | `findings.json`, `report.md` | the scan: the analysis, and the same as a report |
 | `suppressions.json` | `bloodhounds suppress` |
 | `scan.lock` | the scan, as a lock |
-| `runtime/`, `runtime.lock` | `schedule install` and the session-start hook |
+| `runtime` (a link to a `.runtime-*` folder), `runtime.lock` | `schedule install` and the session-start hook |
 
 The scan reaches two hosts: the KEV catalog at `www.cisa.gov` and the EPSS API at `api.first.org`.
 `brew vulns` queries OSV, the Open Source Vulnerabilities database, on its own.
