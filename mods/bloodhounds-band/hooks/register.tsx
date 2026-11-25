@@ -51,7 +51,7 @@ export const register: Register = on => {
     )
     if (shown.kind === 'no-scan') {
       return (
-        <Box flexDirection="row" gap={1}>
+        <Box flexDirection="row" gap={1} paddingTop={1}>
           {label}
           <Text dimColor>no scan yet</Text>
           <Button key="scan" label="Scan" onPress={() => $.command.run({ command: SCAN_COMMAND })} />
@@ -60,7 +60,7 @@ export const register: Register = on => {
     }
     if (shown.kind === 'unreadable') {
       return (
-        <Box flexDirection="row" gap={1}>
+        <Box flexDirection="row" gap={1} paddingTop={1}>
           {label}
           <Box flexShrink={1}>
             <Text dimColor wrap="truncate-end">
@@ -78,7 +78,7 @@ export const register: Register = on => {
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
     // A stale age leads, so its warning survives the cut.
     return (
-      <Box flexDirection="row" gap={1}>
+      <Box flexDirection="row" gap={1} paddingTop={1}>
         {label}
         <Box flexShrink={1}>
           <Text wrap="truncate-end">
