@@ -79,7 +79,10 @@ WRAPPERS = {
     "time": ("o", ()),
     "xargs": ("EIJLnPRSs", ()),
 }
-ENV_VALUE_OPTIONS = ("-u", "-P", "-C")
+# env's options that take a value, and the backslash sequences of its -S string with the characters they stand for.
+ENV_VALUE_OPTIONS = "CPSu"
+ENV_ESCAPES = {"f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "#": "#", "$": "$", '"': '"', "'": "'",
+               "\\": "\\"}
 LAUNCHCTL_STOPS = frozenset(("bootout", "unload", "remove", "disable", "kill"))
 
 
@@ -350,22 +353,91 @@ def skip_options(words, i, short, long):
     return i
 
 
-def env_command(words, i):
-    """Skips env's options; the string given to -S becomes words, as env splits it. Returns the index and the words."""
+def env_split(string):
+    """The arguments env -S makes of string, as env(1) splits it.
+
+    Blanks separate arguments outside quotes, and single and double quotes keep them. Backslash sequences stand for
+    characters; outside quotes \\_ separates arguments and \\c ends the string, and inside single quotes only \\' and
+    \\\\ count. An argument that starts with # ends the string, and ${VAR} is filled in at run time. Empty when env
+    rejects the string and runs nothing.
+    """
+    words, word, quote, i = [], None, None, 0
+    while i < len(string):
+        c, i = string[i], i + 1
+        code = string[i:i + 1] if c == "\\" else None
+        if quote is None:
+            if c in " \t" or code == "_":
+                i += code is not None
+                if word is not None:
+                    words.append("".join(word))
+                word = None
+                continue
+            if code == "c" or (c == "#" and word is None):
+                break
+        if word is None:
+            word = []
+        if quote == "'":
+            if c == "'":
+                quote = None
+            elif code in ("'", "\\"):
+                word.append(code)
+                i += 1
+            else:
+                word.append(c)
+        elif code is not None:
+            i += 1
+            if code == "_":
+                word.append(" ")
+            elif code in ENV_ESCAPES:
+                word.append(ENV_ESCAPES[code])
+            else:
+                return []
+        elif c == quote or (quote is None and c in "'\""):
+            quote = None if c == quote else c
+        elif c == "$" and string.startswith("{", i):
+            end = string.find("}", i)
+            if end < 0:
+                return []
+            word.append(RUNTIME)
+            i = end + 1
+        else:
+            word.append(c)
+    if quote is not None:
+        return []
+    if word is not None:
+        words.append("".join(word))
+    return words
+
+
+def env_command(words, i, passed):
+    """Skips env's options as it reads them, one by one or run together. The string given to -S is split as env splits
+    it and read as env's own arguments in its place; each split counts as a word passed before the command's name.
+
+    Returns the index of the first word past the options, the words, and the count of words passed.
+    """
     while i < len(words) and words[i].startswith("-"):
         word = words[i]
+        i += 1
         if word == "--":
-            return i + 1, words
-        if word.startswith("-S") or word.startswith("--split-string"):
-            if word.startswith("-S") and len(word) > 2:
-                string, rest = word[2:], i + 1
-            elif "=" in word:
-                string, rest = word.split("=", 1)[1], i + 1
-            else:
-                string, rest = (words[i + 1] if i + 1 < len(words) else ""), i + 2
-            return 0, string.split() + words[rest:]
-        i += 2 if word in ENV_VALUE_OPTIONS else 1
-    return i, words
+            break
+        if word.startswith("--"):
+            name, given, value = word[2:].partition("=")
+            if name != "split-string":
+                continue
+            option = "S"
+        else:
+            k = next((k for k in range(1, len(word)) if word[k] in ENV_VALUE_OPTIONS), None)
+            if k is None:
+                continue
+            option, value, given = word[k], word[k + 1:], k + 1 < len(word)
+        if not given:
+            value, i = (words[i] if i < len(words) else ""), i + 1
+        if option == "S":
+            passed += 1
+            if passed > PREFIX_LIMIT:
+                raise TooLong()
+            words, i = env_split(value) + words[i:], 0
+    return i, words, passed
 
 
 def resolve(words):
@@ -373,16 +445,17 @@ def resolve(words):
 
     None when it runs nothing the guard can name: no words, a name filled in at run time, or command -v.
     """
-    i = 0
+    i = passed = 0
     while i < len(words):
-        if i > PREFIX_LIMIT:
+        passed += 1
+        if i > PREFIX_LIMIT or passed > PREFIX_LIMIT:
             raise TooLong()
         word = words[i]
         name = word.rsplit("/", 1)[-1].translate(ASCII_LOWER)
         if word in KEYWORDS or ASSIGNMENT.match(word):
             i += 1
         elif name == "env":
-            i, words = env_command(words, i + 1)
+            i, words, passed = env_command(words, i + 1, passed)
         elif name in WRAPPERS:
             short, long = WRAPPERS[name]
             after = skip_options(words, i + 1, short, long)

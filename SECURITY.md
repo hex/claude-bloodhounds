@@ -71,7 +71,8 @@ here-document bodies as data. It looks past shell keywords such as `if`, `then`,
 `VAR=value` assignments, redirections, and the wrappers `sudo`, `env`, `nice`, `nohup`, `command`,
 `exec`, `time` and `xargs` with their options. It also reads as commands the string given to
 `bash -c` (or `sh`, `zsh`, `dash`, `ksh`), `eval` and `env -S`, a here-document or here-string fed to
-one of those shells, and command substitutions. Only a command's own name and arguments meet the
+one of those shells, and command substitutions. It splits an `env -S` string by env's own rules for
+quotes, backslash sequences and `#`. Only a command's own name and arguments meet the
 deny table, so `rg 'csrutil disable' .` and `git commit -m "csrutil disable notes"` pass.
 
 What gets past it:
@@ -86,9 +87,9 @@ What gets past it:
   "falcon" also names a Python web framework.
 - Anything outside a Bash tool call in a Claude Code session with the plugin enabled.
 
-Its tests time fifteen 256 KB commands built to cost it most and require each to take under 1 s of
-processor time, a tenth of the hook's 10 s timeout. On an idle M4 Max the slowest takes about 25 ms,
-and on its efficiency cores 69 ms of processor time. To bound the work it denies, with a
+Its tests time seventeen 256 KB commands built to cost it most and require each to take under 1 s of
+processor time, a tenth of the hook's 10 s timeout. On an idle M4 Max the slowest, one long
+`env -S` string, takes about 65 ms, and on its efficiency cores 165 ms of processor time. To bound the work it denies, with a
 reason that says so, a command it would have to read in more than 20,000 pieces (quoted strings,
 separators, substitutions, and plain text in a command that names a denied program), a command with more than 256 wrappers, keywords and assignments before its name,
 and one that nests substitutions or shells more than 32 deep. An unterminated quote makes the rest

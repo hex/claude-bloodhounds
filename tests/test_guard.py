@@ -39,6 +39,11 @@ DENIED = {
     "sudo jamf removeFramework": "removes the Jamf management framework",
     "sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off": "turns off the application firewall",
     "systemextensionsctl uninstall X9E956P446 com.crowdstrike.falcon.Agent": "uninstalls a system extension",
+    "env -S \"'csrutil' disable\"": "disables System Integrity Protection",
+    "env -S '\"csrutil\" disable'": "disables System Integrity Protection",
+    "env -S 'csrutil\\_disable'": "disables System Integrity Protection",
+    "env -iS 'csrutil disable'": "disables System Integrity Protection",
+    "env -S '-i csrutil disable'": "disables System Integrity Protection",
 }
 
 ALLOWED = [
@@ -61,6 +66,8 @@ ALLOWED = [
     "command -v csrutil",
     "ls # csrutil disable",
     "kill -0 12345",
+    "env -S \"'csrutil disable\"",
+    "env -S 'echo #csrutil disable'",
 ]
 
 
@@ -85,6 +92,8 @@ LARGE = {
     "a here-document whose delimiter fills its lines": ("kill <<a\n" + "ba\n" * (SIZE // 3 - 3) + "a\n", TOO_LONG),
     "a denied command with many arguments": ("kill" + " 1" * (SIZE // 2 - 2), None),
     "eval of many words": ("eval csrutil" + " x" * (SIZE // 2 - 10) + " disable", "disables System Integrity Protection"),
+    "a chain of env -S": ("env -S env " * (SIZE // 11) + "csrutil disable", TOO_LONG),
+    "one long env -S string": ("env -S '" + "csrutil " * (SIZE // 8 - 1) + "'", None),
 }
 
 
