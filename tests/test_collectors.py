@@ -153,6 +153,23 @@ class BrewTest(ScanCase):
             {"collector": "brew.vulns", "message": "brew vulns exited 1 without JSON on stdout: Error: Unknown command: vulns"}])
         self.assertEqual(self.finding(doc, "coverage:collector:brew.vulns")["severity"], "info")
 
+    def test_fixed_versions_and_upstream_commits_are_listed_and_other_values_dropped(self):
+        self.mac.brew_vulns([formula("examplelib", "1.0.0", [
+            vuln("CVE-2099-0102", "HIGH", fixed=["1.0.1", "0123456789abcdef0123456789abcdef01234567", "see the advisory"]),
+            vuln("CVE-2099-0103", "SEVERE", fixed=["v1.0.2-rc.1"]),
+        ])])
+
+        doc = self.scan()
+
+        self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0102")["evidence"],
+                         "brew vulns rates it HIGH; fixed in 1.0.1, upstream fix commit 0123456789ab.")
+        unrated = self.finding(doc, "brew-vuln:examplelib:CVE-2099-0103")
+        self.assertEqual((unrated["severity"], unrated["evidence"]), ("medium", "brew vulns rates it UNKNOWN; fixed in v1.0.2-rc.1."))
+        self.assertEqual(self.snapshot()["errors"], [
+            {"collector": "brew.vulns", "message": "dropped 1 fixed version of CVE-2099-0102 that is neither a version nor a 40-hex commit"},
+            {"collector": "brew.vulns", "message": "read the severity of CVE-2099-0103 as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW"},
+        ])
+
     def test_unlistable_casks_keep_the_formula_list(self):
         self.mac.respond("brew", "list --cask --versions", err="Error: Cask 'gone-cask' is unavailable: No Cask with this name exists.", code=1)
 

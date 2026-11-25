@@ -131,18 +131,26 @@ def brew_findings(snapshot, kev_ids, scores):
     return found
 
 
+def fix_words(vuln):
+    fixes = vuln["fixed_versions"] + ["upstream fix commit " + c[:12] for c in vuln["fix_commits"]]
+    if fixes:
+        return "fixed in " + ", ".join(fixes)
+    if vuln["fix_published"]:
+        return "a fix is published, in a form this report does not show"
+    return "no fixed version is published"
+
+
 def brew_vuln_finding(item, vuln, kev_ids, scores):
     in_kev = any(c in kev_ids for c in vuln["cves"])
     known = [scores[c] for c in vuln["cves"] if c in scores]
-    fixed = vuln["fixed_versions"]
+    fixed = vuln["fix_published"]
     if in_kev:
         severity = "critical"
     elif fixed:
         severity = SEVERITY_WITH_FIX.get(vuln["severity"], UNRATED_WITH_FIX)
     else:
         severity = "low"
-    evidence = "brew vulns rates it {}; {}.".format(
-        vuln["severity"], "fixed in " + ", ".join(fixed) if fixed else "no fixed version is published")
+    evidence = "brew vulns rates it {}; {}.".format(vuln["severity"], fix_words(vuln))
     if in_kev:
         evidence += " CISA lists it as exploited in the wild (KEV)."
     fix = "brew upgrade {}".format(item["formula"]) if fixed else \

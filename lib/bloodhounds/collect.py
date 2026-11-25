@@ -34,6 +34,9 @@ POSTURE_PATTERNS = {
 FORMULA_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$")
 VULN_ID = re.compile(r"^[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]{1,64}$")
 CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
+ADVISORY_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "MODERATE", "LOW", "UNKNOWN")
+FIX_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+FIXED_VERSION = re.compile(r"^v?[0-9][0-9A-Za-z]*(?:[._+~-][0-9A-Za-z]+){0,15}$")
 UNSAFE_NAME_CHARS = re.compile(r"[^A-Za-z0-9 ._+@()-]")
 SUMMARY_LIMIT = 2000
 
@@ -427,6 +430,26 @@ def brew_vulns(sources, errors):
         return None
 
 
+def advisory_severity(raw, errors):
+    severity = raw.get("severity") or "UNKNOWN"
+    if isinstance(severity, str) and severity.upper() in ADVISORY_SEVERITIES:
+        return severity.upper()
+    errors.add("brew.vulns", "read the severity of {} as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW".format(raw["id"]))
+    return "UNKNOWN"
+
+
+def advisory_fixes(raw, errors):
+    """Fixed versions and upstream fix commits. fix_published stays true when OSV lists a fix this drops."""
+    listed = raw.get("fixed_versions") or []
+    versions = [v for v in listed if isinstance(v, str) and not FIX_COMMIT.match(v) and FIXED_VERSION.match(v)]
+    commits = [v for v in listed if isinstance(v, str) and FIX_COMMIT.match(v)]
+    dropped = len(listed) - len(versions) - len(commits)
+    if dropped:
+        errors.add("brew.vulns", "dropped {} fixed version{} of {} that {} neither a version nor a 40-hex commit".format(
+            dropped, "" if dropped == 1 else "s", raw["id"], "is" if dropped == 1 else "are"))
+    return {"fixed_versions": versions, "fix_commits": commits, "fix_published": bool(listed)}
+
+
 def parse_vulns(doc, errors):
     findings = []
     for item in doc["findings"]:
@@ -438,13 +461,13 @@ def parse_vulns(doc, errors):
                 errors.add("brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
                 continue
             ids = [raw["id"]] + [a for a in raw.get("aliases") or [] if isinstance(a, str)]
-            vulns.append({
-                "id": raw["id"],
-                "severity": str(raw.get("severity") or "UNKNOWN").upper(),
-                "summary": str(raw.get("summary") or "")[:SUMMARY_LIMIT],
-                "cves": sorted({i for i in ids if CVE_ID.match(i)}),
-                "fixed_versions": [str(v) for v in raw.get("fixed_versions") or []],
-            })
+            vulns.append(dict(
+                advisory_fixes(raw, errors),
+                id=raw["id"],
+                severity=advisory_severity(raw, errors),
+                summary=str(raw.get("summary") or "")[:SUMMARY_LIMIT],
+                cves=sorted({i for i in ids if CVE_ID.match(i)}),
+            ))
         findings.append({"formula": item["formula"], "version": str(item["version"]), "vulnerabilities": vulns})
     unscanned = doc["unscanned_formulae"]
     if not isinstance(unscanned, dict) or not isinstance(doc["skipped_formulae"], list):

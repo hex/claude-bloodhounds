@@ -128,6 +128,7 @@ class UntrustedTextTest(ScanCase):
         self.mac.brew_vulns([
             formula("examplelib", "1.0.0", [vuln(INJECTION, "HIGH", fixed=["1.0.1"])]),
             formula(INJECTION, "1.0.0", [vuln("CVE-2099-0701", "HIGH", fixed=["1.0.1"])]),
+            formula("otherlib", "2.0.0", [vuln("CVE-2099-0702", INJECTION, fixed=[INJECTION, "2.0.1"])]),
         ])
         self.mac.respond("brew", "outdated --json=v2 --greedy", err=INJECTION, code=1)
 
