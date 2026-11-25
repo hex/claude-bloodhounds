@@ -65,14 +65,33 @@ them as data:
 
 ## The guard's limits
 
-The PreToolUse guard is a guardrail against a mistaken command, not a sandbox. It matches a command
-word at the start of a command: the start of the line, after `;`, `&`, `|`, `(`, a backtick, `$(` or a
-quote, past `sudo`, `env`, `exec`, `nohup`, `command`, `time`, `nice` and `VAR=value` prefixes.
+The PreToolUse guard is a guardrail against a mistaken command, not a sandbox. It reads a command as
+the shell would. It splits it into single commands and keeps quoted text, comments and
+here-document bodies as data. It looks past shell keywords such as `if`, `then`, `do`, `{` and `!`,
+`VAR=value` assignments, redirections, and the wrappers `sudo`, `env`, `nice`, `nohup`, `command`,
+`exec`, `time` and `xargs` with their options. It also reads as commands the string given to
+`bash -c` (or `sh`, `zsh`, `dash`, `ksh`), `eval` and `env -S`, a here-document or here-string fed to
+one of those shells, and command substitutions. Only a command's own name and arguments meet the
+deny table, so `rg 'csrutil disable' .` and `git commit -m "csrutil disable notes"` pass.
 
-- Because a quote counts as a start, the guard denies `bash -c 'csrutil disable'`, and also a commit
-  message that starts with one of the denied commands, such as `git commit -m "csrutil disable notes"`.
-- A command assembled at run time, from variables, `eval` or an encoded string, gets past it.
-- It only gets Bash tool calls in Claude Code sessions with the plugin enabled.
+What gets past it:
+
+- A command assembled at run time: a name or an argument held in a variable, produced by a command
+  substitution, spelled with `$'\x..'` escapes or built by brace expansion.
+- Commands in a script file (`bash script.sh`, `source`), text piped into a shell (`echo ... | sh`),
+  and programs that run other commands outside the wrapper list, such as `osascript`, `ssh`,
+  `caffeinate` and `timeout`.
+- Process ids that reach `kill` through a pipe, as in `pgrep jamf | xargs kill`.
+- A process named only "falcon": the guard needs `falcond`, `falconctl` or `crowdstrike`, because
+  "falcon" also names a Python web framework.
+- Anything outside a Bash tool call in a Claude Code session with the plugin enabled.
+
+The guard decides any command of up to 256 KB in under 50 ms; its tests hold it to that. To keep
+that bound it denies, with a reason that says so, a command it would have to read in more than
+20,000 pieces (quoted strings, separators, substitutions, and plain text in a command that names a
+denied program), a command with more than 256 wrappers, keywords and assignments before its name,
+and one that nests substitutions or shells more than 32 deep. An unterminated quote makes the rest
+of the command data; the shell runs none of it either.
 
 ## Local data
 

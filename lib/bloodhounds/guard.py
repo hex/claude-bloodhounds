@@ -1,41 +1,488 @@
 """PreToolUse guard for Bash: denies commands that switch off a macOS protection or stop a security agent.
 
-It matches a command word where a command starts: the start of the line, after ; & | ( ` $( or a quote,
-past sudo, env, exec, nohup, command, time, nice and VAR=value prefixes. A quoted string that starts with
-one of these commands is denied too, so `bash -c 'csrutil disable'` is caught. It is a guardrail
-against a mistaken command, not a sandbox: a command built at run time gets past it.
+It reads a command as the shell would. It splits the text into simple commands, keeps quoted text, comments and
+here-document bodies as data, and looks past shell keywords, assignments, redirections and the wrappers sudo, env,
+nice, nohup, command, exec, time and xargs with their options. It also reads as commands the strings given to
+bash -c (or sh, zsh, dash, ksh), eval and env -S, here-documents and here-strings fed to one of those shells, and
+command substitutions. Only a command's own name and arguments meet the deny table. It is a guardrail against a
+mistaken command, not a sandbox: SECURITY.md lists what gets past it.
 """
 import json
 import re
 import sys
 
-START = r"(?:^|[;&|(`'\"\n]|\$\()\s*"
-PREFIXES = r"(?:(?:sudo(?:\s+-\S+)*|env|exec|nohup|command|time|nice|[A-Za-z_][A-Za-z0-9_]*=\S*)\s+)*"
-REST = r"[^;&|\n]*"
-AGENTS = r"(?:falcon|crowdstrike|jamf|jumpcloud)"
+# Text that names none of these once quotes and backslashes are gone runs nothing denied; most commands stop here.
+CANDIDATES = ("csrutil", "spctl", "fdesetup", "profiles", "launchctl", "kill", "falconctl", "jamf", "socketfilterfw",
+              "systemextensionsctl")
+CANDIDATE = re.compile("|".join(CANDIDATES))
+DENIED_NAMES = frozenset(CANDIDATES + ("pkill", "killall"))
+UPPER, LOWER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"
+# ASCII lowercase keeps every character where it was, so positions in the lowered text hold in the text.
+ASCII_LOWER = str.maketrans(UPPER, LOWER)
+UNQUOTED_LOWER = str.maketrans(UPPER, LOWER, "'\"\\")
+AGENTS = frozenset(("crowdstrike", "falcond", "falconctl", "jamf", "jamfsoftware", "jamfagent", "jamfdaemon", "jumpcloud"))
+NOT_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
+AGENT_REASON = "stops a security or management agent"
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+# Stands in for text the shell fills in at run time: a variable, a command substitution.
+RUNTIME = "\0"
+# The pieces of shell the guard reads one by one before it gives up and denies, which keeps every command under 50 ms.
+STEP_LIMIT = 20000
+# Keywords, assignments, wrappers and their options the guard passes before a command's name.
+PREFIX_LIMIT = 256
+TOO_LONG = "is too long and dense for the guard to read in time"
+NESTING_LIMIT = 32
+TOO_DEEP = "nests commands deeper than the guard reads"
+
+CODE, DOUBLE_QUOTED, HEREDOC = range(3)
+SUBSTITUTION, BACKTICK_COMMAND = range(2)
+CODE_TOKEN = re.compile(r"""
+    ([^\S\n]+)                                                  # 1 blanks
+  | (\d*(?:<<<|<<-|<<|<>|>>|>\||<&|>&|&>>|&>|<(?!\()|>(?!\()))  # 2 redirection
+  | ([^\s;&|()<>'"\x60$\\]+)([^\S\n]+)?                         # 3 word text, 4 the blanks after it
+  | (\n)                                                        # 5 newline
+  | (;;&|;;|;&|;|&&|\|\||\|&|\||&)                              # 6 separator
+  | ('[^']*'?)                                                  # 7 single-quoted text
+  | (\$'(?:[^'\\]|\\.)*'?)                                      # 8 ANSI-C quoted text
+  | (\$?")                                                      # 9 double quote
+  | (\$\(|[<>]\()                                               # 10 command or process substitution
+  | (\x60)                                                      # 11 backtick
+  | (\()                                                        # 12 subshell
+  | (\))                                                        # 13 end of a subshell or a substitution
+  | (\$\{[^}]*\}?|\$(?:[A-Za-z_]\w*|[0-9@*#?$!-]))              # 14 expansion
+  | (\\.?|\$)                                                   # 15 escaped character, or a lone $
+""", re.X | re.S)
+QUOTED_TOKEN = re.compile(r"""
+    ([^"\\$\x60]+)                                              # 1 text
+  | (")                                                         # 2 closing quote
+  | (\$\()                                                      # 3 command substitution
+  | (\x60)                                                      # 4 backtick
+  | (\$\{[^}]*\}?|\$(?:[A-Za-z_]\w*|[0-9@*#?$!-]))              # 5 expansion
+  | (\\.?|\$)                                                   # 6 escaped character, or a lone $
+""", re.X | re.S)
+# Plain words and blanks, read with one match and split in one call.
+PLAIN_TEXT = re.compile(r"""[^;&|\n'"\x60$\\#()<>]+""")
+# Plain commands with their separators: a run of them before the next candidate holds nothing to check.
+PLAIN_STRETCH = re.compile(r"""[^'"\x60$\\#()<>]*""")
+SEPARATORS = (";", "&", "|", "\n")
+
+SHELLS = frozenset(("bash", "sh", "zsh", "dash", "ksh"))
+KEYWORDS = frozenset(("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "coproc"))
+# Each wrapper runs the command after its options: its short options that take a value, and its long ones that do.
+WRAPPERS = {
+    "sudo": ("CDghpRrTtUu", ("chdir", "close-from", "command-timeout", "group", "host", "other-user", "prompt", "role",
+                             "chroot", "type", "user")),
+    "nice": ("n", ("adjustment",)),
+    "nohup": ("", ()),
+    "command": ("", ()),
+    "exec": ("a", ()),
+    "time": ("o", ()),
+    "xargs": ("EIJLnPRSs", ()),
+}
+ENV_VALUE_OPTIONS = ("-u", "-P", "-C")
+LAUNCHCTL_STOPS = frozenset(("bootout", "unload", "remove", "disable", "kill"))
 
 
-def command(word):
-    return START + PREFIXES + r"(?:\S*/)?" + word + r"\b"
+class TooLong(Exception):
+    """The command holds more shell tokens than the guard reads in its time budget."""
 
 
-RULES = tuple((re.compile(pattern, re.IGNORECASE), what) for pattern, what in (
-    (command("csrutil") + REST + r"\bdisable\b", "disables System Integrity Protection"),
-    (command("spctl") + REST + r"--(?:master|global)-disable\b", "turns off Gatekeeper"),
-    (command("fdesetup") + REST + r"\bdisable\b", "turns off FileVault"),
-    (command("profiles") + REST + r"(?:\bremove\b|\s-[RD]\b)", "removes configuration profiles"),
-    (command("launchctl") + REST + r"\b(?:bootout|unload|remove|disable|kill)\b" + REST + AGENTS,
-     "stops a security or management agent"),
-    (command("(?:kill|pkill|killall)") + REST + AGENTS, "stops a security or management agent"),
-    (command("falconctl") + REST + r"\b(?:unload|uninstall)\b", "unloads the CrowdStrike Falcon sensor"),
-))
+class TooDeep(Exception):
+    """The command nests substitutions or shells deeper than the guard reads."""
+
+
+class Command:
+    """One simple command: its words after quote removal, its own text, and what it reads on stdin.
+
+    stdin holds (text, expands) pairs: a here-document's body, with whether the shell expands it, or a here-string.
+    """
+    __slots__ = ("words", "source", "stdin")
+
+    def __init__(self, words, source, stdin):
+        self.words, self.source, self.stdin = words, source, stdin
+
+
+class Reader:
+    """Splits shell text into simple commands in one pass, reading command substitutions in place."""
+
+    def __init__(self, text, state):
+        self.text, self.state = text, state
+        self.commands, self.frames, self.pending = [], [], []
+        self.words, self.parts, self.stdin = [], [], []
+        self.in_word = self.quoted = self.redirected = False
+        self.target, self.parens, self.start, self.steps = None, 0, 0, 0
+
+    def read(self, steps):
+        """Reads the whole text; returns how many of the steps it was given are left."""
+        self.steps = steps
+        text, n, pos = self.text, len(self.text), 0
+        candidates = CANDIDATE.finditer(text.translate(ASCII_LOWER))
+        upcoming = next(candidates, None)
+        stretch_end = 0
+        while pos < n:
+            self.steps -= 1
+            if self.steps < 0:
+                raise TooLong()
+            if self.state != CODE:
+                pos = self.quoted_token(QUOTED_TOKEN.match(text, pos))
+                continue
+            if not (self.words or self.in_word or self.redirected or self.pending):
+                while upcoming is not None and upcoming.start() < pos:
+                    upcoming = next(candidates, None)
+                if pos >= stretch_end:
+                    stretch_end = PLAIN_STRETCH.match(text, pos).end()
+                limit = stretch_end if upcoming is None else min(stretch_end, upcoming.start())
+                last = max(text.rfind(separator, pos, limit) for separator in SEPARATORS) if limit > pos else -1
+                if last >= pos:
+                    pos = self.start = last + 1
+                    continue
+            plain = PLAIN_TEXT.match(text, pos)
+            if plain:
+                pos = plain.end()
+                self.plain_text(plain.group())
+            else:
+                pos = self.code_token(CODE_TOKEN.match(text, pos))
+        while self.frames:
+            self.pop(n)
+        self.end_command(n)
+        return self.steps
+
+    def plain_text(self, text):
+        """Plain words and blanks, with no quote, separator, substitution or comment in them."""
+        pieces = text.split()
+        if text[0].isspace():
+            self.end_word()
+        if not pieces:
+            return
+        self.parts.append(pieces[0])
+        self.in_word = True
+        ends_word = text[-1].isspace()
+        if len(pieces) == 1 and not ends_word:
+            return
+        self.end_word()
+        if ends_word:
+            self.words += pieces[1:]
+        elif len(pieces) > 1:
+            self.words += pieces[1:-1]
+            self.parts.append(pieces[-1])
+            self.in_word = True
+
+    def code_token(self, m):
+        group, end = m.lastindex, m.end()
+        if group == 3 or group == 4:
+            word = m.group(3)
+            if not self.in_word and word[0] == "#":
+                newline = self.text.find("\n", m.start())
+                return len(self.text) if newline < 0 else newline
+            self.parts.append(word)
+            self.in_word = True
+            if group == 4:
+                self.end_word()
+        elif group == 1:
+            self.end_word()
+        elif group == 6:
+            self.end_command(m.start())
+            self.start = end
+        elif group == 5:
+            self.end_command(m.start())
+            if self.pending:
+                end = self.read_heredocs(end)
+            self.start = end
+        elif group == 2:
+            if self.in_word and "".join(self.parts).isdigit():
+                self.parts, self.in_word = [], False
+            self.end_word()
+            self.redirected = True
+            operator = m.group(2).lstrip("0123456789")
+            self.target = operator if operator in ("<<", "<<-", "<<<") else ">"
+        elif group == 7:
+            token = m.group(7)
+            self.parts.append(token[1:-1] if len(token) > 1 and token.endswith("'") else token[1:])
+            self.in_word = self.quoted = True
+        elif group == 9:
+            self.in_word = self.quoted = True
+            self.state = DOUBLE_QUOTED
+        elif group == 10:
+            self.push(SUBSTITUTION, end)
+        elif group == 11:
+            if self.frames and self.frames[-1][0] == BACKTICK_COMMAND:
+                self.pop(m.start())
+            else:
+                self.push(BACKTICK_COMMAND, end)
+        elif group == 12:
+            self.end_command(m.start())
+            self.parens += 1
+            self.start = end
+        elif group == 13:
+            if not self.parens and self.frames and self.frames[-1][0] == SUBSTITUTION:
+                self.pop(m.start())
+            else:
+                self.end_command(m.start())
+                self.parens = max(self.parens - 1, 0)
+                self.start = end
+        elif group == 14:
+            self.parts.append(RUNTIME)
+            self.in_word = True
+        elif group == 8:
+            token = m.group(8)
+            body = token[2:-1] if len(token) > 2 and token.endswith("'") else token[2:]
+            self.parts.append(RUNTIME if "\\" in body else body)
+            self.in_word = self.quoted = True
+        else:
+            token = m.group(15)
+            if token != "\\\n":
+                self.parts.append(token[-1])
+                self.in_word = True
+                self.quoted = self.quoted or token[0] == "\\"
+        return end
+
+    def quoted_token(self, m):
+        """A token inside double quotes, or inside a here-document body, where only substitutions run."""
+        group, end = m.lastindex, m.end()
+        in_heredoc = self.state == HEREDOC
+        if group == 3:
+            self.push(SUBSTITUTION, end)
+        elif group == 4:
+            self.push(BACKTICK_COMMAND, end)
+        elif in_heredoc:
+            pass
+        elif group == 1:
+            self.parts.append(m.group(1))
+        elif group == 2:
+            self.state = CODE
+        elif group == 5:
+            self.parts.append(RUNTIME)
+        else:
+            token = m.group(6)
+            if token != "\\\n":
+                self.parts.append(token[1] if len(token) == 2 and token[1] in "$\x60\"\\" else token)
+        return end
+
+    def end_word(self):
+        if not self.in_word:
+            return
+        value = "".join(self.parts)
+        target, quoted = self.target, self.quoted
+        self.parts, self.in_word, self.quoted, self.target = [], False, False, None
+        if target is None:
+            self.words.append(value)
+        elif target == "<<<":
+            self.stdin.append((value, False))
+        elif target != ">":
+            self.pending.append((self.stdin, value, target == "<<-", not quoted))
+
+    def end_command(self, end):
+        self.end_word()
+        if self.words or self.stdin or self.redirected:
+            self.commands.append(Command(self.words, self.text[self.start:end], self.stdin))
+        self.words, self.stdin, self.target, self.redirected = [], [], None, False
+
+    def push(self, kind, at):
+        """Starts reading a command substitution or a backtick command, whose output fills part of the current word."""
+        if len(self.frames) >= NESTING_LIMIT:
+            raise TooDeep()
+        if self.state != HEREDOC:
+            self.parts.append(RUNTIME)
+            self.in_word = True
+        self.frames.append((kind, self.state, self.words, self.parts, self.in_word, self.quoted, self.target,
+                            self.start, self.stdin, self.redirected, self.parens))
+        self.words, self.parts, self.stdin = [], [], []
+        self.in_word = self.quoted = self.redirected = False
+        self.target, self.parens, self.start, self.state = None, 0, at, CODE
+
+    def pop(self, end):
+        self.end_command(end)
+        (_, self.state, self.words, self.parts, self.in_word, self.quoted, self.target, self.start, self.stdin,
+         self.redirected, self.parens) = self.frames.pop()
+
+    def read_heredocs(self, pos):
+        """Reads the bodies of the here-documents opened on the line that ended at pos; returns where the next line starts."""
+        for stdin, delimiter, strip_tabs, expands in self.pending:
+            end, after = self.heredoc_end(pos, delimiter, strip_tabs)
+            stdin.append((self.text[pos:end], expands))
+            pos = after
+        self.pending = []
+        return pos
+
+    def heredoc_end(self, start, delimiter, strip_tabs):
+        """Where the body that starts at start ends, and where the line after its delimiter starts. Each line that holds
+        the delimiter but is not its line costs a step."""
+        text, n = self.text, len(self.text)
+        hit = text.find(delimiter, start)
+        while hit >= 0:
+            newline = text.rfind("\n", start, hit)
+            line = start if newline < 0 else newline + 1
+            after = hit + len(delimiter)
+            indent = text[line:hit]
+            if (not indent or (strip_tabs and not indent.strip("\t"))) and (after == n or text[after] == "\n"):
+                return line, min(after + 1, n)
+            self.steps -= 1
+            if self.steps < 0:
+                raise TooLong()
+            newline = text.find("\n", hit)
+            if newline < 0:
+                break
+            hit = text.find(delimiter, newline + 1)
+        return n, n
+
+
+def names_a_candidate(text):
+    flat = text.replace("\\\n", "").replace("$'", "").replace('$"', "").translate(UNQUOTED_LOWER)
+    return any(name in flat for name in CANDIDATES)
+
+
+def skip_options(words, i, short, long):
+    """The index of the first word from i on that is not an option, given the options that take a value."""
+    while i < len(words):
+        word = words[i]
+        if word == "--":
+            return i + 1
+        if len(word) < 2 or word[0] != "-":
+            return i
+        i += 1
+        if word.startswith("--"):
+            i += word[2:] in long
+            continue
+        for k in range(1, len(word)):
+            if word[k] in short:
+                i += k == len(word) - 1
+                break
+    return i
+
+
+def env_command(words, i):
+    """Skips env's options; the string given to -S becomes words, as env splits it. Returns the index and the words."""
+    while i < len(words) and words[i].startswith("-"):
+        word = words[i]
+        if word == "--":
+            return i + 1, words
+        if word.startswith("-S") or word.startswith("--split-string"):
+            if word.startswith("-S") and len(word) > 2:
+                string, rest = word[2:], i + 1
+            elif "=" in word:
+                string, rest = word.split("=", 1)[1], i + 1
+            else:
+                string, rest = (words[i + 1] if i + 1 < len(words) else ""), i + 2
+            return 0, string.split() + words[rest:]
+        i += 2 if word in ENV_VALUE_OPTIONS else 1
+    return i, words
+
+
+def resolve(words):
+    """The name and arguments of the program a command runs, past keywords, assignments and wrappers.
+
+    None when it runs nothing the guard can name: no words, a name filled in at run time, or command -v.
+    """
+    i = 0
+    while i < len(words):
+        if i > PREFIX_LIMIT:
+            raise TooLong()
+        word = words[i]
+        name = word.rsplit("/", 1)[-1].translate(ASCII_LOWER)
+        if word in KEYWORDS or ASSIGNMENT.match(word):
+            i += 1
+        elif name == "env":
+            i, words = env_command(words, i + 1)
+        elif name in WRAPPERS:
+            short, long = WRAPPERS[name]
+            after = skip_options(words, i + 1, short, long)
+            if name == "command" and any("v" in w or "V" in w for w in words[i + 1:after]):
+                return None
+            i = after
+        elif RUNTIME in word:
+            return None
+        else:
+            return name, words[i + 1:]
+    return None
+
+
+def shell_input(args, stdin):
+    """What a shell started with these arguments runs as commands: its -c string, or what it reads on stdin."""
+    command_string = reads_stdin = False
+    i = 0
+    while i < len(args):
+        word = args[i]
+        if word in ("--", "-"):
+            i += 1
+            break
+        if word in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+            i += 2
+        elif len(word) > 1 and word[0] in "-+":
+            if word[0] == "-" and word[1] != "-":
+                command_string = command_string or "c" in word
+                reads_stdin = reads_stdin or "s" in word
+            i += 1
+        else:
+            break
+    if command_string:
+        return args[i:i + 1]
+    if i >= len(args) or reads_stdin:
+        return [text for text, _ in stdin]
+    return []
+
+
+def denial(name, args, source):
+    """Why the deny table stops this program with these arguments, or None."""
+    if name not in DENIED_NAMES:
+        return None
+    words = [arg.translate(ASCII_LOWER) for arg in args]
+    if name == "csrutil" and "disable" in words:
+        return "disables System Integrity Protection"
+    if name == "spctl" and ("--master-disable" in words or "--global-disable" in words):
+        return "turns off Gatekeeper"
+    if name == "fdesetup" and "disable" in words:
+        return "turns off FileVault"
+    if name == "profiles" and ("remove" in words or "-R" in args or "-D" in args):
+        return "removes configuration profiles"
+    if name == "launchctl" and LAUNCHCTL_STOPS.intersection(words) and names_an_agent(source):
+        return AGENT_REASON
+    if name in ("kill", "pkill", "killall") and names_an_agent(source):
+        return AGENT_REASON
+    if name == "falconctl" and ("unload" in words or "uninstall" in words):
+        return "unloads the CrowdStrike Falcon sensor"
+    if name == "jamf" and "removeframework" in words:
+        return "removes the Jamf management framework"
+    if name == "socketfilterfw" and ("--setglobalstate=off" in words or ("--setglobalstate", "off") in zip(words, words[1:])):
+        return "turns off the application firewall"
+    if name == "systemextensionsctl" and words[:1] == ["uninstall"]:
+        return "uninstalls a system extension"
+    return None
+
+
+def names_an_agent(text):
+    """Whether a run of letters and digits in text names a security or management agent."""
+    return not AGENTS.isdisjoint(NOT_ALPHANUMERIC.split(text.translate(ASCII_LOWER)))
 
 
 def verdict(text):
     """The reason to deny the command, or None to let it run."""
-    for pattern, what in RULES:
-        if pattern.search(text):
-            return what
+    jobs = [(text, CODE, 0)]
+    steps = STEP_LIMIT
+    try:
+        while jobs:
+            job, state, depth = jobs.pop()
+            if not names_a_candidate(job):
+                continue
+            if depth > NESTING_LIMIT:
+                return TOO_DEEP
+            reader = Reader(job, state)
+            steps = reader.read(steps)
+            for command in reader.commands:
+                resolved = resolve(command.words)
+                name, args = resolved or (None, [])
+                if name in SHELLS:
+                    jobs += [(code, CODE, depth + 1) for code in shell_input(args, command.stdin)]
+                else:
+                    if name == "eval":
+                        jobs.append((" ".join(args), CODE, depth + 1))
+                    jobs += [(body, HEREDOC, depth + 1) for body, expands in command.stdin if expands]
+                reason = name and denial(name, args, command.source)
+                if reason:
+                    return reason
+    except TooLong:
+        return TOO_LONG
+    except TooDeep:
+        return TOO_DEEP
     return None
 
 

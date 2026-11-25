@@ -1,6 +1,7 @@
 """The PreToolUse guard denies commands that switch off a protection or stop a security agent, and nothing else."""
 import json
 import subprocess
+import time
 import unittest
 
 from tests.support import BIN, PYTHON
@@ -22,6 +23,22 @@ DENIED = {
     "echo start && sudo csrutil disable": "disables System Integrity Protection",
     "bash -c 'spctl --master-disable'": "turns off Gatekeeper",
     "sudo /Applications/Falcon.app/Contents/Resources/falconctl unload": "unloads the CrowdStrike Falcon sensor",
+    "sudo -u root spctl --master-disable": "turns off Gatekeeper",
+    "nice -n 5 csrutil disable": "disables System Integrity Protection",
+    "env -i fdesetup disable": "turns off FileVault",
+    "command -p csrutil disable": "disables System Integrity Protection",
+    "sudo -E nohup nice -n 10 csrutil disable": "disables System Integrity Protection",
+    "if true; then spctl --master-disable; fi": "turns off Gatekeeper",
+    "for i in 1 2; do sudo fdesetup disable; done": "turns off FileVault",
+    "{ csrutil disable; }": "disables System Integrity Protection",
+    "! csrutil disable": "disables System Integrity Protection",
+    "bash -c 'sudo -u root csrutil disable'": "disables System Integrity Protection",
+    "echo \"$(csrutil disable)\"": "disables System Integrity Protection",
+    "bash <<'EOF'\ncsrutil disable\nEOF": "disables System Integrity Protection",
+    "c'srutil' disable": "disables System Integrity Protection",
+    "sudo jamf removeFramework": "removes the Jamf management framework",
+    "sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off": "turns off the application firewall",
+    "systemextensionsctl uninstall X9E956P446 com.crowdstrike.falcon.Agent": "uninstalls a system extension",
 }
 
 ALLOWED = [
@@ -34,7 +51,40 @@ ALLOWED = [
     "launchctl list | grep falcon",
     "ps aux | grep -i crowdstrike",
     "git log --grep disable",
+    "launchctl print system/com.example.remove.jamf",
+    "rg -n 'csrutil disable' .",
+    "grep -rn \"spctl --master-disable\" docs/",
+    "cat > notes.md <<'EOF'\nRun csrutil disable only from Recovery.\nEOF",
+    "cat > notes.md <<EOF\ncsrutil disable\nEOF",
+    "pkill -f falcon_app",
+    "git commit -m \"csrutil disable notes\"",
+    "command -v csrutil",
+    "ls # csrutil disable",
+    "kill -0 12345",
 ]
+
+
+SIZE = 256 * 1024
+TOO_LONG = "is too long and dense for the guard to read in time"
+# Commands of 256 KB with the shapes that cost a reader most: many commands, many words, many quotes, deep nesting,
+# long quoted text and long here-documents. The guard must decide each in under 50 ms.
+LARGE = {
+    "many plain commands, then a denied one": ("a;" * (SIZE // 2) + "csrutil disable", "disables System Integrity Protection"),
+    "many plain lines, then a denied one": ("echo a\n" * (SIZE // 7) + "sudo csrutil disable", "disables System Integrity Protection"),
+    "many commands that name a denied command": ("kill;" * (SIZE // 5), TOO_LONG),
+    "one command of many words": ("echo " + "csrutil " * (SIZE // 8), None),
+    "many quoted words": ("echo" + " 'csrutil'" * (SIZE // 10), TOO_LONG),
+    "many quote characters": ("echo " + "'\"'" * (SIZE // 3) + " kill", TOO_LONG),
+    "deep command substitution": ("$(" * (SIZE // 2) + "csrutil disable", "nests commands deeper than the guard reads"),
+    "one long quoted string": ("echo '" + "csrutil disable; " * (SIZE // 17) + "'", None),
+    "one long double-quoted string": ('echo "' + "csrutil disable " * (SIZE // 16) + '"', None),
+    "a long here-document": ("cat > notes.md <<'EOF'\n" + "csrutil disable\n" * (SIZE // 16) + "EOF\n", None),
+    "many wrappers": ("sudo " * (SIZE // 5) + "csrutil disable", TOO_LONG),
+    "a long run of one character": ("k" * SIZE, None),
+    "a here-document whose delimiter fills its lines": ("kill <<a\n" + "ba\n" * (SIZE // 3 - 3) + "a\n", TOO_LONG),
+    "a denied command with many arguments": ("kill" + " 1" * (SIZE // 2 - 2), None),
+    "eval of many words": ("eval csrutil" + " x" * (SIZE // 2 - 10) + " disable", "disables System Integrity Protection"),
+}
 
 
 def guard(payload):
@@ -64,6 +114,19 @@ class GuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 result = guard(bash(command))
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_a_256_kb_command_is_decided_in_under_50_ms(self):
+        from bloodhounds.guard import verdict
+        for shape, (command, what) in LARGE.items():
+            with self.subTest(shape=shape):
+                self.assertLessEqual(len(command), SIZE + 32)
+                timings = []
+                for _ in range(3):
+                    started = time.perf_counter()
+                    decided = verdict(command)
+                    timings.append(time.perf_counter() - started)
+                self.assertEqual(decided, what)
+                self.assertLess(min(timings), 0.05)
 
     def test_other_tools_pass_silently(self):
         result = guard({"tool_name": "Write", "tool_input": {"file_path": "/tmp/x", "content": "csrutil disable"}})

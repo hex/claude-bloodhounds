@@ -13,4 +13,4 @@ This file lists the notable changes to claude-bloodhounds. The format follows
 - A session-start note when there are new findings, new KEV entries, or no recent scan.
 - The `scan`, `brief` and `schedule` skills. The brief upgrades only the Homebrew formulae you approve.
 - `bloodhounds schedule` installs a daily LaunchAgent at 09:00 and at login.
-- A PreToolUse guard that denies commands that disable SIP, Gatekeeper or FileVault, remove configuration profiles, or stop a CrowdStrike, Jamf or JumpCloud agent.
+- A PreToolUse guard that denies commands that disable System Integrity Protection, Gatekeeper, FileVault or the application firewall, remove configuration profiles, or stop or remove a CrowdStrike, Jamf or JumpCloud agent. It reads commands as the shell does, past wrappers and inside `bash -c` strings.

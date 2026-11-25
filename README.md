@@ -193,11 +193,16 @@ A PreToolUse hook on Bash denies, with a reason, a command that:
 - turns off Gatekeeper (`spctl --master-disable`, `--global-disable`),
 - turns off FileVault (`fdesetup disable`),
 - removes configuration profiles (`profiles remove`, `-R`, `-D`),
+- turns off the application firewall (`socketfilterfw --setglobalstate off`),
 - unloads or kills a CrowdStrike, Jamf or JumpCloud agent (`launchctl bootout`, `unload`,
-  `remove`, `disable` or `kill`, and `kill`, `pkill` or `killall`), or runs `falconctl unload`
-  or `uninstall`.
+  `remove`, `disable` or `kill`, and `kill`, `pkill` or `killall`), runs `falconctl unload`
+  or `uninstall`, removes the Jamf framework (`jamf removeFramework`), or uninstalls a system
+  extension (`systemextensionsctl uninstall`).
 
-Every other command passes with no output. [SECURITY.md](SECURITY.md) says what the guard can miss.
+It reads the command as the shell would and matches only a command's own name and arguments, past
+`sudo` and the other wrappers and inside `bash -c` strings, so a search or a commit message that
+quotes one of these commands passes. Every other command passes with no output.
+[SECURITY.md](SECURITY.md) says what the guard can miss.
 
 ## The command line
 
