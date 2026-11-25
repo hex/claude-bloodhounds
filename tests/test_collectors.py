@@ -135,11 +135,21 @@ class BrewCoverageTest(ScanCase):
         self.assertEqual([r["fingerprint"] for r in second["resolved"]], ["brew-outdated", "brew-vuln:otherlib:CVE-2099-0105"])
         carried = self.finding(second, "brew-vuln:examplelib:CVE-2099-0104")
         self.assertEqual((carried["fix"], carried["formula"]["upgrade_to"]), (
-            "Homebrew has no newer version of examplelib yet. Remove it if you do not need it.", None))
+            "Carried from an earlier scan; examplelib is not outdated now, so recheck this advisory once brew vulns "
+            "checks examplelib again.", None))
         self.assertEqual(json.loads(self.read("snapshot.json"))["brew"]["vulns"]["outdated_without_sbom"], ["stalelib"])
         self.assertEqual(self.finding(second, "coverage:brew-vulns-incomplete")["evidence"], (
             "complete=false; 4 not checked: example/tap/tapformula (skipped), examplelib (untrusted_tap), "
             "untrustedlib (untrusted_tap), stalelib (installed version unknown)."))
+
+        self.mac.respond("brew", "vulns --json", out="", err="Error: OSV is unreachable", code=1)
+        third = self.scan(now=NOW + timedelta(days=2))
+
+        carried = self.finding(third, "brew-vuln:stalelib:CVE-2099-0111")
+        self.assertEqual((carried["carried_from"], carried["fix"], carried["formula"]["upgrade_to"]), (
+            "2026-11-20T09:00:00Z",
+            "Carried from an earlier scan; stalelib is not outdated now, so recheck this advisory once brew vulns "
+            "checks stalelib again.", None))
 
 
 class ManagementTest(ScanCase):

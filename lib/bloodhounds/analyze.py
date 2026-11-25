@@ -161,8 +161,8 @@ UPGRADE_LABELS = {
     "fix-unverified": "fix unverified",
 }
 # Which version brew vulns checked an advisory against: the installed one, or Homebrew's current one because it could
-# not tell the installed one (outdated_without_sbom).
-CHECKED_AT_INSTALLED, CHECKED_AT_CURRENT = "installed", "current"
+# not tell the installed one (outdated_without_sbom). A carried advisory was not rechecked this run.
+CHECKED_AT_INSTALLED, CHECKED_AT_CURRENT, NOT_RECHECKED = "installed", "current", "not rechecked"
 PLAIN_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:_\d+)?$")
 
 
@@ -212,12 +212,16 @@ def upgrade_advice(outdated, name, installed, fixed_versions, checked_at):
     Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing, and `brew upgrade`
     leaves a pinned one as it is. brew vulns and brew outdated both name a formula from a tap in full (user/tap/name),
     so the names match exactly. An advisory brew vulns found at Homebrew's current version (CHECKED_AT_CURRENT)
-    affects the upgrade target itself, so the upgrade falls short of its fix whatever the fixed versions say.
+    affects the upgrade target itself, so the upgrade falls short of its fix whatever the fixed versions say. A carried
+    advisory of a formula that is not outdated now may have been fixed by an upgrade since, so it asks for a recheck.
     """
     if outdated is None:
         return ("Homebrew's list of outdated formulae could not be read: run `brew outdated {}` "
                 "to see whether it has a newer version.".format(name), None, None)
     entry = next((o for o in outdated if not o["cask"] and o["name"] == name), None)
+    if entry is None and checked_at == NOT_RECHECKED:
+        return ("Carried from an earlier scan; {0} is not outdated now, so recheck this advisory once brew vulns "
+                "checks {0} again.".format(name), None, None)
     if entry is None:
         return "Homebrew has no newer version of {} yet. Remove it if you do not need it.".format(name), None, None
     if entry["pinned"]:
@@ -337,7 +341,7 @@ def build_findings(snapshot, kev, scores, previous):
                     # The upgrade on offer is the one Homebrew has now, not the one it had at the last scan.
                     carried["fix"], upgrade_to, upgrade = upgrade_advice(
                         snapshot["brew"]["outdated"], old["formula"]["name"], old["formula"]["version"],
-                        old["formula"]["fixed_versions"], CHECKED_AT_INSTALLED)
+                        old["formula"]["fixed_versions"], NOT_RECHECKED)
                     carried["formula"] = dict(old["formula"], upgrade_to=upgrade_to, upgrade=upgrade)
                 found[old["fingerprint"]] = carried
     return list(found.values())

@@ -169,7 +169,8 @@ first runs `brew upgrade --dry-run --formula <names>` and shows every formula th
 because Homebrew also upgrades outdated dependencies and dependents. Only after you approve that
 whole set does it run `brew upgrade --formula <names>`, then it scans again and shows what changed. A
 vulnerable formula Homebrew has no newer version of gets the fix "Homebrew has no newer version
-yet". It never runs `softwareupdate -i`, cask upgrades, sharing changes or sudo; it
+yet". An advisory carried from an earlier scan whose formula is not outdated now asks for a recheck
+once `brew vulns` checks that formula again, since an upgrade may have fixed it. It never runs `softwareupdate -i`, cask upgrades, sharing changes or sudo; it
 prints those steps for you. On a Mac enrolled in MDM it says to ask IT before changing Remote Login,
 Screen Sharing or Remote Management.
 
