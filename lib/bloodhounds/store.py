@@ -42,8 +42,6 @@ def home_relative(path, home):
 def make_private(path):
     """The daily scan runs code from the data folder, so it must be a folder of this user's that no one else can write."""
     info = os.stat(path)
-    if not stat.S_ISDIR(info.st_mode):
-        raise UsageError("bloodhounds: the data folder {} is not a folder".format(path))
     if info.st_uid != os.getuid():
         raise UsageError(
             "bloodhounds: the data folder {} belongs to uid {}, not to you (uid {}). The daily scan runs code from it, "

@@ -292,7 +292,7 @@ def executable_paths(pids, errors):
     if not pids:
         return {}
     try:
-        libproc = ctypes.CDLL(LIBPROC, use_errno=True)
+        libproc = ctypes.CDLL(LIBPROC)
     except OSError as error:
         errors.add("listeners", "cannot load {}: {}".format(LIBPROC, error))
         return {}
