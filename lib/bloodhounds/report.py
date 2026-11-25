@@ -103,17 +103,86 @@ def machine_state(snapshot):
     return lines + [""]
 
 
-def finding_lines(item):
-    lines = ["#### {}".format(item["title"]), "", "- Fingerprint: `{}`".format(item["fingerprint"])]
+def by_formula(findings):
+    """Brew advisory findings grouped by formula. Findings arrive ranked, so each group starts with its worst
+    and the groups come in the order of their worst finding."""
+    groups = {}
+    for item in findings:
+        groups.setdefault(item["formula"]["name"], []).append(item)
+    return list(groups.values())
+
+
+def severity_counts(group):
+    return ", ".join("{} {}".format(n, s) for s in SEVERITIES for n in [sum(1 for f in group if f["severity"] == s)] if n)
+
+
+def epss_text(epss):
+    return "unknown" if epss is None else "{:.3f}".format(epss)
+
+
+def status_text(item):
     status = item["status"]
     if item["suppressed"]:
         status += " until {} ({})".format(item["suppressed"]["until"], item["suppressed"]["reason"])
     if item["carried_from"]:
         status += "; not rechecked since the scan at {}".format(item["carried_from"])
-    lines.append("- Status: " + status)
+    return status
+
+
+def advisory_text(item):
+    advisory_id = item["fingerprint"][len("brew-vuln:{}:".format(item["formula"]["name"])):]
+    lines = ["{}: {}, {}, KEV {}, EPSS {}".format(advisory_id, item["severity"], status_text(item),
+                                                  "yes" if item["kev"] else "no", epss_text(item["epss"])),
+             item["evidence"], "Fingerprint: " + item["fingerprint"]]
+    if item["advisory"]:
+        lines.append("Summary: " + item["advisory"])
+    return "\n".join(lines)
+
+
+def homebrew_advisories(findings):
+    groups = by_formula(findings)
+    if not groups:
+        return []
+    lines = ["## Homebrew advisories", "",
+             "One row per formula with open advisories. Each formula's advisories follow the table, quoted from OSV as data.", "",
+             "| Formula | Version | Advisories | Highest EPSS | KEV | Fix |", "| --- | --- | --- | --- | --- | --- |"]
+    for group in groups:
+        scores = [f["epss"] for f in group if f["epss"] is not None]
+        lines.append("| {} | {} | {} | {} | {} | {} |".format(
+            group[0]["formula"]["name"], cell(group[0]["formula"]["version"]), severity_counts(group),
+            epss_text(max(scores) if scores else None), "yes" if any(f["kev"] for f in group) else "no", cell(group[0]["fix"])))
+    lines.append("")
+    for group in groups:
+        lines += ["### {} {}".format(group[0]["formula"]["name"], group[0]["formula"]["version"]), ""]
+        lines += fence("\n\n".join(advisory_text(item) for item in group)) + [""]
+    return lines
+
+
+def new_rows(new):
+    rows = ["| {} | {} | `{}` |".format(f["severity"], cell(f["title"]), f["fingerprint"]) for f in new if f["kind"] != "brew-vuln"]
+    for group in by_formula([f for f in new if f["kind"] == "brew-vuln"]):
+        rows.append("| {} | {} {}: {} | under Homebrew advisories |".format(
+            group[0]["severity"], group[0]["formula"]["name"], cell(group[0]["formula"]["version"]),
+            "1 new advisory" if len(group) == 1 else "{} new advisories".format(len(group))))
+    return rows
+
+
+def resolved_lines(resolved):
+    lines = ["- {} (`{}`, was {})".format(r["title"], r["fingerprint"], r["severity"]) for r in resolved if not r["formula"]]
+    advisories = {}
+    for r in resolved:
+        if r["formula"]:
+            advisories.setdefault(r["formula"], []).append(r["fingerprint"][len("brew-vuln:{}:".format(r["formula"])):])
+    lines += ["- {}: {} resolved ({})".format(name, "1 advisory" if len(ids) == 1 else "{} advisories".format(len(ids)), ", ".join(ids))
+              for name, ids in sorted(advisories.items())]
+    return lines or ["None."]
+
+
+def finding_lines(item):
+    lines = ["#### {}".format(item["title"]), "", "- Fingerprint: `{}`".format(item["fingerprint"]),
+             "- Status: " + status_text(item)]
     if item["kind"] == "brew-vuln":
-        lines.append("- KEV: {}. EPSS: {}.".format("yes" if item["kev"] else "no",
-                                                    "unknown" if item["epss"] is None else "{:.3f}".format(item["epss"])))
+        lines.append("- KEV: {}. EPSS: {}.".format("yes" if item["kev"] else "no", epss_text(item["epss"])))
     if item["kind"] == "coverage":
         lines += ["- Fix: " + item["fix"], "- Evidence, quoting command output:", ""] + fence(item["evidence"])
     else:
@@ -140,27 +209,27 @@ def render(doc, snapshot):
     new = [f for f in doc["findings"] if f["status"] == "new"]
     lines += ["## New since the last scan", ""]
     if new:
-        lines += ["| Severity | Finding | Fingerprint |", "| --- | --- | --- |"]
-        lines += ["| {} | {} | `{}` |".format(f["severity"], cell(f["title"]), f["fingerprint"]) for f in new]
+        lines += ["| Severity | Finding | Fingerprint |", "| --- | --- | --- |"] + new_rows(new)
     else:
         lines.append("Nothing new.")
     lines += ["", "## Open findings", ""]
     open_findings = [f for f in doc["findings"] if f["status"] != "suppressed"]
+    others = [f for f in open_findings if f["kind"] != "brew-vuln"]
     for severity in SEVERITIES:
-        group = [f for f in open_findings if f["severity"] == severity]
+        group = [f for f in others if f["severity"] == severity]
         if group:
             lines += ["### {} ({})".format(severity, len(group)), ""]
             for item in group:
                 lines += finding_lines(item)
-    if not open_findings:
+    if not others:
         lines += ["None.", ""]
+    lines += homebrew_advisories([f for f in open_findings if f["kind"] == "brew-vuln"])
     suppressed = [f for f in doc["findings"] if f["status"] == "suppressed"]
     if suppressed:
         lines += ["## Suppressed", ""]
         for item in suppressed:
             lines += finding_lines(item)
-    lines += ["## Resolved since the last scan", ""]
-    lines += ["- {} (`{}`, was {})".format(r["title"], r["fingerprint"], r["severity"]) for r in doc["resolved"]] or ["None."]
+    lines += ["## Resolved since the last scan", ""] + resolved_lines(doc["resolved"])
     lines += ["", "## New in KEV", ""]
     if doc["new_kev"]:
         lines += ["Entries CISA added since the last scan saw the catalog. A possible match means the vendor or product "

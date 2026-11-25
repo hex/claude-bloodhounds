@@ -264,7 +264,8 @@ def mark_status(found, previous, suppressions, now):
         else:
             item["status"] = "new"
     current = {f["fingerprint"] for f in found}
-    return [{"fingerprint": fp, "title": old["title"], "severity": old["severity"]}
+    return [{"fingerprint": fp, "title": old["title"], "severity": old["severity"],
+             "formula": old["formula"]["name"] if old["formula"] else None}
             for fp, old in sorted(before.items()) if fp not in current]
 
 

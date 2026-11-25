@@ -102,7 +102,10 @@ database (OSV) lists them.
 Apple's system folders are `/System/`, `/usr/bin/`, `/usr/sbin/`, `/usr/libexec/`, `/bin/`,
 `/sbin/` and `/Library/Apple/`. Stealth mode is in the report but is never a finding.
 Fingerprints never hold a pid or a time, so the same problem keeps the same fingerprint from scan to
-scan. The report ranks findings by severity, then KEV, then EPSS.
+scan. The report ranks findings by severity, then KEV, then EPSS. Homebrew advisories have their own
+section: one row per formula, with its version, its advisories by severity, the highest EPSS, whether
+any is in KEV and the fix, and each formula's advisories fenced beneath the table. Each advisory
+keeps its own fingerprint, so the diff stays exact.
 
 The scan fetches the KEV catalog again when the cached copy is over 20 h old. When a fetch fails, it
 uses the cached copy and the report gives its age; with no cache, the report says KEV status is
@@ -135,8 +138,10 @@ this Mac. A possible match is not a finding; the brief checks the versions.
 
 At the start of every session a hook reads `findings.json`, in under 300 ms, and never scans.
 It speaks only when there are new findings or new KEV entries, or when the last scan is over 26 h
-old or missing. Claude then gets the counts, the fingerprints of the new findings, the new KEV ids
-and the report's path. Advisory text never goes into it.
+old or missing. Claude then gets the counts, the new findings by fingerprint, with new Homebrew
+advisories as one item per formula (`openssl@3 (5 advisories, high)`), the number of new KEV entries
+with the ids of possible matches, and the report's path, in about 800 characters at most; past that
+it says how many more the report has. Advisory text never goes into it.
 
 ### The brief
 

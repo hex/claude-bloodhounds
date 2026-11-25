@@ -37,6 +37,9 @@ changes unless the user approves it here.
 3. Explain the new findings, then any open critical or high ones, ranked: in KEV first, then by
    EPSS, then by exposure (reachable from the network, such as a sharing service or a listener on any
    interface, before local-only). For each: what the finding means, why it matters here, and the fix.
+   Take `brew-vuln` findings together by `formula.name`, one item per formula with its advisory
+   count by severity, whether any is in KEV, its highest EPSS and its fix, as report.md's Homebrew
+   advisories table does; name single advisories only when they are in KEV or have a high EPSS.
 4. Go through "New in KEV" (`new_kev`). An entry with `possible_match` only means a vendor or product
    name appears in an app or formula name. Check each: the installed version is in `snapshot.json`
    (`apps[].version`, `brew.installed[].version`); compare it with the version that fixes the CVE.
