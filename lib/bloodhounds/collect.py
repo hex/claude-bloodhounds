@@ -356,11 +356,14 @@ def valid_formula(name, collector, errors):
 
 
 def brew_installed(sources, errors):
+    """Formulae and casks with versions. brew lists no cask at all when one has left its tap; then the formulae stay."""
     installed = []
     for kind in ("formula", "cask"):
         answer = output_of(sources, "brew", "brew.installed", errors, args=("list", "--" + kind, "--versions"))
         if answer is None:
-            return None
+            if kind == "formula":
+                return None
+            continue
         for line in answer[0].splitlines():
             parts = line.split()
             if parts and valid_formula(parts[0], "brew.installed", errors):

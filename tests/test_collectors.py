@@ -90,6 +90,18 @@ class BrewTest(ScanCase):
             {"collector": "brew.vulns", "message": "brew vulns exited 1 without JSON on stdout: Error: Unknown command: vulns"}])
         self.assertEqual(self.finding(doc, "coverage:collector:brew.vulns")["severity"], "info")
 
+    def test_unlistable_casks_keep_the_formula_list(self):
+        self.mac.respond("brew", "list --cask --versions", err="Error: Cask 'gone-cask' is unavailable: No Cask with this name exists.", code=1)
+
+        self.scan()
+
+        snapshot = self.snapshot()
+        self.assertEqual(snapshot["brew"]["installed"], [
+            {"name": "examplelib", "version": "1.0.0", "cask": False},
+            {"name": "otherlib", "version": "2.0.0", "cask": False},
+        ])
+        self.assertEqual(snapshot["errors"], [{"collector": "brew.installed", "message": "brew exited 1: Error: Cask 'gone-cask' is unavailable: No Cask with this name exists."}])
+
     def test_incomplete_vulns_scan_lists_what_it_missed(self):
         self.mac.brew_vulns([], complete=False, skipped=["skipped-one", "skipped-two"],
                             unscanned={"tap-formula": "untrusted_tap"})
