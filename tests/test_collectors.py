@@ -175,13 +175,24 @@ class BrewTest(ScanCase):
         # brew outdated and brew vulns both name a formula from a tap in full; the tap's otherlib is not the core one.
         self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
             {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": False},
-            {"name": "example/tap/otherlib", "installed_versions": ["2.0.0"], "current_version": "2.0.5", "pinned": False}]}))
+            {"name": "example/tap/otherlib", "installed_versions": ["2.0.0"], "current_version": "2.0.5", "pinned": False},
+            {"name": "pinnedlib", "installed_versions": ["3.0.0"], "current_version": "3.0.4", "pinned": True}]}))
         self.mac.brew_vulns([
             formula("examplelib", "1.0.0", [vuln("CVE-2099-0107", "HIGH", fixed=["1.0.1"])]),
             formula("otherlib", "2.0.0", [vuln("CVE-2099-0108", "HIGH", fixed=["2.0.1"])]),
+            formula("pinnedlib", "3.0.0", [vuln("CVE-2099-0109", "HIGH", fixed=["3.0.1"])]),
         ])
 
         doc = self.scan()
+
+        self.assertEqual([(o["name"], o["pinned"]) for o in self.snapshot()["brew"]["outdated"]],
+                         [("examplelib", False), ("example/tap/otherlib", False), ("pinnedlib", True)])
+        pinned = self.finding(doc, "brew-vuln:pinnedlib:CVE-2099-0109")
+        self.assertEqual((pinned["fix"], pinned["formula"]["upgrade_to"]), (
+            "pinnedlib is pinned at 3.0.0, so brew upgrade leaves it; Homebrew has 3.0.4. "
+            "Run `brew unpin pinnedlib` yourself if you mean to upgrade it.", None))
+        self.assertEqual(self.finding(doc, "brew-outdated")["evidence"],
+                         "Formulae: examplelib, example/tap/otherlib, pinnedlib (pinned). Casks: none.")
 
         upgrade = self.finding(doc, "brew-vuln:examplelib:CVE-2099-0107")
         self.assertEqual((upgrade["fix"], upgrade["formula"]), (

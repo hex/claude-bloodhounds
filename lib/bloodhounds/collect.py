@@ -410,12 +410,15 @@ def brew_outdated(sources, errors):
             for item in doc[kind]:
                 if not valid_formula(item["name"], "brew.outdated", errors):
                     continue
+                pinned = item["pinned"]
+                if not isinstance(pinned, bool):
+                    raise TypeError("pinned of {} is {!r}, not true or false".format(item["name"], pinned))
                 versions = item["installed_versions"] + [item["current_version"]]
                 if not all(isinstance(v, str) and PACKAGE_VERSION.match(v) for v in versions):
                     errors.add("brew.outdated", "skipped {}: a version holds characters outside {}".format(item["name"], VERSION_CHARS))
                     continue
                 outdated.append({"name": item["name"], "installed": ", ".join(item["installed_versions"]),
-                                 "current": item["current_version"], "cask": kind == "casks"})
+                                 "current": item["current_version"], "cask": kind == "casks", "pinned": pinned})
     except (ValueError, KeyError, TypeError) as error:
         errors.add("brew.outdated", "brew outdated printed unexpected JSON: {}".format(error))
         return None

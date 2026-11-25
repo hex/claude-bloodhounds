@@ -52,7 +52,8 @@ changes unless the user approves it here.
    version; their fix reads `brew upgrade <name> (<installed> to <current>)`. Rank them as in step 3.
    Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
    list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a
-   fix. Ask with AskUserQuestion, multiSelect, one option per formula named `<formula>` with its
+   fix. Never offer a pinned formula either (its fix names the pin): `brew upgrade` leaves it, so
+   tell the user about the pin and leave `brew unpin` to them. Ask with AskUserQuestion, multiSelect, one option per formula named `<formula>` with its
    advisory count and worst severity as the description, at most four per question; ask again for the
    rest. If the user picks none, change nothing.
 7. Preview before upgrading. `brew upgrade` also upgrades the outdated dependencies and dependents of

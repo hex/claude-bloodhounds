@@ -213,7 +213,7 @@ class UntrustedTextTest(ScanCase):
     def test_package_versions_that_are_not_version_text_stay_out_of_the_report(self):
         self.mac.brew_vulns([formula("examplelib", INJECTION, [vuln("CVE-2099-0703", "HIGH", fixed=["1.0.1"])])])
         self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
-            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": INJECTION}]}))
+            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": INJECTION, "pinned": False}]}))
 
         self.scan()
 

@@ -132,8 +132,8 @@ def brew_findings(snapshot, kev_ids, scores):
             ))
     outdated = brew["outdated"] or []
     if outdated:
-        formulae = [o["name"] for o in outdated if not o["cask"]]
-        casks = [o["name"] for o in outdated if o["cask"]]
+        formulae = [o["name"] + (" (pinned)" if o["pinned"] else "") for o in outdated if not o["cask"]]
+        casks = [o["name"] + (" (pinned)" if o["pinned"] else "") for o in outdated if o["cask"]]
         found.append(finding(
             "brew-outdated", "brew-outdated", "brew.outdated", "info",
             "{} Homebrew formulae and {} casks are outdated".format(len(formulae), len(casks)),
@@ -146,8 +146,9 @@ def brew_findings(snapshot, kev_ids, scores):
 def upgrade_advice(outdated, name):
     """The fix for a vulnerable formula, and the version `brew upgrade` would bring or None.
 
-    Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing. brew vulns and brew
-    outdated both name a formula from a tap in full (user/tap/name), so the names match exactly.
+    Only a formula in `brew outdated` gets an upgrade: upgrading a current one changes nothing, and `brew upgrade`
+    leaves a pinned one as it is. brew vulns and brew outdated both name a formula from a tap in full (user/tap/name),
+    so the names match exactly.
     """
     if outdated is None:
         return ("Homebrew's list of outdated formulae could not be read: run `brew outdated {}` "
@@ -155,6 +156,9 @@ def upgrade_advice(outdated, name):
     entry = next((o for o in outdated if not o["cask"] and o["name"] == name), None)
     if entry is None:
         return "Homebrew has no newer version of {} yet. Remove it if you do not need it.".format(name), None
+    if entry["pinned"]:
+        return ("{0} is pinned at {1}, so brew upgrade leaves it; Homebrew has {2}. Run `brew unpin {0}` yourself "
+                "if you mean to upgrade it.".format(name, entry["installed"], entry["current"]), None)
     return "brew upgrade {} ({} to {})".format(name, entry["installed"], entry["current"]), entry["current"]
 
 
