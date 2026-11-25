@@ -7,6 +7,7 @@
     "url": "https://github.com/hex"
   },
   "license": "MIT",
+  "icon": "./assets/icon.png",
   "types": "./mods/bloodhounds-band/types/index.d.ts",
   "homepage": "https://github.com/hex/claude-bloodhounds",
   "repository": "https://github.com/hex/claude-bloodhounds",
