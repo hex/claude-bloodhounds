@@ -1,0 +1,92 @@
+"""The data folder, timestamps, atomic JSON files and the scan lock."""
+import errno
+import fcntl
+import json
+import os
+from datetime import datetime, timezone
+
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class UsageError(Exception):
+    """The command line or the environment is wrong; exit 2."""
+
+
+class DataError(Exception):
+    """A state file is unreadable or malformed; exit 1."""
+
+
+class ScanBusy(Exception):
+    """Another scan holds the lock; exit 3."""
+
+
+def data_dir(environ):
+    for name in ("BLOODHOUNDS_DATA_DIR", "CLAUDE_PLUGIN_DATA"):
+        value = environ.get(name, "")
+        if value:
+            os.makedirs(value, mode=0o700, exist_ok=True)
+            return value
+    raise UsageError(
+        "bloodhounds: no data folder. Set BLOODHOUNDS_DATA_DIR, or run it from Claude Code, which sets CLAUDE_PLUGIN_DATA."
+    )
+
+
+def utc_now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def format_time(moment):
+    return moment.astimezone(timezone.utc).strftime(TIME_FORMAT)
+
+
+def parse_time(text):
+    return datetime.strptime(text, TIME_FORMAT).replace(tzinfo=timezone.utc)
+
+
+def read_json(path):
+    """Returns the parsed file, or None when it does not exist."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+    except ValueError as error:
+        raise DataError("bloodhounds: {} is not valid JSON: {}".format(path, error))
+
+
+def write_text(path, text):
+    """Writes the file whole or not at all: a reader never sees half of it."""
+    partial = "{}.{}.partial".format(path, os.getpid())
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(partial, path)
+
+
+def write_json(path, value):
+    write_text(path, json.dumps(value, indent=2, sort_keys=True) + "\n")
+
+
+class ScanLock:
+    """An exclusive flock on a file. The kernel drops it when the holder exits, so it never goes stale."""
+
+    def __init__(self, path):
+        self.path = path
+        self.fd = None
+
+    def __enter__(self):
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            os.close(fd)
+            if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+                raise ScanBusy("bloodhounds: another scan is already running (it holds {}). Wait for it to finish.".format(self.path))
+            raise
+        self.fd = fd
+        return self
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        self.fd = None
+        return False

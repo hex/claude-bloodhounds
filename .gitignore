@@ -1,0 +1,11 @@
+# Local per-developer settings
+.claude/*.local.*
+
+# Session state (cs session manager)
+.cs/
+
+# OS files
+.DS_Store
+
+# Python bytecode
+__pycache__/

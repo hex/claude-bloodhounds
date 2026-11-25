@@ -1,0 +1,323 @@
+"""Turns a snapshot and the feeds into findings, compares them with the last scan, and studies new KEV entries.
+
+Every function here is pure: the scan passes in what it read and writes what comes back.
+"""
+import re
+from datetime import timedelta
+
+from .store import format_time, parse_time
+
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+FIRST_RUN_KEV_DAYS = 7
+MATCHES_PER_ENTRY = 10
+
+# brew vulns severity of an advisory that has a fixed version. Without a fix it is low; in KEV it is critical.
+SEVERITY_WITH_FIX = {"CRITICAL": "high", "HIGH": "high", "MEDIUM": "medium", "MODERATE": "medium", "LOW": "low"}
+UNRATED_WITH_FIX = "medium"
+
+POSTURE_FINDINGS = (
+    ("filevault", "critical", "FileVault is off",
+     "Turn on FileVault in System Settings > Privacy & Security > FileVault."),
+    ("sip", "critical", "System Integrity Protection is off",
+     "Start up in macOS Recovery, run `csrutil enable` in its Terminal, then restart."),
+    ("gatekeeper", "critical", "Gatekeeper is off",
+     "Run `sudo spctl --global-enable` yourself in Terminal."),
+    ("firewall", "medium", "The application firewall is off",
+     "Turn on the firewall in System Settings > Network > Firewall."),
+)
+SHARING_NAMES = (
+    ("remote_login", "Remote Login (ssh)"),
+    ("screen_sharing", "Screen Sharing"),
+    ("remote_management", "Remote Management"),
+    ("file_sharing", "File Sharing (SMB)"),
+)
+
+
+def finding(fingerprint, kind, source, severity, title, evidence, fix, cves=(), kev=False, epss=None, advisory=None):
+    return {"fingerprint": fingerprint, "kind": kind, "source": source, "severity": severity, "title": title,
+            "evidence": evidence, "fix": fix, "cves": list(cves), "kev": kev, "epss": epss, "advisory": advisory,
+            "carried_from": None}
+
+
+def firewall_open(snapshot):
+    """An unknown firewall counts as off: a check that failed never lowers a severity."""
+    return snapshot["posture"]["firewall"] != "on"
+
+
+def firewall_words(snapshot):
+    return "the firewall state is unknown" if snapshot["posture"]["firewall"] == "unknown" else "the firewall is " + snapshot["posture"]["firewall"]
+
+
+def os_update_findings(snapshot):
+    found = []
+    for update in snapshot["pending_updates"] or []:
+        is_macos = update["title"].startswith("macOS")
+        evidence = "softwareupdate lists {}{}.".format(update["label"], ", which needs a restart" if update["restart"] else "")
+        found.append(finding(
+            "os-update:" + update["title"], "os-update", "pending_updates", "high" if is_macos else "medium",
+            "{} is available".format(update["title"]), evidence,
+            "Install it from System Settings > General > Software Update.",
+        ))
+    return found
+
+
+def posture_findings(snapshot):
+    return [
+        finding("posture:{}:off".format(key), "posture", "posture." + key, severity, title,
+                "{} reports it off.".format(key), fix)
+        for key, severity, title, fix in POSTURE_FINDINGS
+        if snapshot["posture"][key] == "off"
+    ]
+
+
+def sharing_findings(snapshot):
+    severity = "high" if firewall_open(snapshot) else "medium"
+    return [
+        finding("sharing:" + key, "sharing", "sharing." + key, severity, "{} is on".format(name),
+                "{} is on and {}.".format(name, firewall_words(snapshot)),
+                "Turn it off in System Settings > General > Sharing if you do not use it.")
+        for key, name in SHARING_NAMES
+        if snapshot["sharing"][key] == "on"
+    ]
+
+
+def listener_findings(snapshot):
+    if not firewall_open(snapshot):
+        return []
+    found = []
+    for listener in snapshot["listeners"] or []:
+        if listener["scope"] != "any" or listener["apple"] is True:
+            continue
+        origin = "" if listener["apple"] is False else " (its executable could not be read)"
+        found.append(finding(
+            "listener:any:{}:{}".format(listener["port"], listener["process"]), "listener", "listeners", "medium",
+            "{} accepts connections on port {} from any network".format(listener["process"], listener["port"]),
+            "{}{} listens on {}:{} and {}.".format(listener["process"], origin, listener["address"], listener["port"],
+                                                    firewall_words(snapshot)),
+            "Quit {} or make it listen on 127.0.0.1 only, or turn on the firewall.".format(listener["process"]),
+        ))
+    return found
+
+
+def brew_findings(snapshot, kev_ids, scores):
+    brew = snapshot["brew"]
+    if not brew["present"]:
+        return []
+    found = []
+    vulns = brew["vulns"]
+    if vulns is not None:
+        for item in vulns["findings"]:
+            for vuln in item["vulnerabilities"]:
+                found.append(brew_vuln_finding(item, vuln, kev_ids, scores))
+        if not vulns["complete"] or vulns["skipped"] or vulns["unscanned"]:
+            names = vulns["skipped"] + ["{} ({})".format(k, v) for k, v in vulns["unscanned"].items()]
+            found.append(finding(
+                "coverage:brew-vulns-incomplete", "coverage", "coverage", "info",
+                "brew vulns did not check every formula",
+                "complete={}; {} skipped or unscanned: {}.".format(
+                    "true" if vulns["complete"] else "false", len(names), ", ".join(names) or "none listed"),
+                "Formulae from untrusted taps are skipped until you run `brew trust` on them; the others lack data.",
+            ))
+    outdated = brew["outdated"] or []
+    if outdated:
+        formulae = [o["name"] for o in outdated if not o["cask"]]
+        casks = [o["name"] for o in outdated if o["cask"]]
+        found.append(finding(
+            "brew-outdated", "brew-outdated", "brew.outdated", "info",
+            "{} Homebrew formulae and {} casks are outdated".format(len(formulae), len(casks)),
+            "Formulae: {}. Casks: {}.".format(", ".join(formulae) or "none", ", ".join(casks) or "none"),
+            "Upgrade formulae by name with `brew upgrade <name>`; upgrade casks yourself with `brew upgrade --cask <name>`.",
+        ))
+    return found
+
+
+def brew_vuln_finding(item, vuln, kev_ids, scores):
+    in_kev = any(c in kev_ids for c in vuln["cves"])
+    known = [scores[c] for c in vuln["cves"] if c in scores]
+    fixed = vuln["fixed_versions"]
+    if in_kev:
+        severity = "critical"
+    elif fixed:
+        severity = SEVERITY_WITH_FIX.get(vuln["severity"], UNRATED_WITH_FIX)
+    else:
+        severity = "low"
+    evidence = "brew vulns rates it {}; {}.".format(
+        vuln["severity"], "fixed in " + ", ".join(fixed) if fixed else "no fixed version is published")
+    if in_kev:
+        evidence += " CISA lists it as exploited in the wild (KEV)."
+    fix = "brew upgrade {}".format(item["formula"]) if fixed else \
+        "No fixed version yet. Remove {} if you do not need it.".format(item["formula"])
+    return finding(
+        "brew-vuln:{}:{}".format(item["formula"], vuln["id"]), "brew-vuln", "brew.vulns", severity,
+        "{} {}: {}".format(item["formula"], item["version"], vuln["id"]), evidence, fix,
+        cves=vuln["cves"], kev=in_kev, epss=max(known) if known else None, advisory=vuln["summary"] or None,
+    )
+
+
+def coverage_findings(snapshot, kev):
+    messages = {}
+    for error in snapshot["errors"]:
+        messages.setdefault(error["collector"], []).append(error["message"])
+    found = [
+        finding("coverage:collector:" + collector, "coverage", "coverage", "info",
+                "Could not check {}".format(collector), " ".join(texts),
+                "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean.")
+        for collector, texts in sorted(messages.items())
+    ]
+    if kev["status"] == "unavailable":
+        found.append(finding(
+            "coverage:kev-unavailable", "coverage", "coverage", "info", "The KEV catalog is unavailable",
+            "No cached catalog and the fetch failed: {}".format(kev["error"]),
+            "Rerun the scan with network access. Until then no finding can be marked as exploited in the wild.",
+        ))
+    return found
+
+
+def unknown_sources(snapshot):
+    """The parts of the snapshot this scan could not read; their earlier findings carry forward."""
+    unknown = set()
+    if snapshot["pending_updates"] is None:
+        unknown.add("pending_updates")
+    for section in ("posture", "sharing"):
+        unknown.update("{}.{}".format(section, k) for k, v in snapshot[section].items() if v == "unknown")
+    if snapshot["listeners"] is None:
+        unknown.add("listeners")
+    brew = snapshot["brew"]
+    if brew["present"]:
+        unknown.update("brew." + part for part in ("vulns", "outdated") if brew[part] is None)
+    return unknown
+
+
+def worst(a, b):
+    return a if SEVERITIES.index(a["severity"]) <= SEVERITIES.index(b["severity"]) else b
+
+
+def build_findings(snapshot, kev, scores, previous):
+    kev_ids = {e["cveID"] for e in kev["catalog"]["entries"]} if kev["catalog"] else set()
+    found = {}
+    for item in (os_update_findings(snapshot) + posture_findings(snapshot) + sharing_findings(snapshot)
+                 + listener_findings(snapshot) + brew_findings(snapshot, kev_ids, scores)
+                 + coverage_findings(snapshot, kev)):
+        held = found.get(item["fingerprint"])
+        found[item["fingerprint"]] = item if held is None else worst(held, item)
+    if previous is not None:
+        unknown = unknown_sources(snapshot)
+        for old in previous["findings"]:
+            if old["source"] in unknown and old["fingerprint"] not in found:
+                carried = dict(old)
+                carried["carried_from"] = old["carried_from"] or previous["snapshot_taken_at"]
+                found[old["fingerprint"]] = carried
+    return list(found.values())
+
+
+def mark_status(found, previous, suppressions, now):
+    """new, unchanged or suppressed. A suppression hides a finding until it expires; then it is new again."""
+    before = {f["fingerprint"]: f for f in previous["findings"]} if previous else {}
+    for item in found:
+        rule = suppressions.get(item["fingerprint"])
+        active = rule is not None and parse_time(rule["until"]) > now
+        item["suppressed"] = rule if active else None
+        if active:
+            item["status"] = "suppressed"
+        elif item["fingerprint"] in before and before[item["fingerprint"]]["status"] != "suppressed":
+            item["status"] = "unchanged"
+        else:
+            item["status"] = "new"
+    current = {f["fingerprint"] for f in found}
+    return [{"fingerprint": fp, "title": old["title"], "severity": old["severity"]}
+            for fp, old in sorted(before.items()) if fp not in current]
+
+
+def match_haystack(snapshot):
+    haystack = [("app:" + a["name"], (a["name"].lower(), a["bundle_id"].lower())) for a in snapshot["apps"]]
+    brew = snapshot["brew"]
+    if brew["present"]:
+        names = {i["name"] for i in brew["installed"] or []}
+        names.update(f["formula"] for f in (brew["vulns"] or {}).get("findings", []))
+        haystack += [("formula:" + n, (n.lower(),)) for n in sorted(names)]
+    return haystack
+
+
+def matched_on(entry, haystack):
+    hits = []
+    for value in (entry["vendorProject"], entry["product"]):
+        term = value.strip().lower()
+        if len(term) < 3:
+            continue
+        pattern = re.compile(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])")
+        for label, texts in haystack:
+            if label not in hits and any(pattern.search(t) for t in texts):
+                hits.append(label)
+    return hits[:MATCHES_PER_ENTRY]
+
+
+def kev_study(kev, previous, snapshot, now):
+    """KEV entries added since the last scan saw the catalog, and the watermark for the next scan.
+
+    dateAdded has no time of day, so the watermark is the newest date seen plus the ids on that date.
+    """
+    mark = previous.get("kev_watermark") if previous else None
+    catalog = kev["catalog"]
+    if catalog is None or not catalog["entries"]:
+        return [], mark
+    entries = catalog["entries"]
+    if mark is None:
+        since = (now - timedelta(days=FIRST_RUN_KEV_DAYS)).strftime("%Y-%m-%d")
+        added = [e for e in entries if e["dateAdded"] >= since]
+    else:
+        added = [e for e in entries
+                 if e["dateAdded"] > mark["date"] or (e["dateAdded"] == mark["date"] and e["cveID"] not in mark["ids"])]
+    newest = max(e["dateAdded"] for e in entries)
+    if mark is None or newest > mark["date"]:
+        mark = {"date": newest, "ids": sorted(e["cveID"] for e in entries if e["dateAdded"] == newest)}
+    elif newest == mark["date"]:
+        mark = {"date": newest, "ids": sorted(set(mark["ids"]) | {e["cveID"] for e in entries if e["dateAdded"] == newest})}
+    haystack = match_haystack(snapshot)
+    study = []
+    for entry in sorted(added, key=lambda e: (e["dateAdded"], e["cveID"]), reverse=True):
+        hits = matched_on(entry, haystack)
+        study.append(dict(entry, possible_match=bool(hits), matched_on=hits))
+    return study, mark
+
+
+def cves_in(snapshot):
+    vulns = snapshot["brew"]["vulns"] if snapshot["brew"]["present"] else None
+    if vulns is None:
+        return set()
+    return {c for item in vulns["findings"] for v in item["vulnerabilities"] for c in v["cves"]}
+
+
+def rank(item):
+    return (SEVERITIES.index(item["severity"]), not item["kev"], -(item["epss"] if item["epss"] is not None else -1.0),
+            item["fingerprint"])
+
+
+def hours_since(now, stamp):
+    return None if stamp is None else round((now - parse_time(stamp)).total_seconds() / 3600, 1)
+
+
+def analyze(snapshot, kev, epss, previous, suppressions, now, report_path):
+    found = build_findings(snapshot, kev, epss["scores"], previous)
+    resolved = mark_status(found, previous, suppressions, now)
+    found.sort(key=rank)
+    fingerprints = [f["fingerprint"] for f in found]
+    assert len(fingerprints) == len(set(fingerprints)), "duplicate fingerprints: {}".format(fingerprints)
+    new_kev, watermark = kev_study(kev, previous, snapshot, now)
+    counts = {s: sum(1 for f in found if f["severity"] == s and f["status"] != "suppressed") for s in SEVERITIES}
+    counts["new"] = sum(1 for f in found if f["status"] == "new")
+    counts["suppressed"] = sum(1 for f in found if f["status"] == "suppressed")
+    counts["resolved"] = len(resolved)
+    return {
+        "schema": 1,
+        "generated_at": format_time(now),
+        "snapshot_taken_at": snapshot["taken_at"],
+        "report_path": report_path,
+        "kev": {"status": kev["status"], "fetched_at": kev["fetched_at"], "age_hours": hours_since(now, kev["fetched_at"]),
+                "error": kev["error"], "entries": len(kev["catalog"]["entries"]) if kev["catalog"] else None},
+        "epss": {"status": epss["status"], "fetched_at": epss["fetched_at"], "error": epss["error"]},
+        "counts": counts,
+        "findings": found,
+        "resolved": resolved,
+        "new_kev": new_kev,
+        "kev_watermark": watermark,
+    }

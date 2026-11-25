@@ -1,0 +1,24 @@
+{
+  "name": "claude-bloodhounds",
+  "version": "2026.11.1",
+  "description": "Keeps your Mac protected. A read-only scan collects the macOS patch state, security settings, sharing services, open ports, apps and Homebrew packages, joins them with the CISA KEV catalog and FIRST EPSS scores, and compares the result with the last scan. Claude briefs you at session start and upgrades named Homebrew formulae only after you approve them.",
+  "author": {
+    "name": "hex",
+    "url": "https://github.com/hex"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/hex/claude-bloodhounds",
+  "repository": "https://github.com/hex/claude-bloodhounds",
+  "keywords": [
+    "security",
+    "macos",
+    "mac",
+    "vulnerability",
+    "kev",
+    "epss",
+    "homebrew",
+    "patch",
+    "audit",
+    "hardening"
+  ]
+}
