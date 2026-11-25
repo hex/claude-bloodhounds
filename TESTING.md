@@ -46,16 +46,17 @@ folder. It needs the network and takes two to three minutes. It never installs t
 `claude plugin validate .` fails on the plugin's name, because Claude Code reserves the `claude-`
 prefix for Anthropic's own plugins. The plugin still installs from the hex-plugins marketplace.
 
-## The band
+## The band and the pane
 
 ```
 claude plugin test .
 ```
 
-runs the band's tests, `mods/bloodhounds-band/hooks/register.test.tsx`, against `findings.json`
-files held in memory: no scan, a file it can't read, a fresh report, a stale one, and its buttons.
-`tests/test_band.py`, one of the unit checks, holds the band's schema number and stale age to the
-ones `bin/bloodhounds` uses.
+runs the band's and the pane's tests, `mods/bloodhounds-band/hooks/register.test.tsx`, against
+`findings.json` files and `bloodhounds brief --json` output held in memory: no scan, a file it can't
+read, a fresh report, a stale one, a brief that fails or carries a link that is not https, the
+buttons, and `/bloodhounds`. `tests/test_band.py`, one of the unit checks, holds the mod's schema
+number, brief version and stale age to the ones `bin/bloodhounds` uses.
 
-`tsc -p mods/bloodhounds-band` type-checks the band once Claude Code has loaded the plugin with
+`tsc -p mods/bloodhounds-band` type-checks the mod once Claude Code has loaded the plugin with
 `claude --plugin-dir .`, which writes the API types into `.claude-plugin/types/`.

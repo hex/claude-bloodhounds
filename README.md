@@ -169,18 +169,31 @@ A row above the prompt shows the last scan: open findings by severity, how many 
 KEV entries and their possible matches, and how many hours ago the scan ran.
 
 ```
-bloodhounds 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ]
+bloodhounds 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Details ]
 ```
 
 The label is in Claude Code's red. A critical count shows in bold. Once the scan is over 26 h old its
-age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`. With no report yet the row says
+age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. With no report yet the row says
 so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
 written in another schema, the row says why.
 
 It checks `findings.json` once a minute and reads it again only when the file changed, so a
 scheduled scan shows up within a minute. It never scans and never shows advisory text. The band is
 a Claude Code mod, in `mods/bloodhounds-band/`. On a narrow terminal the row keeps one line: the
-label and Brief keep their width and the counts lose their end.
+label and the buttons keep their width and the counts lose their end.
+
+## The pane
+
+The pane shows the brief beside the transcript: open counts with each severity in its color, the
+findings to fix first with their fixes, each Homebrew formula with its highest single-CVE EPSS score
+and its upgrade, new KEV matches, what the scan could not check, and links to the National
+Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple's security releases. Details in
+the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to
+draw it, `/bloodhounds` says why.
+
+Its rows stack instead of forming a table, so it reads the same at 40 columns as at 140. It runs
+`bloodhounds brief --json` once per scan, when `findings.json` changes, and shows that command's
+error when it fails. Brief and Scan in the pane run the same skills as the band.
 
 ## The brief
 
@@ -274,6 +287,7 @@ plugin's data folder.
 | --- | --- |
 | `bloodhounds scan` | Collect, refresh KEV and EPSS, analyze, write the files below, print a summary line |
 | `bloodhounds status` | Print the session-start note as JSON, or nothing |
+| `bloodhounds brief [--json]` | Print the open findings ranked and grouped, with source links, as Markdown, or as JSON for the pane |
 | `bloodhounds suppress <fingerprint> --reason <text> --days <n>` | Suppress a finding |
 | `bloodhounds schedule install`, `uninstall`, `status` | The daily scan |
 | `bloodhounds guard` | The PreToolUse hook. It reads the hook JSON on stdin. |
@@ -281,7 +295,7 @@ plugin's data folder.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Done |
-| 1 | A malformed state file, hook input that is not JSON, or a launchctl failure |
+| 1 | A malformed state file, no scan report for `brief`, hook input that is not JSON, or a launchctl failure |
 | 2 | Usage, or no usable data folder |
 | 3 | Another scan holds the lock |
 
