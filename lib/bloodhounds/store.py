@@ -31,6 +31,12 @@ def data_dir(environ):
     )
 
 
+def home_relative(path, home):
+    """The path with the home folder written as ~, so text sent to Claude does not carry the user name."""
+    home = home.rstrip("/")
+    return "~" + path[len(home):] if home and path.startswith(home + "/") else path
+
+
 def utc_now():
     return datetime.now(timezone.utc).replace(microsecond=0)
 

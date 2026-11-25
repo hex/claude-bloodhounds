@@ -17,8 +17,9 @@ def scan_command(args, environ):
     if args:
         raise UsageError(USAGE)
     from . import collect, report, scan
-    doc = scan.run(data_dir(environ), collect.default_sources(os.path.expanduser("~")), utc_now())
-    print(report.summary_line(doc))
+    home = os.path.expanduser("~")
+    doc = scan.run(data_dir(environ), collect.default_sources(home), utc_now())
+    print(report.summary_line(doc, home))
     return 0
 
 
@@ -50,7 +51,7 @@ def main(argv, environ):
             if args:
                 raise UsageError(USAGE)
             from . import status
-            return status.main(data_dir(environ), PLUGIN_ROOT, sys.stdout, utc_now())
+            return status.main(data_dir(environ), PLUGIN_ROOT, sys.stdout, utc_now(), os.path.expanduser("~"))
         if command == "suppress":
             return suppress_command(args, environ)
         if command == "schedule" and len(args) == 1 and args[0] in ("install", "uninstall", "status"):

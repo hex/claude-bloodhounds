@@ -5,6 +5,7 @@ Advisory text from OSV and the KEV catalog goes inside fenced blocks: it is quot
 import re
 
 from .analyze import SEVERITIES, SHARING_NAMES
+from .store import home_relative
 
 POSTURE_NAMES = (
     ("filevault", "FileVault"),
@@ -31,12 +32,12 @@ def counts_line(counts):
         ", ".join("{} {}".format(counts[s], s) for s in SEVERITIES), counts["new"], counts["resolved"], counts["suppressed"])
 
 
-def summary_line(doc):
+def summary_line(doc, home):
     kev = doc["kev"]["status"]
     if kev == "stale":
         kev = "stale ({} h old)".format(doc["kev"]["age_hours"])
     return "bloodhounds: open findings {}. KEV {}, {} new KEV entries. Report: {}".format(
-        counts_line(doc["counts"]), kev, len(doc["new_kev"]), doc["report_path"])
+        counts_line(doc["counts"]), kev, len(doc["new_kev"]), home_relative(doc["report_path"], home))
 
 
 def kev_line(kev):

@@ -19,7 +19,7 @@ def listing(folder):
 class StatusTest(ScanCase):
     def status(self, now):
         from bloodhounds import status
-        return status.render(self.data, now)
+        return status.render(self.data, now, os.path.join(self.tmp, "home"))
 
     def test_missing_report_says_to_scan_or_schedule(self):
         before = listing(self.data)
@@ -103,6 +103,15 @@ class StatusTest(ScanCase):
 
         self.assertIsNone(self.status(NOW + timedelta(hours=25)))
 
+    def test_the_report_path_names_the_home_folder_as_a_tilde(self):
+        self.scan()
+
+        result = self.cli("status", env={"HOME": self.tmp})
+
+        context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(" Report: ~/data/report.md. ", context)
+        self.assertNotIn(self.tmp, context)
+
     def test_status_runs_no_collector(self):
         self.scan()
         os.remove(os.path.join(self.data, "snapshot.json"))
@@ -178,7 +187,7 @@ class UntrustedTextTest(ScanCase):
 
     def status_of(self, doc):
         from bloodhounds import status
-        return status.render(self.data, NOW + timedelta(hours=1))
+        return status.render(self.data, NOW + timedelta(hours=1), os.path.join(self.tmp, "home"))
 
 
 if __name__ == "__main__":
