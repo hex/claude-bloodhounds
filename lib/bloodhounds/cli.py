@@ -8,6 +8,7 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__
 
 USAGE = """usage: bloodhounds scan
        bloodhounds status
+       bloodhounds brief [--json]
        bloodhounds suppress FINGERPRINT --reason TEXT --days N
        bloodhounds schedule install|uninstall|status
        bloodhounds guard"""
@@ -52,6 +53,11 @@ def main(argv, environ):
                 raise UsageError(USAGE)
             from . import status
             return status.main(data_dir(environ), PLUGIN_ROOT, sys.stdout, utc_now(), os.path.expanduser("~"))
+        if command == "brief":
+            if args not in ([], ["--json"]):
+                raise UsageError(USAGE)
+            from . import brief
+            return brief.main(data_dir(environ), args == ["--json"], sys.stdout, utc_now(), os.path.expanduser("~"))
         if command == "suppress":
             return suppress_command(args, environ)
         if command == "schedule" and len(args) == 1 and args[0] in ("install", "uninstall", "status"):
