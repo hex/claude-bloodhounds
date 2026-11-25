@@ -1,6 +1,7 @@
 """A collector that fails never reads as clean; Homebrew's absence and brew vulns' exit codes are handled."""
 import json
 import os
+import plistlib
 import time
 import unittest
 from datetime import timedelta
@@ -58,6 +59,18 @@ class CollectorFailureTest(ScanCase):
         self.scan(now=NOW + timedelta(hours=1))
 
         self.assertEqual((self.snapshot()["listeners"], self.snapshot()["errors"]), ([], []))
+
+    def test_an_unreadable_app_bundle_is_an_error_and_the_other_apps_are_read(self):
+        self.mac.add_bundle("Broken Markup", b"<?xml version='1.0'?><plist><dict><key>CFBundleIdentifier</key>")
+        self.mac.add_bundle("Listed", plistlib.dumps(["com.example.listed"]))
+        self.mac.add_app("Zeta Tool", "com.example.zeta", "1.2")
+
+        self.scan()
+
+        self.assertEqual([(a["name"], a["bundle_id"], a["version"]) for a in self.snapshot()["apps"]],
+                         [("Example Editor", "com.example.editor", "3.1.0"), ("Zeta Tool", "com.example.zeta", "1.2")])
+        self.assertEqual(self.snapshot()["errors"], [
+            {"collector": "apps", "message": "unreadable Info.plist in: Broken Markup.app, Listed.app"}])
 
     def test_findings_of_a_section_that_failed_are_carried_not_resolved(self):
         self.mac.respond_fixed("softwareupdate", out=PENDING)

@@ -87,10 +87,13 @@ class FakeMac:
         self.respond(name, self.args_of(name), out, err, code, sleep)
 
     def add_app(self, name, bundle_id, version):
+        self.add_bundle(name, plistlib.dumps({"CFBundleIdentifier": bundle_id, "CFBundleShortVersionString": version}))
+
+    def add_bundle(self, name, info_plist):
         contents = os.path.join(self.sources["app_dirs"][0], name + ".app", "Contents")
         os.makedirs(contents)
         with open(os.path.join(contents, "Info.plist"), "wb") as handle:
-            plistlib.dump({"CFBundleIdentifier": bundle_id, "CFBundleShortVersionString": version}, handle)
+            handle.write(info_plist)
 
     def brew_vulns(self, findings, complete=True, skipped=(), unscanned=None, code=0):
         doc = {

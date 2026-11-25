@@ -9,6 +9,7 @@ import plistlib
 import re
 import signal
 import subprocess
+from xml.parsers.expat import ExpatError
 
 from .store import format_time
 
@@ -289,12 +290,16 @@ def executable_paths(sources, pids, errors):
 
 
 def read_bundle(bundle):
+    """The bundle's Info.plist as a dict, or None when it has none."""
     for relative in ("Contents/Info.plist", "WrappedBundle/Info.plist"):
         try:
             with open(os.path.join(bundle, relative), "rb") as handle:
-                return plistlib.load(handle)
+                info = plistlib.load(handle)
         except FileNotFoundError:
             continue
+        if not isinstance(info, dict):
+            raise ValueError("{} holds a {}, not a dictionary".format(relative, type(info).__name__))
+        return info
     return None
 
 
@@ -322,7 +327,7 @@ def collect_apps(sources, errors):
             for bundle in bundles:
                 try:
                     info = read_bundle(bundle)
-                except (OSError, plistlib.InvalidFileException, ValueError):
+                except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
                     unreadable.append(os.path.basename(bundle))
                     continue
                 if info is None:
