@@ -1,0 +1,295 @@
+# claude-bloodhounds
+
+claude-bloodhounds is a Claude Code plugin that finds what is weak in your Mac's security and helps
+you fix the Homebrew part. It scans the Mac with read-only commands: the macOS patch state, the
+security settings, the sharing services, the open TCP ports, the apps and the Homebrew packages. It
+checks the results against the CISA Known Exploited Vulnerabilities (KEV) catalog and FIRST's
+Exploit Prediction Scoring System (EPSS), and compares them with the last scan. When something is
+new, Claude gets a note at session start, explains what changed, and upgrades the Homebrew formulae
+you pick once you approve them.
+
+Nothing on the Mac changes without your approval. The scan never uses sudo and never asks for a
+password. It covers only the Mac it runs on.
+
+## Install
+
+In Claude Code:
+
+```
+/plugin marketplace add hex/claude-marketplace
+/plugin install claude-bloodhounds@hex-plugins
+```
+
+You need macOS with `/usr/bin/python3`. The Command Line Tools provide it, and the plugin uses only
+its standard library. Homebrew is optional. To check formulae for advisories, you need a Homebrew
+with the `brew vulns` command. Without it, the report marks that part unknown.
+
+To run it from a clone instead:
+
+```bash
+git clone https://github.com/hex/claude-bloodhounds
+claude --plugin-dir ./claude-bloodhounds
+```
+
+## First run
+
+1. Run `/claude-bloodhounds:scan`. It takes about a minute, most of it in `softwareupdate` and `brew
+   vulns`.
+2. Run `/claude-bloodhounds:brief` to go through what it found.
+3. To scan every day, run `/claude-bloodhounds:schedule install`. This step is optional.
+
+## What you get
+
+- A note at session start when there are new findings, new KEV entries, or no recent scan.
+- The `scan`, `brief` and `schedule` skills.
+- An optional daily scan at 09:00 and at login, as a LaunchAgent in your user account.
+- A guard that blocks commands that switch off FileVault, System Integrity Protection (SIP),
+  Gatekeeper, the firewall, configuration profiles or a security agent.
+
+[SECURITY.md](SECURITY.md) covers what the plugin trusts, what leaves the Mac and what the guard
+misses. [TESTING.md](TESTING.md) covers the unit checks and the end-to-end check on a real Mac.
+
+## What the scan reads
+
+| Section | Source |
+| --- | --- |
+| macOS version and build | `sw_vers` |
+| Pending Apple updates | `softwareupdate --list` (needs the network) |
+| FileVault, SIP, Gatekeeper, firewall, stealth mode | `fdesetup status`, `csrutil status`, `spctl --status`, `socketfilterfw --getglobalstate` and `--getstealthmode` |
+| Mobile device management (MDM) enrollment and system extensions | `profiles status -type enrollment`, `systemextensionsctl list` |
+| Remote Login, Screen Sharing, File Sharing | `launchctl print system/<label>`: loaded is on, "no such service" is off |
+| Remote Management | Whether `/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd` exists. launchd keeps the agent alive only while it does. |
+| TCP ports in the listen state | `lsof -nP -iTCP -sTCP:LISTEN`, and each process's executable path from the kernel (`proc_pidpath`) |
+| Apps | The `Info.plist` of each `.app` in `/Applications` and `~/Applications`, one folder deep |
+| Homebrew | `brew list --formula --versions`, `brew list --cask --versions`, `brew outdated --json=v2 --greedy`, `brew vulns --json` |
+
+`lsof` without root lists only your own processes, so ports that launchd opens for system services
+are not in the port list. The sharing rows cover the ones that matter.
+
+When a command fails or runs past its timeout, its section reads unknown and the report records the
+error. The report shows unknown, never clean. The findings that section produced in the last scan
+carry forward, marked as not rechecked, instead of showing as resolved. The same goes for the
+advisories of a formula that `brew vulns` skipped or did not scan, or checked against Homebrew's
+current version because it could not tell the installed one (`outdated_without_sbom`).
+
+## Findings and severity
+
+| Finding | Fingerprint | Severity |
+| --- | --- | --- |
+| A formula advisory whose CVE, by id or alias, is in KEV | `brew-vuln:<formula>:<advisory id>` | critical |
+| FileVault, SIP or Gatekeeper off | `posture:filevault:off`, `posture:sip:off`, `posture:gatekeeper:off` | critical |
+| A sharing service on | `sharing:remote_login`, `sharing:screen_sharing`, `sharing:remote_management`, `sharing:file_sharing` | high with the firewall off or unknown, medium with it on |
+| A pending macOS update | `os-update:<title>` | high |
+| Another pending Apple update, such as the Command Line Tools | `os-update:<title>` | medium |
+| A formula advisory rated `HIGH` or `CRITICAL` with a published fix | `brew-vuln:<formula>:<advisory id>` | high |
+| A formula advisory rated `MEDIUM`, `MODERATE` or unrated, with a published fix | same | medium |
+| A formula advisory rated `LOW` with a published fix, or any advisory with no published fix | same | low |
+| The firewall off | `posture:firewall:off` | medium |
+| A process outside Apple's system folders that listens on every interface while the firewall is off or unknown | `listener:any:<port>:<process>` | medium |
+| Outdated formulae and casks, in one finding | `brew-outdated` | info |
+| `brew vulns` did not check every formula | `coverage:brew-vulns-incomplete` | info |
+| A check that failed | `coverage:collector:<check>` | info |
+| No KEV catalog, cached or fetched | `coverage:kev-unavailable` | info |
+
+An advisory has a published fix when the Open Source Vulnerabilities database (OSV) lists any fixed
+version for it. The scan keeps the ones that are version numbers or an upstream fix commit.
+
+Apple's system folders are `/System/`, `/usr/bin/`, `/usr/sbin/`, `/usr/libexec/`, `/bin/`, `/sbin/`
+and `/Library/Apple/`. The scan judges a process by its executable as the kernel reports it, never
+by the name it runs under, which a process can choose. A process whose executable it cannot read
+counts as outside those folders. Stealth mode is in the report but is never a finding.
+
+Fingerprints never hold a pid or a time, so the same problem keeps the same fingerprint from scan to
+scan. The report ranks findings by severity, then KEV, then EPSS.
+
+Homebrew advisories have their own section in the report. Each formula gets one row with its
+version, its advisories by severity, the highest EPSS, whether any is in KEV, and the fix. The
+report fences its advisories beneath the table. Each advisory keeps its own fingerprint, so the diff
+stays exact.
+
+The scan fetches the KEV catalog again when the cached copy is over 20 h old. When a fetch fails, it
+uses the cached copy and the report gives its age. With no cache, the report says KEV status is
+unknown. It fetches EPSS scores for the CVE ids in the findings, 100 per request, with the same
+fallback to the last scores.
+
+## New, resolved and suppressed
+
+Each finding is new, unchanged or suppressed compared with the previous scan, and the report lists
+the ones that resolved. To hide an accepted risk for a while, accept the brief's offer to suppress
+it, or run:
+
+```bash
+BLOODHOUNDS_DATA_DIR=<data folder> <plugin folder>/bin/bloodhounds suppress sharing:remote_login --reason "used for backups" --days 30
+```
+
+The fingerprint must be in the last scan, and `--days` runs from 1 to 365. The scan applies the
+suppression, so the session-start note stops counting the finding after the next scan. A suppressed
+finding stays in the report under Suppressed and never counts as new. It comes back as new when the
+suppression expires.
+
+## New in KEV
+
+Each scan lists the KEV entries CISA added since the previous scan saw the catalog, with the vendor,
+the product and the CVE id. The first scan lists the last 7 days.
+
+An entry is a possible match when a word of its vendor or product is also a whole word of an app
+name, a bundle id or a formula name on this Mac. The word needs four letters or more and must not be
+a generic word such as core, server or app.
+
+Apple's name is in every Apple bundle id, so an Apple entry matches on its product alone:
+
+- One that names macOS (or OS X), Safari, WebKit, Xcode or Multiple Products is a possible match. It
+  says to compare with this Mac's macOS version, its apps and pending updates.
+- One that names an Apple app installed here matches that app.
+- One for iOS, iPadOS or watchOS alone is no match.
+
+A possible match is not a finding. The brief checks the versions.
+
+## The session-start note
+
+At the start of every session a hook reads `findings.json` in under 300 ms. It never scans. It
+speaks only when there are new findings or new KEV entries, or when the last scan is over 26 h old
+or missing.
+
+Claude then gets, in about 800 characters at most:
+
+- the counts,
+- the new findings by fingerprint, with new Homebrew advisories as one item per formula (`openssl@3
+  (5 advisories, high)`),
+- the number of new KEV entries, with the ids of up to five possible matches,
+- the report's path.
+
+When the findings do not fit, it says how many more the report has. Advisory text never goes into
+the note.
+
+## The brief
+
+`/claude-bloodhounds:brief` reads the report, and scans first when the report is over 26 h old. It
+explains the new findings and KEV entries, ranked by KEV, EPSS and exposure. Once it has checked the
+versions, it says which possible KEV matches are real.
+
+Then it offers upgrades by name, for the vulnerable formulae that `brew outdated` lists. Upgrading
+any other formula changes nothing. It skips a pinned formula, which `brew upgrade` leaves untouched,
+and names the pin.
+
+Each offer labels every advisory of the formula:
+
+| Label | When |
+| --- | --- |
+| fixed by the upgrade | Homebrew's version is at or past the advisory's fixed version. |
+| not fixed by the upgrade | Homebrew's version stays below it. Also an advisory `brew vulns` found in Homebrew's version itself, because it could not tell the installed one: that version is the upgrade's target. |
+| fix unverified | The advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines. |
+
+A fixed version at or below the installed one belongs to another release line and does not count.
+The report's Homebrew advisories table and the session-start note use the same labels.
+
+A vulnerable formula Homebrew has no newer version of gets the fix "Homebrew has no newer version
+yet". An advisory carried from an earlier scan whose formula is not outdated now asks for a recheck
+once `brew vulns` checks that formula again, since an upgrade may have fixed it.
+
+For the formulae you pick, the brief first runs `brew upgrade --dry-run --formula <names>` and shows
+every formula that would change. Homebrew also upgrades outdated dependencies and dependents, so the
+list can be longer than your pick. Only after you approve that whole set does it run `brew upgrade
+--formula <names>`. Then it scans again and shows what changed.
+
+It never runs `softwareupdate -i`, cask upgrades, sharing changes or sudo. It prints those steps for
+you. On a Mac enrolled in MDM, it says to ask IT before changing Remote Login, Screen Sharing or
+Remote Management.
+
+## The daily scan
+
+`/claude-bloodhounds:schedule install` writes
+`~/Library/LaunchAgents/com.github.hex.claude-bloodhounds.plist` and loads it with `launchctl
+bootstrap gui/<uid>`. It scans once right away, then at 09:00 and at each login. Running install
+again changes nothing that is current. `schedule status` and `schedule uninstall` do what they say,
+and uninstall keeps the scan results. The scheduled scans write their output to
+`~/Library/Logs/claude-bloodhounds/`.
+
+The agent runs a copy of the plugin's `bin`, `lib` and `.claude-plugin` folders, kept in the data
+folder, because the plugin's own folder changes with each version. `runtime` in the data folder is a
+link to that copy. When the copy's files differ from the plugin's, the session-start hook replaces
+it, one session at a time. A refresh swaps the link in one rename, so a refresh stopped partway
+leaves the last whole copy in place and the next session start finishes the job. `schedule install`
+repairs a copy that is incomplete.
+
+## The guard
+
+A PreToolUse hook on Bash denies, with a reason, a command whose text names an action that:
+
+- disables SIP (`csrutil disable`, `csrutil authenticated-root disable`),
+- turns off Gatekeeper (`spctl --master-disable`, `--global-disable`) or the user's approval of
+  kernel extensions (`spctl kext-consent disable`),
+- turns off FileVault (`fdesetup disable`),
+- removes configuration profiles (`profiles remove`, `-R`, `-D`),
+- turns off the application firewall (`socketfilterfw --setglobalstate off`),
+- unloads or kills a CrowdStrike, Jamf or JumpCloud agent (`launchctl bootout`, `unload`, `remove`,
+  `disable` or `kill`, and `kill`, `pkill` or `killall`, with the agent's name within 200 characters
+  after it), runs `falconctl unload` or `uninstall`, removes the Jamf framework (`jamf
+  removeFramework`), or uninstalls a system extension (`systemextensionsctl uninstall`).
+
+It matches text and reads no shell syntax. Because of that, it also denies a harmless command that
+only mentions one of these, such as `rg 'csrutil disable' .` or a commit message. Run that one
+yourself in a terminal. It misses a command assembled at run time. Every other command passes with
+no output. [The guard's limits](SECURITY.md#the-guards-limits) in SECURITY.md has the details.
+
+## Uninstall
+
+Remove the daily scan first, then the plugin:
+
+1. Run `/claude-bloodhounds:schedule uninstall`.
+2. Uninstall the plugin.
+
+Uninstalling the plugin deletes its data folder, and the daily scan's copy with it, but leaves the
+LaunchAgent loaded. Each run then fails, and `scan.err.log` names the two commands that remove the
+agent: `launchctl bootout gui/<uid>/com.github.hex.claude-bloodhounds` and `rm` of its file in
+`~/Library/LaunchAgents/`.
+
+## The command line
+
+`bin/bloodhounds` runs under `/usr/bin/python3 -I -S`. The skills call it by its full path with the
+data folder set. In a terminal, run it by its full path with `BLOODHOUNDS_DATA_DIR` set to the
+plugin's data folder.
+
+| Command | What it does |
+| --- | --- |
+| `bloodhounds scan` | Collect, refresh KEV and EPSS, analyze, write the files below, print a summary line |
+| `bloodhounds status` | Print the session-start note as JSON, or nothing |
+| `bloodhounds suppress <fingerprint> --reason <text> --days <n>` | Suppress a finding |
+| `bloodhounds schedule install`, `uninstall`, `status` | The daily scan |
+| `bloodhounds guard` | The PreToolUse hook. It reads the hook JSON on stdin. |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Done |
+| 1 | A malformed state file, hook input that is not JSON, or a launchctl failure |
+| 2 | Usage, or no usable data folder |
+| 3 | Another scan holds the lock |
+
+## The data folder
+
+Claude Code sets `$CLAUDE_PLUGIN_DATA`, and `BLOODHOUNDS_DATA_DIR` overrides it. With neither set,
+every command except `guard` exits 2.
+
+| File | Written by |
+| --- | --- |
+| `snapshot.json` | The scan: everything it collected |
+| `kev.json`, `epss.json` | The scan: the last good KEV catalog and EPSS scores |
+| `findings.json`, `report.md` | The scan: the analysis, and the same as a report |
+| `suppressions.json` | `bloodhounds suppress` |
+| `scan.lock` | The scan, as a lock |
+| `runtime` (a link to a `.runtime-*` folder), `runtime.lock` | `schedule install` and the session-start hook |
+
+The scan reaches two hosts: the KEV catalog at `www.cisa.gov` and the EPSS API at `api.first.org`.
+`brew vulns` queries OSV on its own. [Network](SECURITY.md#network) in SECURITY.md says what each
+one gets.
+
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| "no data folder" | Run it from Claude Code, or set `BLOODHOUNDS_DATA_DIR`. |
+| "another scan is already running" | Wait for it. The lock is an flock on `scan.lock`, released when the scan's process exits, so it never goes stale. |
+| A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
+| `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
+| A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`. `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
+| "is not a schema 2 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |
