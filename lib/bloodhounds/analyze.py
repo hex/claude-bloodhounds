@@ -268,6 +268,10 @@ def build_findings(snapshot, kev, scores, previous):
             if not_rechecked(old, unknown, unchecked) and old["fingerprint"] not in found:
                 carried = dict(old)
                 carried["carried_from"] = old["carried_from"] or previous["snapshot_taken_at"]
+                if old["kind"] == "brew-vuln":
+                    # The upgrade on offer is the one Homebrew has now, not the one it had at the last scan.
+                    carried["fix"], upgrade_to = upgrade_advice(snapshot["brew"]["outdated"], old["formula"]["name"])
+                    carried["formula"] = dict(old["formula"], upgrade_to=upgrade_to)
                 found[old["fingerprint"]] = carried
     return list(found.values())
 

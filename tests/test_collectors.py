@@ -116,8 +116,13 @@ class BrewCoverageTest(ScanCase):
             formula("example/tap/untrustedlib", "4.0.0", [vuln("CVE-2099-0110", "LOW")]),
             formula("stalelib", "5.0.0", [vuln("CVE-2099-0111", "HIGH", fixed=["5.0.1"])]),
         ])
-        self.scan()
+        self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
+            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": False}]}))
+        first = self.scan()
+        self.assertEqual(self.finding(first, "brew-vuln:examplelib:CVE-2099-0104")["formula"]["upgrade_to"], "1.0.3")
 
+        # examplelib went to 1.0.3 outside the scan; nothing is outdated now.
+        self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": []}))
         self.mac.brew_vulns([], complete=False, skipped=["example/tap/tapformula"], outdated_without_sbom=["stalelib"],
                             unscanned={"examplelib": "untrusted_tap", "untrustedlib": "untrusted_tap"})
         second = self.scan(now=NOW + timedelta(days=1))
@@ -127,7 +132,10 @@ class BrewCoverageTest(ScanCase):
             with self.subTest(fingerprint=fingerprint):
                 carried = self.finding(second, fingerprint)
                 self.assertEqual((carried["status"], carried["carried_from"]), ("unchanged", "2026-11-20T09:00:00Z"))
-        self.assertEqual([r["fingerprint"] for r in second["resolved"]], ["brew-vuln:otherlib:CVE-2099-0105"])
+        self.assertEqual([r["fingerprint"] for r in second["resolved"]], ["brew-outdated", "brew-vuln:otherlib:CVE-2099-0105"])
+        carried = self.finding(second, "brew-vuln:examplelib:CVE-2099-0104")
+        self.assertEqual((carried["fix"], carried["formula"]["upgrade_to"]), (
+            "Homebrew has no newer version of examplelib yet. Remove it if you do not need it.", None))
         self.assertEqual(json.loads(self.read("snapshot.json"))["brew"]["vulns"]["outdated_without_sbom"], ["stalelib"])
         self.assertEqual(self.finding(second, "coverage:brew-vulns-incomplete")["evidence"], (
             "complete=false; 4 not checked: example/tap/tapformula (skipped), examplelib (untrusted_tap), "
