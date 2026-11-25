@@ -24,6 +24,22 @@ exit 99
 """
 
 
+COPIED = ("bin", "lib", ".claude-plugin")
+
+
+def tree(root, names=None):
+    """Every file under root (or under the named folders in it) with its bytes, leaving out compiled Python."""
+    files = {}
+    for top in names or [""]:
+        for folder, dirs, filenames in os.walk(os.path.join(root, top)):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in filenames:
+                path = os.path.join(folder, name)
+                with open(path, "rb") as handle:
+                    files[os.path.relpath(path, root)] = handle.read()
+    return files
+
+
 def plugin_version():
     with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as handle:
         return json.load(handle)["version"]
@@ -95,6 +111,37 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         with open(manifest) as handle:
             self.assertEqual(json.load(handle)["version"], plugin_version())
+
+    def test_sessions_starting_together_refresh_the_copy_once_and_whole(self):
+        self.schedule("install")
+        manifest = os.path.join(self.runtime, ".claude-plugin", "plugin.json")
+        with open(manifest, "w") as handle:
+            json.dump({"name": "claude-bloodhounds", "version": "2000.1.1"}, handle)
+
+        sessions = [subprocess.Popen(PYTHON + [os.path.join(ROOT, "bin", "bloodhounds"), "status"], stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True,
+                                     env={"PATH": "/usr/bin:/bin", "BLOODHOUNDS_DATA_DIR": self.data, "HOME": self.home})
+                    for _ in range(8)]
+        results = [(session.wait(timeout=30), session.stderr.read()) for session in sessions]
+        for session in sessions:
+            session.stdout.close()
+            session.stderr.close()
+
+        self.assertEqual(results, [(0, "")] * 8)
+        self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
+        self.assertEqual(sorted(os.listdir(self.data)), ["logs", "runtime", "runtime.lock"])
+
+    def test_install_repairs_an_incomplete_copy(self):
+        self.schedule("install")
+        os.remove(os.path.join(self.runtime, "bin", "bloodhounds"))
+        with open(os.path.join(self.runtime, "lib", "bloodhounds", "scan.py"), "w") as handle:
+            handle.write("import")
+        os.makedirs(os.path.join(self.data, ".runtime-interrupted", "lib"))
+
+        self.assertEqual(self.schedule("install"), "the daily scan was already installed; refreshed its copy of the CLI")
+
+        self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
+        self.assertEqual(sorted(os.listdir(self.data)), ["logs", "runtime", "runtime.lock"])
 
     def test_uninstall_unloads_and_removes_everything_it_wrote(self):
         self.schedule("install")

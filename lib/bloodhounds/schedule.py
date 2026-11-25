@@ -1,12 +1,15 @@
 """The daily scan as a per-user LaunchAgent that runs a copy of the CLI kept in the data folder.
 
 The plugin's folder changes with every version, so the agent runs data/runtime instead. The
-SessionStart status refreshes that copy when the plugin version changes.
+SessionStart status refreshes that copy when it differs from the plugin's files.
 """
+import contextlib
+import fcntl
 import os
 import plistlib
 import shutil
 import subprocess
+import tempfile
 import time
 
 from .store import DataError, UsageError, plugin_version
@@ -14,6 +17,7 @@ from .store import DataError, UsageError, plugin_version
 LABEL = "com.github.hex.claude-bloodhounds"
 LAUNCHCTL = ["/bin/launchctl"]
 COPIED = ("bin", "lib", ".claude-plugin")
+STAGING_PREFIX = ".runtime-"
 LAUNCHCTL_NOT_LOADED = (3, 113)
 LAUNCHCTL_BUSY = 5
 BOOTSTRAP_TRIES = 5
@@ -27,23 +31,64 @@ def runtime_dir(data_dir):
     return os.path.join(data_dir, "runtime")
 
 
-def refresh_runtime(data_dir, plugin_root):
-    """Copies bin, lib and the manifest to data/runtime and swaps the folder in whole."""
+def tree_files(root):
+    """Every file under root by relative path, with its bytes, leaving out compiled Python."""
+    files = {}
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in names:
+            path = os.path.join(folder, name)
+            with open(path, "rb") as handle:
+                files[os.path.relpath(path, root)] = handle.read()
+    return files
+
+
+def runtime_is_current(runtime, plugin_root):
+    """True when the copy holds exactly the plugin's bin, lib and manifest files, byte for byte."""
+    return all(tree_files(os.path.join(runtime, name)) == tree_files(os.path.join(plugin_root, name)) for name in COPIED)
+
+
+@contextlib.contextmanager
+def runtime_lock(data_dir, wait):
+    """Yields whether this process holds data/runtime.lock; without wait, it does not when another process does."""
+    fd = os.open(os.path.join(data_dir, "runtime.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)
+
+
+def refresh_runtime(data_dir, plugin_root, at_session_start=False):
+    """Makes data/runtime an exact copy of the plugin's bin, lib and manifest, swapped in whole. Returns whether it copied.
+
+    One process copies at a time. At session start it refreshes only a copy that exists, and leaves the work to
+    another process that holds the lock, so a session never waits for it.
+    """
     runtime = runtime_dir(data_dir)
     if os.path.realpath(plugin_root) == os.path.realpath(runtime):
         raise UsageError("bloodhounds: run this from the plugin, not from its copy in {}".format(runtime))
-    staging, old = runtime + ".partial", runtime + ".old"
-    for leftover in (staging, old):
-        if os.path.exists(leftover):
-            shutil.rmtree(leftover)
-    for name in COPIED:
-        shutil.copytree(os.path.join(plugin_root, name), os.path.join(staging, name),
-                        ignore=shutil.ignore_patterns("__pycache__"))
-    if os.path.exists(runtime):
-        os.rename(runtime, old)
-    os.rename(staging, runtime)
-    if os.path.exists(old):
-        shutil.rmtree(old)
+    with runtime_lock(data_dir, wait=not at_session_start) as held:
+        if not held or (at_session_start and not os.path.isdir(runtime)) or runtime_is_current(runtime, plugin_root):
+            return False
+        for name in os.listdir(data_dir):
+            if name.startswith(STAGING_PREFIX):
+                shutil.rmtree(os.path.join(data_dir, name))
+        staging = tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=data_dir)
+        for name in COPIED:
+            shutil.copytree(os.path.join(plugin_root, name), os.path.join(staging, name),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        old = staging + ".old"
+        if os.path.exists(runtime):
+            os.rename(runtime, old)
+        os.rename(staging, runtime)
+        if os.path.exists(old):
+            shutil.rmtree(old)
+    return True
 
 
 def agent(data_dir):
@@ -73,10 +118,7 @@ def check(result, what):
 
 def install(data_dir, plugin_root, home, launchctl, uid):
     """Converges on: a current copy, the agent file, and the agent loaded. Returns what it did."""
-    runtime = runtime_dir(data_dir)
-    copied = not os.path.isdir(runtime) or plugin_version(runtime) != plugin_version(plugin_root)
-    if copied:
-        refresh_runtime(data_dir, plugin_root)
+    copied = refresh_runtime(data_dir, plugin_root)
     os.makedirs(os.path.join(data_dir, "logs"), mode=0o700, exist_ok=True)
     path = plist_path(home)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -115,8 +157,9 @@ def uninstall(data_dir, plugin_root, home, launchctl, uid):
     path = plist_path(home)
     if os.path.exists(path):
         os.remove(path)
-    if os.path.exists(runtime_dir(data_dir)):
-        shutil.rmtree(runtime_dir(data_dir))
+    with runtime_lock(data_dir, wait=True):
+        if os.path.exists(runtime_dir(data_dir)):
+            shutil.rmtree(runtime_dir(data_dir))
     return "removed the daily scan; scan results stay in {}".format(data_dir)
 
 

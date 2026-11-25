@@ -7,7 +7,7 @@ import os
 import re
 
 from .analyze import SEVERITIES
-from .store import home_relative, parse_time, plugin_version, read_json
+from .store import home_relative, parse_time, read_json
 
 STALE_HOURS = 26
 CONTEXT_LIMIT = 800
@@ -101,13 +101,12 @@ def render(data_dir, now, home):
 
 
 def refresh_runtime(data_dir, plugin_root):
-    """Brings the scheduled scan's copy of the CLI to this plugin's version. Without a schedule there is no copy."""
+    """Brings the scheduled scan's copy of the CLI to this plugin's files. Without a schedule there is no copy."""
     runtime = os.path.join(data_dir, "runtime")
     if not os.path.isdir(runtime) or os.path.realpath(runtime) == os.path.realpath(plugin_root):
         return
-    if plugin_version(runtime) != plugin_version(plugin_root):
-        from . import schedule
-        schedule.refresh_runtime(data_dir, plugin_root)
+    from . import schedule
+    schedule.refresh_runtime(data_dir, plugin_root, at_session_start=True)
 
 
 def main(data_dir, plugin_root, out, now, home):
