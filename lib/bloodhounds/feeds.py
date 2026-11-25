@@ -1,7 +1,8 @@
-"""The CISA KEV catalog and FIRST EPSS scores: fetched, checked, and cached in the data folder.
+"""The CISA KEV catalog, FIRST EPSS scores and Cloudflare Radar's Zero Wire briefings: fetched, checked, and cached
+in the data folder.
 
 A failed fetch keeps the last good cache and says how old it is. With no cache, the status is
-"unavailable", and the report says KEV or EPSS is unknown.
+"unavailable", and the report says KEV, EPSS or Zero Wire is unknown.
 """
 import json
 import os
@@ -14,14 +15,22 @@ from .store import format_time, parse_time, read_json, write_json
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://api.first.org/data/v1/epss"
+ZERO_WIRE_URL = "https://radar.cloudflare.com/zero-wire/feed?format=json"
+# Each briefing's page: the feed's url for an item must be this followed by its slug.
+ZERO_WIRE_PAGE = "https://radar.cloudflare.com/zero-wire/"
 KEV_MAX_AGE = timedelta(hours=20)
+ZERO_WIRE_MAX_AGE = timedelta(hours=20)
 KEV_LIMIT = 32 * 1024 * 1024
 EPSS_LIMIT = 4 * 1024 * 1024
+ZERO_WIRE_LIMIT = 4 * 1024 * 1024
 EPSS_BATCH = 100
 TIMEOUT = 30
 USER_AGENT = "claude-bloodhounds"
 CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+# Titles and tags are drawn in a terminal: a control character in either rejects the feed.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 class FeedError(Exception):
@@ -141,3 +150,65 @@ def refresh_epss(data_dir, cves, now, url=EPSS_URL):
     fetched_at = format_time(now)
     write_json(path, {"fetched_at": fetched_at, "scores": scores})
     return {"status": "fresh", "fetched_at": fetched_at, "error": None, "scores": scores}
+
+
+def short_text(value, limit):
+    """A one-line string of 1 to limit characters with no control characters, else None."""
+    if not isinstance(value, str) or CONTROL.search(value):
+        return None
+    value = value.strip()
+    return value if 0 < len(value) <= limit else None
+
+
+def parse_zero_wire(doc):
+    """Keeps each briefing's slug, title, CVE ids, tags and review date: never its prose, which Claude would read in
+    findings.json. One malformed briefing rejects the whole feed."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("items"), list):
+        raise FeedError("the Zero Wire feed has no items list")
+    if not doc["items"]:
+        raise FeedError("the Zero Wire feed has no briefings")
+    briefings = []
+    for index, item in enumerate(doc["items"]):
+        extra = item.get("_zero_wire") if isinstance(item, dict) else None
+        if not isinstance(extra, dict):
+            raise FeedError("Zero Wire item {} has no _zero_wire object".format(index))
+        slug = extra.get("slug")
+        if not (isinstance(slug, str) and len(slug) <= 120 and SLUG.match(slug)):
+            raise FeedError("Zero Wire item {} has an invalid slug".format(index))
+        name = "Zero Wire item {} ({})".format(index, slug)
+        if item.get("url") != ZERO_WIRE_PAGE + slug:
+            raise FeedError("{} has a url other than {}".format(name, ZERO_WIRE_PAGE + slug))
+        title = short_text(item.get("title"), 200)
+        if title is None:
+            raise FeedError("{} has an invalid title".format(name))
+        cves = extra.get("cves")
+        if not (isinstance(cves, list) and all(isinstance(c, str) and CVE_ID.match(c) for c in cves)):
+            raise FeedError("{} has an invalid CVE id".format(name))
+        tags = item.get("tags")
+        if not (isinstance(tags, list) and len(tags) <= 40):
+            raise FeedError("{} has an invalid tag list".format(name))
+        kept_tags = [short_text(t, 60) for t in tags]
+        if None in kept_tags:
+            raise FeedError("{} has an invalid tag".format(name))
+        reviewed = extra.get("last_reviewed")
+        if not (isinstance(reviewed, str) and DATE.match(reviewed) and is_date(reviewed)):
+            raise FeedError("{} has an invalid last_reviewed".format(name))
+        briefings.append({"slug": slug, "title": title, "cves": cves, "tags": kept_tags, "last_reviewed": reviewed})
+    return {"briefings": briefings}
+
+
+def refresh_zero_wire(data_dir, now, url=ZERO_WIRE_URL):
+    """Returns {status: fresh|stale|unavailable, fetched_at, error, feed}."""
+    path = os.path.join(data_dir, "zero_wire.json")
+    cache = read_json(path)
+    if cache is not None and now - parse_time(cache["fetched_at"]) < ZERO_WIRE_MAX_AGE:
+        return {"status": "fresh", "fetched_at": cache["fetched_at"], "error": None, "feed": cache}
+    try:
+        feed = parse_zero_wire(fetch_json(url, ZERO_WIRE_LIMIT))
+    except FeedError as error:
+        if cache is not None:
+            return {"status": "stale", "fetched_at": cache["fetched_at"], "error": str(error), "feed": cache}
+        return {"status": "unavailable", "fetched_at": None, "error": str(error), "feed": None}
+    feed = {"fetched_at": format_time(now), "briefings": feed["briefings"]}
+    write_json(path, feed)
+    return {"status": "fresh", "fetched_at": feed["fetched_at"], "error": None, "feed": feed}

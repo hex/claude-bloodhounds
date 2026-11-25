@@ -25,15 +25,23 @@ const NVD = 'https://nvd.nist.gov/vuln/detail/'
 const APPLE = 'https://support.apple.com/en-us/100100'
 
 // bloodhounds brief --json output shaped as lib/bloodhounds/brief.py prints it: Remote Login on, a pending macOS update,
-// the firewall off, examplelib upgradable, otherlib in KEV with no newer version, one CVE in both, one possible KEV match.
+// the firewall off, examplelib upgradable, otherlib in KEV with no newer version, one CVE in both, one possible KEV match,
+// and two Zero Wire briefings: one sharing a CVE with examplelib, one a possible match.
+const ZERO_WIRE = 'https://radar.cloudflare.com/zero-wire/'
 const BRIEF = {
-  version: 1,
+  version: 2,
   generated_at: '2026-11-25T11:00:00Z',
   age_hours: 1,
   stale: false,
   counts: { critical: 0, high: 3, medium: 3, low: 2, info: 2, new: 10, suppressed: 0, resolved: 0 },
   kev: 'fresh',
   epss: 'fresh',
+  zero_wire: { status: 'fresh', briefings: [
+    { slug: 'examplelib-flaw', title: 'Examplelib flaw', url: ZERO_WIRE + 'examplelib-flaw', last_reviewed: '2026-11-19',
+      found_cves: [{ cve: 'CVE-2099-0504', url: NVD + 'CVE-2099-0504' }], formulae: ['examplelib'], matched_on: [] },
+    { slug: 'widget-flaw', title: 'Widget flaw', url: ZERO_WIRE + 'widget-flaw', last_reviewed: '2026-11-18',
+      found_cves: [], formulae: [], matched_on: ['app:Widget Viewer'] },
+  ] },
   actions: [
     { fingerprint: 'sharing:remote_login', severity: 'high', title: 'Remote Login (ssh) is on',
       fix: 'Turn it off in System Settings > General > Sharing if you do not use it.', is_new: true, network: true, link: null },
@@ -64,6 +72,7 @@ const BRIEF = {
     { label: 'FIRST EPSS', url: 'https://www.first.org/epss/' },
     { label: 'OSV', url: 'https://osv.dev' },
     { label: 'Apple security releases', url: APPLE },
+    { label: 'Cloudflare Radar Zero Wire', url: 'https://radar.cloudflare.com/zero-wire' },
   ],
 }
 
@@ -79,7 +88,7 @@ const PANE = {
 
 function findings(overrides: Doc = {}): Doc {
   return {
-    schema: 2,
+    schema: 3,
     generated_at: '2026-11-25T11:00:00Z',
     counts: { critical: 0, high: 16, medium: 72, low: 27, info: 3, new: 118, suppressed: 0, resolved: 0 },
     new_kev: [
@@ -301,14 +310,14 @@ test('findings.json of another schema is refused with what to do, never read as 
   expect((await bandNow($)).map(t => t.text)).toEqual([
     '◉ bloodhounds',
     '│',
-    'cannot read findings.json: it is schema 1, and this version reads only schema 2. Delete it and scan again',
+    'cannot read findings.json: it is schema 1, and this version reads only schema 3. Delete it and scan again',
   ])
 })
 
 test('findings.json that is not JSON, or misses a count, says what is wrong', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
-  write('{"schema": 2, "coun')
+  write('{"schema": 3, "coun')
   await start($)
   expect((await bandNow($))[2]?.text).toMatch(/^cannot read findings\.json: JSON Parse error/)
 
@@ -378,7 +387,7 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       { text: ' 2 INFO ', color: 'inverseText', weight: 'bold', dimColor: undefined, backgroundColor: 'inactive' },
     ])
     expect(seen(drawn, 'scanned 1 h ago · 10 new · 0 resolved')?.text).toBeDefined()
-    expect(seen(drawn, 'KEV fresh · EPSS fresh')?.dimColor).toBe(true)
+    expect(seen(drawn, 'KEV fresh · EPSS fresh · Zero Wire fresh')?.dimColor).toBe(true)
     expect(seen(drawn, 'Fix first')).toEqual({ text: 'Fix first', color: 'error', weight: 'bold', dimColor: undefined })
     expect(seen(drawn, ' HIGH ')?.backgroundColor).toBe('error')
     expect(seen(drawn, 'Remote Login (ssh) is on')?.weight).toBe('bold')
@@ -396,6 +405,9 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       seen(drawn, '1 entry since the last scan; 1 possible match. Brief checks each against the installed version.')?.text,
     ).toBeDefined()
     expect(seen(drawn, 'Examplesoft examplelib, matched on formula:examplelib')?.text).toBeDefined()
+    expect(seen(drawn, 'Zero Wire')).toEqual({ text: 'Zero Wire', color: 'error', weight: 'bold', dimColor: undefined })
+    expect(seen(drawn, 'in examplelib · reviewed 2026-11-19')?.dimColor).toBe(true)
+    expect(seen(drawn, 'possible match: app:Widget Viewer · reviewed 2026-11-18')?.dimColor).toBe(true)
     expect(seen(drawn, 'Full report: ~/data/report.md')?.text).toBeDefined()
     expect(drawn.links).toEqual([
       ['Apple security releases', APPLE],
@@ -405,10 +417,14 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       ['CVE-2099-0502', NVD + 'CVE-2099-0502'],
       ['CVE-2099-0502', NVD + 'CVE-2099-0502'],
       ['CVE-2099-0501', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2099-0501'],
+      ['Examplelib flaw', ZERO_WIRE + 'examplelib-flaw'],
+      ['CVE-2099-0504', NVD + 'CVE-2099-0504'],
+      ['Widget flaw', ZERO_WIRE + 'widget-flaw'],
       ['CISA KEV catalog', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog'],
       ['FIRST EPSS', 'https://www.first.org/epss/'],
       ['OSV', 'https://osv.dev'],
       ['Apple security releases', APPLE],
+      ['Cloudflare Radar Zero Wire', 'https://radar.cloudflare.com/zero-wire'],
     ])
     expect(drawn.buttons).toEqual(['Brief', 'Scan'])
   }
@@ -436,12 +452,12 @@ test("the pane runs the plugin's brief --json on the data folder once per scan, 
 test('a failing brief --json shows its error in the pane, and the band still shows the counts', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
-  state.brief = { exitCode: 1, stdout: '', stderr: 'bloodhounds: findings.json is not a schema 2 file\n' }
+  state.brief = { exitCode: 1, stdout: '', stderr: 'bloodhounds: findings.json is not a schema 3 file\n' }
   write(findings())
   await start($)
 
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
-    'bloodhounds brief --json failed: bloodhounds: findings.json is not a schema 2 file',
+    'bloodhounds brief --json failed: bloodhounds: findings.json is not a schema 3 file',
   ])
   expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
 })
@@ -465,11 +481,11 @@ test('a brief read that failed is tried again on the next poll, with no new scan
 test('brief output of another version, or with a link that is not https, is refused naming what is wrong', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
-  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, version: 2 }) }
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, version: 1 }) }
   write(findings())
   await start($)
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
-    'bloodhounds brief --json failed: it is version 2, and this pane reads only version 1',
+    'bloodhounds brief --json failed: it is version 1, and this pane reads only version 2',
   ])
 
   const sources = [{ label: 'OSV', url: 'javascript:alert(1)' }]
@@ -478,6 +494,14 @@ test('brief output of another version, or with a link that is not https, is refu
   await clock.advance(MINUTE_MS)
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: sources[0].url is "javascript:alert(1)", not an https link',
+  ])
+
+  const briefings = [{ ...BRIEF.zero_wire.briefings[1], url: 'http://radar.cloudflare.com/zero-wire/widget-flaw' }]
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, zero_wire: { status: 'fresh', briefings } }) }
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual([
+    'bloodhounds brief --json failed: zero_wire.briefings[0].url is "http://radar.cloudflare.com/zero-wire/widget-flaw", not an https link',
   ])
 })
 

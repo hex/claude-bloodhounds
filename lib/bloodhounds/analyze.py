@@ -1,4 +1,5 @@
-"""Turns a snapshot and the feeds into findings, compares them with the last scan, and studies new KEV entries.
+"""Turns a snapshot and the feeds into findings, compares them with the last scan, and studies new KEV entries and the
+Zero Wire briefings.
 
 Every function here is pure: the scan passes in what it read and writes what comes back.
 """
@@ -19,6 +20,15 @@ GENERIC_WORDS = frozenset((
     "components", "engine", "runtime", "agent", "http", "https", "internet",
 ))
 DISTINCTIVE_LENGTH = 4
+# A Zero Wire tag word names something on this Mac only when it has 3 letters or more (PHP, SSH) and is neither in
+# GENERIC_WORDS nor one of these, which name a kind of flaw or a role rather than a product.
+TAG_WORD_LENGTH = 3
+FLAW_WORDS = frozenset((
+    "memory", "corruption", "injection", "sql", "rce", "remote", "code", "execution", "command", "bypass",
+    "authentication", "privilege", "escalation", "deserialization", "use", "after", "free", "race", "condition",
+    "overflow", "denial", "dos", "xss", "csrf", "ssrf", "traversal", "path", "compression", "session", "cache",
+    "gateway", "appliance", "proxy", "reverse", "vpn", "api", "rest", "cms", "kernel", "certificate", "zero", "day",
+))
 # An Apple entry whose product names one of these concerns software every Mac has. Multiple Products is Apple's name
 # for an entry that spans its systems.
 APPLE_MAC_PRODUCTS = ("macos", "os x", "safari", "webkit", "xcode", "multiple products")
@@ -50,7 +60,7 @@ def finding(fingerprint, kind, source, severity, title, evidence, fix, cves=(), 
             formula=None):
     return {"fingerprint": fingerprint, "kind": kind, "source": source, "severity": severity, "title": title,
             "evidence": evidence, "fix": fix, "cves": list(cves), "kev": kev, "epss": epss, "advisory": advisory,
-            "formula": formula, "carried_from": None}
+            "formula": formula, "carried_from": None, "zero_wire": []}
 
 
 def firewall_open(snapshot):
@@ -432,6 +442,30 @@ def kev_study(kev, previous, snapshot, now):
     return study, mark
 
 
+def tag_words(tags):
+    return {w for t in tags for w in words(t) if len(w) >= TAG_WORD_LENGTH and w not in GENERIC_WORDS | FLAW_WORDS}
+
+
+def zero_wire_study(zero_wire, findings, snapshot):
+    """The briefings that concern this Mac: those sharing a CVE id with a finding, which also gains the briefing's slug,
+    and those with a tag word that is a whole word of an app or formula name here (a possible match)."""
+    feed = zero_wire["feed"]
+    if feed is None:
+        return []
+    haystack = match_haystack(snapshot)
+    study = []
+    for briefing in feed["briefings"]:
+        joined = [f for f in findings if set(f["cves"]) & set(briefing["cves"])]
+        for item in joined:
+            item["zero_wire"].append(briefing["slug"])
+        wanted = tag_words(briefing["tags"])
+        hits = [label for label, found, _ in haystack if wanted & found][:MATCHES_PER_ENTRY]
+        if joined or hits:
+            study.append({"slug": briefing["slug"], "title": briefing["title"], "last_reviewed": briefing["last_reviewed"],
+                          "cves": briefing["cves"], "findings": [f["fingerprint"] for f in joined], "matched_on": hits})
+    return study
+
+
 def cves_in(snapshot):
     vulns = snapshot["brew"]["vulns"] if snapshot["brew"]["present"] else None
     if vulns is None:
@@ -448,13 +482,17 @@ def hours_since(now, stamp):
     return None if stamp is None else round((now - parse_time(stamp)).total_seconds() / 3600, 1)
 
 
-def analyze(snapshot, kev, epss, previous, suppressions, now, report_path):
+def analyze(snapshot, kev, epss, zero_wire, previous, suppressions, now, report_path):
     found = build_findings(snapshot, kev, epss["scores"], previous)
+    # A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
+    for item in found:
+        item["zero_wire"] = []
     resolved = mark_status(found, previous, suppressions, now)
     found.sort(key=rank)
     fingerprints = [f["fingerprint"] for f in found]
     assert len(fingerprints) == len(set(fingerprints)), "duplicate fingerprints: {}".format(fingerprints)
     new_kev, watermark = kev_study(kev, previous, snapshot, now)
+    briefings = zero_wire_study(zero_wire, found, snapshot)
     counts = {s: sum(1 for f in found if f["severity"] == s and f["status"] != "suppressed") for s in SEVERITIES}
     counts["new"] = sum(1 for f in found if f["status"] == "new")
     counts["suppressed"] = sum(1 for f in found if f["status"] == "suppressed")
@@ -467,6 +505,10 @@ def analyze(snapshot, kev, epss, previous, suppressions, now, report_path):
         "kev": {"status": kev["status"], "fetched_at": kev["fetched_at"], "age_hours": hours_since(now, kev["fetched_at"]),
                 "error": kev["error"], "entries": len(kev["catalog"]["entries"]) if kev["catalog"] else None},
         "epss": {"status": epss["status"], "fetched_at": epss["fetched_at"], "error": epss["error"]},
+        "zero_wire": {"status": zero_wire["status"], "fetched_at": zero_wire["fetched_at"],
+                      "age_hours": hours_since(now, zero_wire["fetched_at"]), "error": zero_wire["error"],
+                      "entries": len(zero_wire["feed"]["briefings"]) if zero_wire["feed"] else None,
+                      "briefings": briefings},
         "counts": counts,
         "findings": found,
         "resolved": resolved,

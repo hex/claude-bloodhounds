@@ -43,6 +43,16 @@ export type FormulaRow = {
 // A KEV entry added since the last scan whose vendor or product shares a word with an app or formula here.
 export type KevMatch = { cve: Ref; vendor: string; product: string; matchedOn: readonly string[] }
 
+// A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or,
+// with neither, a tag word names what matchedOn lists. The title links to its page.
+export type Briefing = {
+  briefing: Ref
+  lastReviewed: string
+  foundCves: readonly Ref[]
+  formulae: readonly string[]
+  matchedOn: readonly string[]
+}
+
 // What bloodhounds brief --json says, less the age, which the poll moves on each minute.
 export type Brief = {
   open: readonly OpenCount[]
@@ -50,6 +60,7 @@ export type Brief = {
   resolved: number
   kev: string
   epss: string
+  zeroWire: { status: string; briefings: readonly Briefing[] }
   actions: readonly Action[]
   homebrew: readonly FormulaRow[]
   shared: readonly { formulae: readonly string[]; cves: readonly Ref[] }[]

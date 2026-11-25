@@ -11,6 +11,10 @@ Notable changes to claude-bloodhounds, in the
 - `bloodhounds brief` prints the open findings ranked and grouped by formula, with links to their sources, as Markdown, or as JSON with `--json`. A formula's EPSS figure is the highest score of any one of its CVEs, never a combined chance.
 - A pane with the brief: severities in color, fixes under each finding, and links to the National Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple. Details in the band and `/bloodhounds` open it.
 - A plugin icon, `assets/icon.png`.
+- Zero Wire briefings: the scan fetches Cloudflare Radar's Zero Wire feed, links each finding to a briefing that names its CVE, and lists the briefings whose tags name an app or formula here as possible matches. The report, the brief and the pane each have a Zero Wire section.
+
+### Changed
+- `findings.json` and `snapshot.json` are schema 3. This version refuses a schema 2 file: delete it and scan again. The next scan reports everything as new and lists the last 7 days of KEV entries.
 
 ## 2026.11.1
 

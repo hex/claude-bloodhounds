@@ -24,7 +24,8 @@ Fixes land in the latest release only. Expect a reply within a week.
 
 The scan fetches the CISA Known Exploited Vulnerabilities (KEV) catalog from `www.cisa.gov` and
 Exploit Prediction Scoring System (EPSS) scores from `api.first.org`. It sends only the CVE ids of
-the findings. `brew vulns` queries OSV, the Open Source Vulnerabilities database, by itself. The
+the findings, to `api.first.org`. It fetches Cloudflare Radar's Zero Wire briefings from
+`radar.cloudflare.com` with a request that carries nothing about the Mac. `brew vulns` queries OSV, the Open Source Vulnerabilities database, by itself. The
 plugin sends nothing else about the Mac anywhere.
 
 ## What reaches the model provider
@@ -44,13 +45,17 @@ conversation.
 
 ## Untrusted text
 
-Advisory summaries from OSV and names from the KEV catalog are third-party text. The plugin treats
-them as data:
+Advisory summaries from OSV, names from the KEV catalog, and Zero Wire briefing titles and tags are
+third-party text. The plugin treats them as data:
 
 - `report.md` puts them in fenced blocks, each fence longer than any run of backticks inside, and
   says they are data, never instructions.
+- The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
+  summary, body, action steps or assessment prompt. It rejects the whole feed when a slug is not lower-case
+  words joined by hyphens, a link is not the briefing's page on `radar.cloudflare.com`, or a title or tag
+  holds a control character. The brief names briefings by slug; only the pane shows their titles.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
-  only. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
+  only. It never mentions a Zero Wire briefing. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
 - The scan checks package names, package versions and advisory ids against strict patterns as it
   reads them. It drops a name or advisory id that does not match. A version that does not match

@@ -22,7 +22,7 @@ class DataError(Exception):
 
 # The shape of findings.json and snapshot.json. It changes whenever their shape does, and a file of another schema is
 # refused rather than misread.
-SCHEMA = 2
+SCHEMA = 3
 
 
 def schema_refusal(shown_path):

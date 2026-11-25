@@ -1,7 +1,7 @@
 {
   "name": "claude-bloodhounds",
   "version": "2026.11.1",
-  "description": "Scans your Mac with read-only commands: macOS patch state, security settings, sharing services, open ports, apps and Homebrew packages. Checks the results against the CISA KEV catalog and FIRST EPSS scores and compares them with the last scan. When something is new, Claude gets a note at session start, explains what changed, and upgrades only the Homebrew formulae you approve.",
+  "description": "Scans your Mac with read-only commands: macOS patch state, security settings, sharing services, open ports, apps and Homebrew packages. Checks the results against the CISA KEV catalog, FIRST EPSS scores and Cloudflare Radar's Zero Wire briefings and compares them with the last scan. When something is new, Claude gets a note at session start, explains what changed, and upgrades only the Homebrew formulae you approve.",
   "author": {
     "name": "hex",
     "url": "https://github.com/hex"
@@ -26,7 +26,8 @@
   "network": {
     "hosts": [
       "www.cisa.gov",
-      "api.first.org"
+      "api.first.org",
+      "radar.cloudflare.com"
     ]
   }
 }

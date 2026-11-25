@@ -166,7 +166,7 @@ class StatusTest(ScanCase):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(earlier, handle)
         snapshot_written = os.stat(os.path.join(self.data, "snapshot.json")).st_mtime_ns
-        refusal = "{} is not a schema 2 file, the only kind this version of claude-bloodhounds reads. Delete it and scan again."
+        refusal = "{} is not a schema 3 file, the only kind this version of claude-bloodhounds reads. Delete it and scan again."
 
         result = self.cli("status", env={"HOME": self.tmp})
 
@@ -175,7 +175,7 @@ class StatusTest(ScanCase):
             "systemMessage": "claude-bloodhounds: " + refusal.format("~/data/findings.json"),
             "hookSpecificOutput": {
                 "hookEventName": "SessionStart",
-                "additionalContext": "claude-bloodhounds cannot read ~/data/findings.json, which is not a schema 2 file. "
+                "additionalContext": "claude-bloodhounds cannot read ~/data/findings.json, which is not a schema 3 file. "
                                      "Offer to delete it and run /claude-bloodhounds:scan.",
             },
         })

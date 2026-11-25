@@ -1,17 +1,18 @@
 """The brief: open findings grouped and ranked, with links to their sources, as Markdown for the chat or as JSON for the
 pane above the prompt.
 
-It reads findings.json and never scans. Advisory text and KEV names stay out of the Markdown, which Claude reads: it
-names findings by this plugin's own titles and vulnerabilities by id.
+It reads findings.json and never scans. Advisory text, KEV names and Zero Wire titles stay out of the Markdown, which
+Claude reads: it names findings by this plugin's own titles, vulnerabilities by id and briefings by slug.
 """
 import re
 
 from .analyze import SEVERITIES, rank, upgrade_counts
+from .feeds import ZERO_WIRE_PAGE
 from .report import by_formula, cell
 from .status import STALE_HOURS
 from .store import home_relative, parse_time
 
-VERSION = 1
+VERSION = 2
 NETWORK_KINDS = ("sharing", "listener")
 NOT_ACTIONS = ("brew-vuln", "brew-outdated", "coverage")
 # The start of the fix analyze.upgrade_advice gives a formula Homebrew has no newer version of.
@@ -24,6 +25,7 @@ SOURCES = (
     ("FIRST EPSS", "https://www.first.org/epss/"),
     ("OSV", "https://osv.dev"),
     ("Apple security releases", APPLE_RELEASES),
+    ("Cloudflare Radar Zero Wire", "https://radar.cloudflare.com/zero-wire"),
 )
 
 
@@ -85,6 +87,14 @@ def shared_cves(groups):
     return [{"formulae": list(names), "cves": cves} for names, cves in shared.items()]
 
 
+def briefing_row(briefing, by_fingerprint):
+    joined = [by_fingerprint[fp] for fp in briefing["findings"]]
+    found = sorted({c for f in joined for c in f["cves"]} & set(briefing["cves"]))
+    return {"slug": briefing["slug"], "title": briefing["title"], "url": ZERO_WIRE_PAGE + briefing["slug"],
+            "last_reviewed": briefing["last_reviewed"], "found_cves": [{"cve": c, "url": cve_url(c)} for c in found],
+            "formulae": sorted({f["formula"]["name"] for f in joined if f["formula"]}), "matched_on": briefing["matched_on"]}
+
+
 def view(doc, now, home):
     """The brief's content as plain data, the pane's input: what --json prints."""
     open_findings = sorted((f for f in doc["findings"] if f["status"] != "suppressed"), key=rank)
@@ -101,6 +111,8 @@ def view(doc, now, home):
         "counts": doc["counts"],
         "kev": doc["kev"]["status"],
         "epss": doc["epss"]["status"],
+        "zero_wire": {"status": doc["zero_wire"]["status"], "briefings": [
+            briefing_row(b, {f["fingerprint"]: f for f in doc["findings"]}) for b in doc["zero_wire"]["briefings"]]},
         "actions": [action(f) for f in actions],
         "homebrew": [homebrew_row(g) for g in groups],
         "shared": shared_cves(groups),
@@ -152,7 +164,7 @@ def markdown(brief):
              "**{} open** · {} new · {} resolved · scanned {} h ago{}".format(
                  open_counts, counts["new"], counts["resolved"], brief["age_hours"],
                  " (stale: scan again)" if brief["stale"] else ""),
-             "KEV catalog {} · EPSS {}".format(brief["kev"], brief["epss"]), ""]
+             "KEV catalog {} · EPSS {} · Zero Wire {}".format(brief["kev"], brief["epss"], brief["zero_wire"]["status"]), ""]
     if brief["actions"]:
         lines += ["### Fix first", "", "| Severity | Finding | Fix |", "| --- | --- | --- |"]
         for item in brief["actions"]:
@@ -196,6 +208,18 @@ def markdown(brief):
         lines.append("{} since the last scan; {}: {}.".format(
             plural(brief["new_kev"]["count"], "entry", "entries"), plural(len(matches), "possible match", "possible matches"),
             ", ".join("{} (matched on {})".format(link(m["cve"], m["url"]), cell(", ".join(m["matched_on"]))) for m in matches)))
+    lines += ["", "### Zero Wire", ""]
+    briefings = brief["zero_wire"]["briefings"]
+    if brief["zero_wire"]["status"] == "unavailable":
+        lines.append("Unknown: the Zero Wire feed is unavailable.")
+    elif not briefings:
+        lines.append("No briefing concerns this Mac.")
+    for b in briefings:
+        if b["found_cves"]:
+            lines.append("- {}: {} in {}.".format(link(b["slug"], b["url"]), ", ".join(link(c["cve"], c["url"]) for c in b["found_cves"]),
+                                                  cell(" and ".join(b["formulae"]))))
+        else:
+            lines.append("- {}: possible match (matched on {}).".format(link(b["slug"], b["url"]), cell(", ".join(b["matched_on"]))))
     lines.append("")
     if brief["unknown"]:
         lines += ["### Not checked", ""] + ["- {} {}".format(cell(u["title"]) + ".", cell(u["fix"])) for u in brief["unknown"]] + [""]

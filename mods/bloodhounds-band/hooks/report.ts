@@ -1,11 +1,11 @@
 // ABOUTME: Reads what the bloodhounds CLI writes: findings.json for the band's counts and brief --json for the pane.
 // ABOUTME: Each parser checks the shape it was given and throws naming the field that is wrong.
-import type { Action, Brief, FormulaRow, KevMatch, OpenCount, Ref } from '../types'
+import type { Action, Brief, Briefing, FormulaRow, KevMatch, OpenCount, Ref } from '../types'
 
 // The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
-export const SCHEMA = 2
+export const SCHEMA = 3
 // The brief --json shape this version reads: VERSION in lib/bloodhounds/brief.py.
-export const BRIEF_VERSION = 1
+export const BRIEF_VERSION = 2
 // Severities in the order status.py and the report list them.
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
 // A scan older than this reads as stale: STALE_HOURS in lib/bloodhounds/status.py.
@@ -82,6 +82,12 @@ function ref(label: unknown, href: unknown, path: string): Ref {
   return { label: text(label, `${path}.label`), url: url(href, `${path}.url`) }
 }
 
+// A CVE id and its NVD page, as { cve, url }.
+function cveRef(value: unknown, path: string): Ref {
+  const item = record(value, path)
+  return ref(item.cve, item.url, path)
+}
+
 function source(value: unknown, path: string): Ref {
   const item = record(value, path)
   return ref(item.label, item.url, path)
@@ -142,6 +148,17 @@ function kevMatch(value: unknown, path: string): KevMatch {
   }
 }
 
+function briefing(value: unknown, path: string): Briefing {
+  const item = record(value, path)
+  return {
+    briefing: ref(item.title, item.url, path),
+    lastReviewed: text(item.last_reviewed, `${path}.last_reviewed`),
+    foundCves: list(item.found_cves, `${path}.found_cves`, cveRef),
+    formulae: list(item.formulae, `${path}.formulae`, text),
+    matchedOn: list(item.matched_on, `${path}.matched_on`, text),
+  }
+}
+
 // Parses what bloodhounds brief --json printed into the pane's brief.
 export function parseBrief(raw: string): Brief {
   const doc = record(JSON.parse(raw), 'the brief')
@@ -150,19 +167,21 @@ export function parseBrief(raw: string): Brief {
   }
   const counts = record(doc.counts, 'counts')
   const newKev = record(doc.new_kev, 'new_kev')
+  const zeroWire = record(doc.zero_wire, 'zero_wire')
   return {
     open: openCounts(counts, 'counts'),
     newFindings: count(counts, 'new'),
     resolved: count(counts, 'resolved'),
     kev: text(doc.kev, 'kev'),
     epss: text(doc.epss, 'epss'),
+    zeroWire: { status: text(zeroWire.status, 'zero_wire.status'), briefings: list(zeroWire.briefings, 'zero_wire.briefings', briefing) },
     actions: list(doc.actions, 'actions', action),
     homebrew: list(doc.homebrew, 'homebrew', formulaRow),
     shared: list(doc.shared, 'shared', (value, path) => {
       const item = record(value, path)
       return {
         formulae: list(item.formulae, `${path}.formulae`, text),
-        cves: list(item.cves, `${path}.cves`, (cve, at) => ref(record(cve, at).cve, record(cve, at).url, at)),
+        cves: list(item.cves, `${path}.cves`, cveRef),
       }
     }),
     outdated: nullable(doc.outdated, 'outdated', text),

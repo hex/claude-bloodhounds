@@ -15,7 +15,8 @@ sys.path.insert(0, sys.argv[1])
 from datetime import datetime, timezone
 from bloodhounds import scan
 sources = json.load(open(sys.argv[3]))
-scan.run(sys.argv[2], sources, datetime(2026, 11, 20, 9, tzinfo=timezone.utc), kev_url=sys.argv[4], epss_url=sys.argv[4])
+scan.run(sys.argv[2], sources, datetime(2026, 11, 20, 9, tzinfo=timezone.utc), kev_url=sys.argv[4], epss_url=sys.argv[4],
+         zero_wire_url=sys.argv[4])
 """
 
 

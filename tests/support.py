@@ -198,6 +198,11 @@ class FeedServer:
             return 200, json.dumps({"status": "OK", "status-code": 200, "total": len(data), "data": data}).encode()
         self.routes["/epss"] = answer
 
+    def zero_wire(self, items):
+        doc = {"version": "https://jsonfeed.org/version/1.1", "title": "Zero Wire | Cloudflare Radar",
+               "home_page_url": "https://radar.cloudflare.com/zero-wire", "items": items}
+        self.routes["/zero-wire"] = (200, json.dumps(doc).encode())
+
     def close(self):
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -210,6 +215,17 @@ def kev_entry(cve, vendor, product, added, name="Synthetic vulnerability", descr
     return {"cveID": cve, "vendorProject": vendor, "product": product, "vulnerabilityName": name,
             "dateAdded": added, "shortDescription": description, "requiredAction": "Apply updates.",
             "dueDate": "2026-12-31", "knownRansomwareCampaignUse": "Unknown", "notes": "", "cwes": []}
+
+
+def briefing(slug, title, cves, tags, reviewed="2026-11-19"):
+    """A Zero Wire feed item shaped as Cloudflare Radar sends it, with the prose fields the scan must not keep."""
+    url = "https://radar.cloudflare.com/zero-wire/" + slug
+    return {"id": url, "url": url, "title": title, "summary": "Synthetic summary.", "content_text": "Synthetic body.",
+            "date_published": reviewed + "T00:00:00Z", "date_modified": reviewed + "T00:00:00Z", "tags": tags,
+            "_zero_wire": {"about": "https://radar.cloudflare.com/zero-wire/feed/schema.json", "slug": slug,
+                           "main_action": "patch", "last_reviewed": reviewed, "summary": "Synthetic summary.",
+                           "cves": cves, "recommended_action_steps": [{"text": "Synthetic step.", "links": []}],
+                           "assessment_prompt": "Synthetic prompt.", "updates": [], "sources": []}}
 
 
 def vuln(vuln_id, severity, summary="Synthetic advisory.", aliases=(), fixed=()):
@@ -232,17 +248,19 @@ class ScanCase(unittest.TestCase):
         self.feeds = FeedServer()
         self.feeds.kev([kev_entry("CVE-2099-9999", "Nobody", "Nothing Here", "2026-01-01")])
         self.feeds.epss({})
+        self.feeds.zero_wire([briefing("synthetic-briefing", "Synthetic briefing", ["CVE-2099-9998"], ["Nothing Here"])])
 
     def tearDown(self):
         self.feeds.close()
         self.mac.close()
         shutil.rmtree(self.tmp)
 
-    def scan(self, now=NOW, kev_url=None, epss_url=None):
+    def scan(self, now=NOW, kev_url=None, epss_url=None, zero_wire_url=None):
         from bloodhounds import scan
         return scan.run(self.data, self.mac.sources, now,
                         kev_url=kev_url or self.feeds.url("/kev"),
-                        epss_url=epss_url or self.feeds.url("/epss"))
+                        epss_url=epss_url or self.feeds.url("/epss"),
+                        zero_wire_url=zero_wire_url or self.feeds.url("/zero-wire"))
 
     def finding(self, doc, fingerprint):
         matches = [f for f in doc["findings"] if f["fingerprint"] == fingerprint]

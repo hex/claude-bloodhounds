@@ -146,6 +146,26 @@ Apple's name is in every Apple bundle id, so an Apple entry matches on its produ
 
 A possible match is not a finding. The brief checks the versions.
 
+## Zero Wire briefings
+
+[Zero Wire](https://radar.cloudflare.com/zero-wire) is Cloudflare Radar's feed of briefings on
+vulnerabilities under attack. Each scan fetches it, at most once every 20 h, and lists every briefing
+in it that concerns this Mac, not only those new since the last scan:
+
+- A briefing that shares a CVE id with a finding links that finding to it.
+- A briefing is a possible match when a word of one of its tags is also a whole word of an app name, a
+  bundle id or a formula name on this Mac. The word needs three letters or more, so PHP and SSH count,
+  and must not be a generic word or one that names a kind of flaw or a role, such as memory, session
+  or gateway.
+
+As with KEV, a possible match is not a finding. The brief checks the versions. The report, the brief
+and the pane each have a Zero Wire section; the session-start note never mentions a briefing.
+
+Cloudflare states that Radar data is available under the
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) license, with Cloudflare credited.
+The Zero Wire feed names no license of its own. The pane and the brief credit Cloudflare Radar under
+Sources.
+
 ## The session-start note
 
 At the start of every session a hook reads `findings.json` in under 300 ms. It never scans. It
@@ -186,9 +206,9 @@ label and the buttons keep their width and the counts lose their end.
 
 The pane shows the brief beside the transcript: open counts as severity badges, a table of the
 findings to fix first with their fixes, a table of Homebrew formulae with their open advisories by
-severity, highest single-CVE EPSS score and upgrade, new KEV matches, what the scan could not check,
-and links to the National Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple's
-security releases. Each section has a heading with a rule under it, and a thin rule separates the
+severity, highest single-CVE EPSS score and upgrade, new KEV matches, the Zero Wire briefings that
+concern this Mac, what the scan could not check, and links to the National Vulnerability Database
+(NVD), Homebrew, CISA, FIRST, OSV, Apple's security releases and Cloudflare Radar. Each section has a heading with a rule under it, and a thin rule separates the
 rows of a table. Details in
 the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to
 draw it, `/bloodhounds` says why.
@@ -204,7 +224,7 @@ skills as the band.
 
 `/claude-bloodhounds:brief` reads the report, and scans first when the report is over 26 h old. It
 explains the new findings and KEV entries, ranked by KEV, EPSS and exposure. Once it has checked the
-versions, it says which possible KEV matches are real.
+versions, it says which possible KEV and Zero Wire matches are real.
 
 Then it offers upgrades by name, for the vulnerable formulae that `brew outdated` lists. Upgrading
 any other formula changes nothing. It skips a pinned formula, which `brew upgrade` leaves untouched,
@@ -312,13 +332,14 @@ every command except `guard` exits 2.
 | File | Written by |
 | --- | --- |
 | `snapshot.json` | The scan: everything it collected |
-| `kev.json`, `epss.json` | The scan: the last good KEV catalog and EPSS scores |
+| `kev.json`, `epss.json`, `zero_wire.json` | The scan: the last good KEV catalog, EPSS scores and Zero Wire briefings |
 | `findings.json`, `report.md` | The scan: the analysis, and the same as a report |
 | `suppressions.json` | `bloodhounds suppress` |
 | `scan.lock` | The scan, as a lock |
 | `runtime` (a link to a `.runtime-*` folder), `runtime.lock` | `schedule install` and the session-start hook |
 
-The scan reaches two hosts: the KEV catalog at `www.cisa.gov` and the EPSS API at `api.first.org`.
+The scan reaches three hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org` and
+the Zero Wire feed at `radar.cloudflare.com`.
 `brew vulns` queries OSV on its own. [Network](SECURITY.md#network) in SECURITY.md says what each
 one gets.
 
@@ -331,4 +352,4 @@ one gets.
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
 | A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`. `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
-| "is not a schema 2 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |
+| "is not a schema 3 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |

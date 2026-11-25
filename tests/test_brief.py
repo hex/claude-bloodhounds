@@ -14,7 +14,7 @@ KEV_SEARCH = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?searc
 MARKDOWN = """## Security brief
 
 **3 high · 3 medium · 2 low · 2 info open** · 10 new · 0 resolved · scanned 1 h ago
-KEV catalog fresh · EPSS fresh
+KEV catalog fresh · EPSS fresh · Zero Wire fresh
 
 ### Fix first
 
@@ -39,13 +39,17 @@ Homebrew has no newer version yet, so these stay open: [otherlib](https://formul
 
 1 entry since the last scan; 1 possible match: [CVE-2099-0501](https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2099-0501) (matched on formula:examplelib).
 
+### Zero Wire
+
+No briefing concerns this Mac.
+
 ### Not checked
 
 - brew vulns did not check every formula. {unchecked_fix}
 
 ### Sources
 
-[CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) · [FIRST EPSS](https://www.first.org/epss/) · [OSV](https://osv.dev) · [Apple security releases](https://support.apple.com/en-us/100100) · full report: `{report}`
+[CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) · [FIRST EPSS](https://www.first.org/epss/) · [OSV](https://osv.dev) · [Apple security releases](https://support.apple.com/en-us/100100) · [Cloudflare Radar Zero Wire](https://radar.cloudflare.com/zero-wire) · full report: `{report}`
 """
 
 
@@ -88,7 +92,7 @@ class BriefTest(ScanCase):
 
         brief = self.view(doc)
 
-        self.assertEqual((brief["version"], brief["age_hours"], brief["stale"], brief["kev"], brief["epss"]), (1, 1, False, "fresh", "fresh"))
+        self.assertEqual((brief["version"], brief["age_hours"], brief["stale"], brief["kev"], brief["epss"]), (2, 1, False, "fresh", "fresh"))
         self.assertEqual([a["fingerprint"] for a in brief["actions"]],
                          ["sharing:remote_login", "os-update:macOS 27.0.1", "listener:any:5000:exampled", "posture:firewall:off"])
         self.assertEqual([(a["network"], a["is_new"]) for a in brief["actions"]], [(True, True), (False, True), (True, True), (False, True)])
@@ -151,7 +155,7 @@ class BriefTest(ScanCase):
 
         self.machine()
         printed = self.cli("brief", "--json")
-        self.assertEqual((printed.returncode, printed.stderr, json.loads(printed.stdout)["version"]), (0, "", 1))
+        self.assertEqual((printed.returncode, printed.stderr, json.loads(printed.stdout)["version"]), (0, "", 2))
         self.assertTrue(self.cli("brief").stdout.startswith("## Security brief\n\n**3 high · 3 medium · 2 low · 2 info open**"))
         self.assertEqual(self.cli("brief", "--yaml").returncode, 2)
         with open(self.data + "/findings.json") as handle:
@@ -161,4 +165,4 @@ class BriefTest(ScanCase):
             json.dump(doc, handle)
         other = self.cli("brief")
         self.assertEqual(other.returncode, 1)
-        self.assertIn("is not a schema 2 file", other.stderr)
+        self.assertIn("is not a schema 3 file", other.stderr)

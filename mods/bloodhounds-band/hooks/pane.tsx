@@ -2,7 +2,7 @@
 // ABOUTME: badges, ids linked to their sources. Every colour is a Claude Code theme key, so it follows the light and dark themes.
 import type { Elements, RenderChildren } from 'claude-code'
 
-import type { Brief, FormulaRow, PaneView, Ref } from '../types'
+import type { Brief, Briefing, FormulaRow, PaneView, Ref } from '../types'
 import { ON_FILL, RED, RULE, YELLOW, severityBadge, severityStyle } from './look'
 import { SEVERITIES, STALE_HOURS } from './report'
 
@@ -53,6 +53,7 @@ export function drawPane(ui: Ui, view: PaneView, run: Run, bodyColumns: number) 
       {fixFirst(ui, view.brief, columns)}
       {homebrew(ui, view.brief, columns)}
       {newKev(ui, view.brief, columns)}
+      {zeroWire(ui, view.brief, columns)}
       {notChecked(ui, view.brief, columns)}
       {sources(ui, view.brief, columns)}
     </Box>
@@ -126,7 +127,7 @@ function summary(ui: Ui, brief: Brief, ageHours: number) {
           <Text dimColor>{` · ${brief.newFindings} new · ${brief.resolved} resolved`}</Text>
         </Text>
       </Box>
-      <Text dimColor>{`KEV ${brief.kev} · EPSS ${brief.epss}`}</Text>
+      <Text dimColor>{`KEV ${brief.kev} · EPSS ${brief.epss} · Zero Wire ${brief.zeroWire.status}`}</Text>
     </Box>
   )
 }
@@ -289,6 +290,35 @@ function newKev(ui: Ui, brief: Brief, columns: number) {
           </Box>
         </Box>
       ))}
+    </Box>
+  )
+}
+
+// What concerns this Mac in a briefing: the CVEs it shares with formulae here, or the names its tags matched.
+function briefingRow(ui: Ui, item: Briefing, columns: number) {
+  const { Box, Text } = ui
+  const concern = item.foundCves.length > 0 ? `in ${item.formulae.join(' and ')}` : `possible match: ${item.matchedOn.join(', ')}`
+  return (
+    <Box flexDirection="column">
+      {rule(ui, columns)}
+      {link(ui, item.briefing)}
+      <Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
+        {item.foundCves.map(cve => link(ui, cve))}
+        <Text dimColor>{`${concern} · reviewed ${item.lastReviewed}`}</Text>
+      </Box>
+    </Box>
+  )
+}
+
+function zeroWire(ui: Ui, brief: Brief, columns: number) {
+  const { Box, Text } = ui
+  const { status, briefings } = brief.zeroWire
+  return (
+    <Box flexDirection="column">
+      {heading(ui, 'Zero Wire', columns)}
+      {status === 'unavailable' ? <Text>Unknown: the Zero Wire feed is unavailable.</Text> : null}
+      {status !== 'unavailable' && briefings.length === 0 ? <Text>No briefing concerns this Mac.</Text> : null}
+      {briefings.map(item => briefingRow(ui, item, columns))}
     </Box>
   )
 }
