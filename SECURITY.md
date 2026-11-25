@@ -72,8 +72,9 @@ here-document bodies as data. It looks past shell keywords such as `if`, `then`,
 `exec`, `time` and `xargs` with their options. It also reads as commands the string given to
 `bash -c` (or `sh`, `zsh`, `dash`, `ksh`), `eval` and `env -S`, a here-document or here-string fed to
 one of those shells, and command substitutions. It splits an `env -S` string by env's own rules for
-quotes, backslash sequences and `#`. Only a command's own name and arguments meet the
-deny table, so `rg 'csrutil disable' .` and `git commit -m "csrutil disable notes"` pass.
+quotes, backslash sequences and `#`. A shell started with `-n` only checks syntax, so its string
+runs nothing. Only a command's own name and arguments meet the deny table, so
+`rg 'csrutil disable' .`, `git commit -m "csrutil disable notes"` and `kill -0 $$ # jamf check` pass.
 
 What gets past it:
 

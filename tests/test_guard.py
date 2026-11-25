@@ -44,6 +44,9 @@ DENIED = {
     "env -S 'csrutil\\_disable'": "disables System Integrity Protection",
     "env -iS 'csrutil disable'": "disables System Integrity Protection",
     "env -S '-i csrutil disable'": "disables System Integrity Protection",
+    "bash -c 'csrutil disable' -n": "disables System Integrity Protection",
+    "bash -n +n -c 'csrutil disable'": "disables System Integrity Protection",
+    "bash <<'EOF' # run it\ncsrutil disable\nEOF": "disables System Integrity Protection",
 }
 
 ALLOWED = [
@@ -68,6 +71,9 @@ ALLOWED = [
     "kill -0 12345",
     "env -S \"'csrutil disable\"",
     "env -S 'echo #csrutil disable'",
+    "kill -0 $$ # Jamf health check",
+    "bash -n -c 'csrutil disable'",
+    "sh -o noexec -c 'csrutil disable'",
 ]
 
 

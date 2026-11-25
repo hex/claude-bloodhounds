@@ -175,8 +175,10 @@ class Reader:
         if group == 3 or group == 4:
             word = m.group(3)
             if not self.in_word and word[0] == "#":
+                self.end_command(m.start())
                 newline = self.text.find("\n", m.start())
-                return len(self.text) if newline < 0 else newline
+                self.start = len(self.text) if newline < 0 else newline
+                return self.start
             self.parts.append(word)
             self.in_word = True
             if group == 4:
@@ -470,8 +472,9 @@ def resolve(words):
 
 
 def shell_input(args, stdin):
-    """What a shell started with these arguments runs as commands: its -c string, or what it reads on stdin."""
-    command_string = reads_stdin = False
+    """What a shell started with these arguments runs as commands: its -c string, or what it reads on stdin. A shell
+    left with -n (noexec) on only checks the syntax and runs nothing."""
+    command_string = reads_stdin = noexec = False
     i = 0
     while i < len(args):
         word = args[i]
@@ -479,14 +482,21 @@ def shell_input(args, stdin):
             i += 1
             break
         if word in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+            if word in ("-o", "+o") and args[i + 1:i + 2] == ["noexec"]:
+                noexec = word == "-o"
             i += 2
         elif len(word) > 1 and word[0] in "-+":
-            if word[0] == "-" and word[1] != "-":
-                command_string = command_string or "c" in word
-                reads_stdin = reads_stdin or "s" in word
+            if word[1] != "-":
+                if word[0] == "-":
+                    command_string = command_string or "c" in word
+                    reads_stdin = reads_stdin or "s" in word
+                if "n" in word:
+                    noexec = word[0] == "-"
             i += 1
         else:
             break
+    if noexec:
+        return []
     if command_string:
         return args[i:i + 1]
     if i >= len(args) or reads_stdin:
