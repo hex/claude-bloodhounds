@@ -3,6 +3,7 @@
 A collector that fails or times out leaves its section "unknown" (or None) and records an
 error. It never reports a section it could not read as clean.
 """
+import ctypes
 import json
 import os
 import plistlib
@@ -20,6 +21,8 @@ SHARING_LABELS = (
     ("file_sharing", "com.apple.smbd"),
 )
 LAUNCHCTL_NO_SUCH_SERVICE = 113
+LIBPROC = "/usr/lib/libproc.dylib"
+PROC_PIDPATHINFO_MAXSIZE = 4096
 APPLE_PREFIXES = ("/System/", "/usr/bin/", "/usr/sbin/", "/usr/libexec/", "/bin/", "/sbin/", "/Library/Apple/")
 
 # First matching pattern wins; output that matches none leaves the setting "unknown".
@@ -65,7 +68,6 @@ def default_sources(home):
         "systemextensionsctl": tool("/usr/bin/systemextensionsctl", "list"),
         "launchctl": tool("/bin/launchctl"),
         "lsof": tool("/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn", "+c", "0"),
-        "ps": tool("/bin/ps", "-o", "pid=,comm=", "-p"),
         "brew": tool(brew, timeout=600) if brew else None,
         "app_dirs": ["/Applications", os.path.join(home, "Applications")],
         "ard_flag": ARD_FLAG,
@@ -272,7 +274,7 @@ def collect_listeners(sources, errors):
             key = (int(port), address, process)
             rows.setdefault(key, {"port": int(port), "address": address, "scope": address_scope(address),
                                   "process": process, "pids": set()})["pids"].add(pid)
-    paths = executable_paths(sources, sorted({p for row in rows.values() for p in row["pids"]}), errors)
+    paths = executable_paths(sorted({p for row in rows.values() for p in row["pids"]}), errors)
     listeners = []
     for key in sorted(rows):
         row = rows.pop(key)
@@ -285,17 +287,22 @@ def collect_listeners(sources, errors):
     return listeners
 
 
-def executable_paths(sources, pids, errors):
+def executable_paths(pids, errors):
+    """Each process's executable as the kernel reports it, not the argv[0] it chose. A pid that has exited is left out."""
     if not pids:
         return {}
-    answer = output_of(sources, "ps", "listeners", errors, args=(",".join(str(p) for p in pids),), ok=(0, 1))
-    if answer is None:
+    try:
+        libproc = ctypes.CDLL(LIBPROC, use_errno=True)
+    except OSError as error:
+        errors.add("listeners", "cannot load {}: {}".format(LIBPROC, error))
         return {}
+    libproc.proc_pidpath.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+    libproc.proc_pidpath.restype = ctypes.c_int
+    buffer = ctypes.create_string_buffer(PROC_PIDPATHINFO_MAXSIZE)
     paths = {}
-    for line in answer[0].splitlines():
-        pid, _, path = line.strip().partition(" ")
-        if pid.isdigit():
-            paths[int(pid)] = path.strip()
+    for pid in pids:
+        if libproc.proc_pidpath(pid, buffer, PROC_PIDPATHINFO_MAXSIZE) > 0:
+            paths[pid] = os.fsdecode(buffer.value)
     return paths
 
 

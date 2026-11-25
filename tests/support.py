@@ -16,6 +16,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lib"))
 BIN = os.path.join(ROOT, "bin", "bloodhounds")
 PYTHON = ["/usr/bin/python3", "-I", "-S"]
+# Listener processes for the fake lsof: Apple's own sleep, and the Python binary behind /usr/bin/python3,
+# which lives in a developer tools folder outside Apple's system folders and keeps the argv[0] it is given.
+LISTENER_COMMANDS = {
+    "apple": ("/bin/sleep", ["600"]),
+    "other": (os.path.join(sys.base_prefix, "Resources", "Python.app", "Contents", "MacOS", "Python"),
+              ["-I", "-S", "-c", "import time; time.sleep(600)"]),
+}
 NOW = datetime(2026, 11, 20, 9, 0, 0, tzinfo=timezone.utc)
 
 from bloodhounds import collect  # noqa: E402
@@ -49,6 +56,7 @@ class FakeMac:
 
     def __init__(self, root):
         self.root = root
+        self.processes = []
         self.sources = collect.default_sources(os.path.join(root, "home"))
         self.sources["brew"] = {"argv": ["/opt/homebrew/bin/brew"], "timeout": 5}
         for name, source in list(self.sources.items()):
@@ -119,21 +127,30 @@ class FakeMac:
         self.respond_fixed("systemextensionsctl", out="0 extension(s)\n")
         for label in ("com.openssh.sshd", "com.apple.screensharing", "com.apple.smbd"):
             self.respond("launchctl", "print system/" + label, err=NOT_LOADED.format(label), code=113)
-        self.listeners([(100, "exampled", "127.0.0.1:8080", "/opt/example/exampled")])
+        self.listeners([("exampled", "127.0.0.1:8080", "other")])
         self.respond("brew", "list --formula --versions", out="examplelib 1.0.0\notherlib 2.0.0\n")
         self.respond("brew", "list --cask --versions", out="example-cask 4.0\n")
         self.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"formulae": [], "casks": []}))
         self.brew_vulns([])
 
     def listeners(self, rows):
-        """rows: (pid, process name, lsof address, executable path)."""
-        lines, paths = [], []
-        for pid, name, address, path in rows:
-            lines += ["p{}".format(pid), "c" + name, "f5", "n" + address]
-            paths.append("{:>6} {}".format(pid, path))
+        """rows: (process name, lsof address, "apple" or "other", and optionally the argv[0] it runs under).
+
+        Each row is a real process, so the scan reads a real executable path for its pid.
+        """
+        lines = []
+        for row in rows:
+            name, address, kind = row[:3]
+            executable, args = LISTENER_COMMANDS[kind]
+            process = subprocess.Popen([row[3] if len(row) > 3 else executable] + args, executable=executable)
+            self.processes.append(process)
+            lines += ["p{}".format(process.pid), "c" + name, "f5", "n" + address]
         self.respond_fixed("lsof", out="\n".join(lines) + "\n")
-        pids = ",".join(sorted({str(row[0]) for row in rows}, key=int))
-        self.respond("ps", self.args_of("ps") + " " + pids, out="\n".join(paths) + "\n")
+
+    def close(self):
+        for process in self.processes:
+            process.kill()
+            process.wait()
 
 
 class FeedServer:
@@ -218,6 +235,7 @@ class ScanCase(unittest.TestCase):
 
     def tearDown(self):
         self.feeds.close()
+        self.mac.close()
         shutil.rmtree(self.tmp)
 
     def scan(self, now=NOW, kev_url=None, epss_url=None):

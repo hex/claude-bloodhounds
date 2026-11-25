@@ -65,7 +65,7 @@ claude --plugin-dir ./claude-bloodhounds
 | Mobile device management (MDM) enrollment and system extensions | `profiles status -type enrollment`, `systemextensionsctl list` |
 | Remote Login, Screen Sharing, File Sharing | `launchctl print system/<label>`: loaded is on, "no such service" is off |
 | Remote Management | Whether `/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd` exists; launchd keeps the agent alive only while it does |
-| TCP ports in the listen state | `lsof -nP -iTCP -sTCP:LISTEN` and `ps` for each process's executable |
+| TCP ports in the listen state | `lsof -nP -iTCP -sTCP:LISTEN`, and each process's executable path from the kernel (`proc_pidpath`) |
 | Apps | `Info.plist` of each `.app` in `/Applications` and `~/Applications`, one folder deep |
 | Homebrew | `brew list --versions`, `brew outdated --json=v2 --greedy`, `brew vulns --json` |
 
@@ -100,7 +100,9 @@ database (OSV) lists them.
 | No KEV catalog, cached or fetched | `coverage:kev-unavailable` | info |
 
 Apple's system folders are `/System/`, `/usr/bin/`, `/usr/sbin/`, `/usr/libexec/`, `/bin/`,
-`/sbin/` and `/Library/Apple/`. Stealth mode is in the report but is never a finding.
+`/sbin/` and `/Library/Apple/`. The scan reads a process's executable from the kernel, not the
+name it runs under, which a process can choose; a process whose executable it cannot read counts as
+outside them. Stealth mode is in the report but is never a finding.
 Fingerprints never hold a pid or a time, so the same problem keeps the same fingerprint from scan to
 scan. The report ranks findings by severity, then KEV, then EPSS. Homebrew advisories have their own
 section: one row per formula, with its version, its advisories by severity, the highest EPSS, whether

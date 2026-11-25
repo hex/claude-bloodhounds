@@ -24,12 +24,11 @@ class DiffTest(ScanCase):
 
     def test_listener_keeps_its_fingerprint_when_its_pid_changes(self):
         self.mac.respond_fixed("firewall", out="Firewall is disabled. (State = 0)\n")
-        self.mac.listeners([(100, "exampled", "*:5000", "/opt/example/exampled"),
-                            (100, "exampled", "*:5000", "/opt/example/exampled")])
+        self.mac.listeners([("exampled", "*:5000", "other"), ("exampled", "*:5000", "other")])
         first = self.scan()
         self.assertEqual(self.finding(first, "listener:any:5000:exampled")["status"], "new")
 
-        self.mac.listeners([(200, "exampled", "*:5000", "/opt/example/exampled")])
+        self.mac.listeners([("exampled", "*:5000", "other")])
         second = self.scan(now=NOW + timedelta(hours=1))
 
         self.assertEqual(self.finding(second, "listener:any:5000:exampled")["status"], "unchanged")
@@ -37,11 +36,27 @@ class DiffTest(ScanCase):
 
     def test_apple_process_on_any_interface_is_not_a_finding(self):
         self.mac.respond_fixed("firewall", out="Firewall is disabled. (State = 0)\n")
-        self.mac.listeners([(300, "ControlCenter", "*:7000", "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter")])
+        self.mac.listeners([("ControlCenter", "*:7000", "apple")])
 
         doc = self.scan()
 
         self.assertEqual(self.fingerprints(doc), ["posture:firewall:off"])
+
+    def test_whether_a_listener_is_apples_comes_from_its_executable_not_its_argv0(self):
+        self.mac.respond_fixed("firewall", out="Firewall is disabled. (State = 0)\n")
+        self.mac.listeners([("exampled", "*:5000", "other", "/usr/sbin/exampled"),
+                            ("sleep", "*:5001", "apple", "/opt/example/sleeper")])
+
+        doc = self.scan()
+
+        self.assertEqual(self.fingerprints(doc), ["listener:any:5000:exampled", "posture:firewall:off"])
+
+        self.mac.processes[-1].kill()
+        self.mac.processes[-1].wait()
+        doc = self.scan(now=NOW + timedelta(hours=1))
+
+        self.assertEqual(self.finding(doc, "listener:any:5001:sleep")["evidence"],
+                         "sleep (its executable could not be read) listens on *:5001 and the firewall is off.")
 
     def test_suppressed_finding_is_not_new_until_the_suppression_expires(self):
         self.mac.respond("launchctl", "print system/com.openssh.sshd", out=SSH_LOADED)

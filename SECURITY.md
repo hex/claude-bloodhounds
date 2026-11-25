@@ -54,8 +54,11 @@ them as data:
   `UNKNOWN`, and the scan drops a fixed version that is neither a version number nor a 40-hex
   upstream commit, each with an error.
 - Error messages quote command output, so the report puts them in fenced blocks too.
-- Process names keep letters, digits, spaces and `._+@()-`, 64 characters at most. A local process can still pick a name made of
-  words, and that name reaches Claude in a listener fingerprint.
+- Process names keep letters, digits, spaces and `._+@()-`, 64 characters at most. A local process
+  can still pick a name made of words, and that name reaches Claude in a listener fingerprint.
+- Whether a listening process is Apple's comes from its executable's path as the kernel reports it
+  (`proc_pidpath`), never from the name or argv[0] it runs under, which it can choose. A process
+  whose path the scan cannot read counts as not Apple's.
 - The scan rejects a malformed or empty KEV catalog whole, including one with a date that is not a
   real calendar date, and keeps the last good one.
 
