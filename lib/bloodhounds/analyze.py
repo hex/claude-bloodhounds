@@ -33,10 +33,11 @@ SHARING_NAMES = (
 )
 
 
-def finding(fingerprint, kind, source, severity, title, evidence, fix, cves=(), kev=False, epss=None, advisory=None):
+def finding(fingerprint, kind, source, severity, title, evidence, fix, cves=(), kev=False, epss=None, advisory=None,
+            formula=None):
     return {"fingerprint": fingerprint, "kind": kind, "source": source, "severity": severity, "title": title,
             "evidence": evidence, "fix": fix, "cves": list(cves), "kev": kev, "epss": epss, "advisory": advisory,
-            "carried_from": None}
+            "formula": formula, "carried_from": None}
 
 
 def firewall_open(snapshot):
@@ -159,6 +160,7 @@ def brew_vuln_finding(item, vuln, kev_ids, scores):
         "brew-vuln:{}:{}".format(item["formula"], vuln["id"]), "brew-vuln", "brew.vulns", severity,
         "{} {}: {}".format(item["formula"], item["version"], vuln["id"]), evidence, fix,
         cves=vuln["cves"], kev=in_kev, epss=max(known) if known else None, advisory=vuln["summary"] or None,
+        formula={"name": item["formula"], "version": item["version"]},
     )
 
 
@@ -196,6 +198,19 @@ def unknown_sources(snapshot):
     return unknown
 
 
+def unchecked_formulae(snapshot):
+    """Formulae brew vulns skipped or did not scan this run, by full and by short name; their advisories carry forward."""
+    vulns = snapshot["brew"]["vulns"] if snapshot["brew"]["present"] else None
+    if vulns is None:
+        return set()
+    names = set(vulns["skipped"]) | set(vulns["unscanned"])
+    return names | {n.rsplit("/", 1)[-1] for n in names}
+
+
+def not_rechecked(old, unknown, unchecked):
+    return old["source"] in unknown or (old["kind"] == "brew-vuln" and old["formula"]["name"] in unchecked)
+
+
 def worst(a, b):
     return a if SEVERITIES.index(a["severity"]) <= SEVERITIES.index(b["severity"]) else b
 
@@ -209,9 +224,9 @@ def build_findings(snapshot, kev, scores, previous):
         held = found.get(item["fingerprint"])
         found[item["fingerprint"]] = item if held is None else worst(held, item)
     if previous is not None:
-        unknown = unknown_sources(snapshot)
+        unknown, unchecked = unknown_sources(snapshot), unchecked_formulae(snapshot)
         for old in previous["findings"]:
-            if old["source"] in unknown and old["fingerprint"] not in found:
+            if not_rechecked(old, unknown, unchecked) and old["fingerprint"] not in found:
                 carried = dict(old)
                 carried["carried_from"] = old["carried_from"] or previous["snapshot_taken_at"]
                 found[old["fingerprint"]] = carried

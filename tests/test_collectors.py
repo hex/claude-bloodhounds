@@ -105,6 +105,24 @@ class PostureTest(ScanCase):
             {"collector": "posture.gatekeeper", "message": "gatekeeper exited 1: spctl: internal error"}])
 
 
+class BrewCoverageTest(ScanCase):
+    def test_advisories_of_formulae_brew_vulns_did_not_check_are_carried_not_resolved(self):
+        self.mac.brew_vulns([
+            formula("examplelib", "1.0.0", [vuln("CVE-2099-0104", "HIGH", fixed=["1.0.1"])]),
+            formula("otherlib", "2.0.0", [vuln("CVE-2099-0105", "HIGH", fixed=["2.0.1"])]),
+            formula("tapformula", "3.0.0", [vuln("CVE-2099-0106", "LOW")]),
+        ])
+        self.scan()
+
+        self.mac.brew_vulns([], complete=False, skipped=["example/tap/tapformula"], unscanned={"examplelib": "untrusted_tap"})
+        second = self.scan(now=NOW + timedelta(days=1))
+
+        for fingerprint in ("brew-vuln:examplelib:CVE-2099-0104", "brew-vuln:tapformula:CVE-2099-0106"):
+            carried = self.finding(second, fingerprint)
+            self.assertEqual((carried["status"], carried["carried_from"]), ("unchanged", "2026-11-20T09:00:00Z"))
+        self.assertEqual([r["fingerprint"] for r in second["resolved"]], ["brew-vuln:otherlib:CVE-2099-0105"])
+
+
 class ManagementTest(ScanCase):
     def test_system_extensions_are_read_without_their_header_rows(self):
         self.mac.respond_fixed("systemextensionsctl", out=(
