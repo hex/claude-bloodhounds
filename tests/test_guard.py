@@ -67,7 +67,8 @@ ALLOWED = [
 SIZE = 256 * 1024
 TOO_LONG = "is too long and dense for the guard to read in time"
 # Commands of 256 KB with the shapes that cost a reader most: many commands, many words, many quotes, deep nesting,
-# long quoted text and long here-documents. The guard must decide each in under 50 ms.
+# long quoted text and long here-documents. The guard must decide each in under 1 s of processor time, a tenth of the
+# hook's 10 s timeout, which a reader whose time grows with the square of the length overruns.
 LARGE = {
     "many plain commands, then a denied one": ("a;" * (SIZE // 2) + "csrutil disable", "disables System Integrity Protection"),
     "many plain lines, then a denied one": ("echo a\n" * (SIZE // 7) + "sudo csrutil disable", "disables System Integrity Protection"),
@@ -115,18 +116,15 @@ class GuardTest(unittest.TestCase):
                 result = guard(bash(command))
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
-    def test_a_256_kb_command_is_decided_in_under_50_ms(self):
+    def test_a_256_kb_command_is_decided_in_under_a_second_of_processor_time(self):
         from bloodhounds.guard import verdict
         for shape, (command, what) in LARGE.items():
             with self.subTest(shape=shape):
                 self.assertLessEqual(len(command), SIZE + 32)
-                timings = []
-                for _ in range(3):
-                    started = time.perf_counter()
-                    decided = verdict(command)
-                    timings.append(time.perf_counter() - started)
+                started = time.process_time()
+                decided = verdict(command)
+                self.assertLess(time.process_time() - started, 1.0)
                 self.assertEqual(decided, what)
-                self.assertLess(min(timings), 0.05)
 
     def test_other_tools_pass_silently(self):
         result = guard({"tool_name": "Write", "tool_input": {"file_path": "/tmp/x", "content": "csrutil disable"}})

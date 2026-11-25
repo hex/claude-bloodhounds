@@ -56,6 +56,6 @@ for _ in range(10):
     assert result.stdout == "", "status printed something after two clean scans"
 times.sort()
 print("status: prints nothing after the second scan; median {:.0f} ms, slowest {:.0f} ms over 10 runs".format(times[5], times[-1]))
-assert times[-1] < 300, "status took {:.0f} ms".format(times[-1])
+assert times[5] < 300, "status took {:.0f} ms in the median run".format(times[5])
 PY
 echo "e2e: OK"

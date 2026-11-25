@@ -19,7 +19,7 @@ The KEV catalog and EPSS come from a feed server on 127.0.0.1. All data in them 
 | `test_feeds.py` | A failed KEV fetch uses the cache and gives its age; with no cache KEV is unknown; the cache is not fetched again within 20 h; a failed EPSS fetch leaves scores unknown; a catalog with an impossible date or no entries, and an EPSS score that is not a number from 0 to 1, fall back to the cache; New in KEV lists only what the last scan had not seen, and an entry dated after today hides nothing; a possible match needs a distinctive whole word, and Apple's entries point at macOS. |
 | `test_lock.py` | A second scan exits 3 with a message while the first holds the lock. |
 | `test_status.py` | The exact session-start output for a missing report, new findings and KEV entries, and a stale report; a long list stops near 800 characters; the report's path starts with `~`; nothing when nothing is new; status writes nothing in the data folder but makes it private, and refuses one another user owns; advisory text and package versions that are not version text never reach its output or the report outside fences. |
-| `test_guard.py` | The guard denies each command form on its list, with the reason, behind wrappers, keywords, `bash -c` and here-documents fed to a shell; ordinary commands, `csrutil status` among them, and searches, commit messages and here-documents that quote a denied command pass with no output; the guard decides each of fifteen 256 KB commands built to cost a reader most in under 50 ms. |
+| `test_guard.py` | The guard denies each command form on its list, with the reason, behind wrappers, keywords, `bash -c` and here-documents fed to a shell; ordinary commands, `csrutil status` among them, and searches, commit messages and here-documents that quote a denied command pass with no output; the guard decides each of fifteen 256 KB commands built to cost a reader most in under 1 s of processor time. |
 | `test_schedule.py` | Install writes the LaunchAgent and a working copy of the command-line tool, and a second install changes nothing; the agent's command runs the copy under `-I -S`, and once the copy is gone exits 1 naming the commands that remove the agent; status refreshes a copy from another version; eight sessions starting together leave one whole copy; install repairs a copy with a file missing or cut short; uninstall removes what install wrote. A fake `launchctl` and a temp `HOME` keep the real launchd untouched. |
 
 ## End to end, on this Mac
@@ -31,6 +31,6 @@ bash tests/e2e.sh
 It runs the real `bin/bloodhounds scan` twice into a temp data folder, then the session-start
 status ten times. It checks that the snapshot and findings parse, that report.md exists, that the
 second scan reports no new findings and no new KEV entries, that status prints nothing after it, and
-that the slowest status run, interpreter start included, takes under 300 ms. It prints counts and
+that the median of the ten status runs, interpreter start included, takes under 300 ms. It prints counts and
 the names of failed checks only, never machine data, and removes the temp folder. It needs the
 network and takes two to three minutes. It never installs the schedule.
