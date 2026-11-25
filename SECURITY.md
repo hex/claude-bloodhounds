@@ -34,8 +34,8 @@ them as data:
   fingerprints keep only letters, digits, spaces and `._:@+/()-`, 120 characters at most.
 - The scan checks package names, advisory ids and CVE ids against strict patterns as it reads them;
   it drops one that does not match and records an error that leaves the value out.
-- Error messages quote command output, so the report puts them in fenced blocks too. Process names keep letters,
-  digits, spaces and `._+@()-`, 64 characters at most. A local process can still pick a name made of
+- Error messages quote command output, so the report puts them in fenced blocks too.
+- Process names keep letters, digits, spaces and `._+@()-`, 64 characters at most. A local process can still pick a name made of
   words, and that name reaches Claude in a listener fingerprint.
 - The scan rejects a malformed KEV catalog whole and keeps the last good one.
 
