@@ -75,5 +75,7 @@ quote, past `sudo`, `env`, `exec`, `nohup`, `command`, `time`, `nice` and `VAR=v
 
 ## Local data
 
-When the plugin creates the data folder, it uses mode 0700, and it writes its files with mode 0600. It holds what the scan collected,
-including app names, open ports and package versions, and never leaves the Mac.
+The data folder holds what the scan collected, including app names, open ports and package versions,
+and never leaves the Mac. Every command sets it to mode 0700 and writes its files with mode 0600.
+The daily scan runs the copy of the plugin's code in it, so a command refuses a data folder that
+belongs to another user and exits 2.

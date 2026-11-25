@@ -3,6 +3,7 @@ import errno
 import fcntl
 import json
 import os
+import stat
 from datetime import datetime, timezone
 
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -25,6 +26,7 @@ def data_dir(environ):
         value = environ.get(name, "")
         if value:
             os.makedirs(value, mode=0o700, exist_ok=True)
+            make_private(value)
             return value
     raise UsageError(
         "bloodhounds: no data folder. Set BLOODHOUNDS_DATA_DIR, or run it from Claude Code, which sets CLAUDE_PLUGIN_DATA."
@@ -35,6 +37,19 @@ def home_relative(path, home):
     """The path with the home folder written as ~, so text sent to Claude does not carry the user name."""
     home = home.rstrip("/")
     return "~" + path[len(home):] if home and path.startswith(home + "/") else path
+
+
+def make_private(path):
+    """The daily scan runs code from the data folder, so it must be a folder of this user's that no one else can write."""
+    info = os.stat(path)
+    if not stat.S_ISDIR(info.st_mode):
+        raise UsageError("bloodhounds: the data folder {} is not a folder".format(path))
+    if info.st_uid != os.getuid():
+        raise UsageError(
+            "bloodhounds: the data folder {} belongs to uid {}, not to you (uid {}). The daily scan runs code from it, "
+            "so it must be yours: set BLOODHOUNDS_DATA_DIR to a folder you own.".format(path, info.st_uid, os.getuid()))
+    if stat.S_IMODE(info.st_mode) != 0o700:
+        os.chmod(path, 0o700)
 
 
 def utc_now():

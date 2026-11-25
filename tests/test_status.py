@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import stat
 import time
 import unittest
 from datetime import timedelta
@@ -111,6 +112,23 @@ class StatusTest(ScanCase):
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn(" Report: ~/data/report.md. ", context)
         self.assertNotIn(self.tmp, context)
+
+    def test_the_data_folder_is_made_private_and_one_owned_by_another_user_refused(self):
+        os.chmod(self.data, 0o755)
+
+        result = self.cli("status")
+
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(stat.S_IMODE(os.stat(self.data).st_mode), 0o700)
+
+        shared = os.stat("/tmp")
+        result = self.cli("status", env={"BLOODHOUNDS_DATA_DIR": "/tmp"})
+
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertEqual(result.stderr, (
+            "bloodhounds: the data folder /tmp belongs to uid {}, not to you (uid {}). The daily scan runs code from it, "
+            "so it must be yours: set BLOODHOUNDS_DATA_DIR to a folder you own.\n").format(shared.st_uid, os.getuid()))
+        self.assertEqual(os.stat("/tmp").st_mode, shared.st_mode)
 
     def test_status_runs_no_collector(self):
         self.scan()
