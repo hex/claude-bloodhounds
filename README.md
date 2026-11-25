@@ -135,9 +135,12 @@ expires.
 Each scan lists the KEV entries CISA added since the previous scan saw the catalog (the first scan:
 the last 7 days), with the vendor, the product and the CVE id. An entry is a possible match when a
 word of its vendor or product, four letters or longer and not a generic word such as core, server or
-app, is also a whole word of an app name, a bundle id or a formula name on this Mac. Apple's entries
-concern macOS, so each one is a possible match that says to compare with this Mac's macOS version
-and pending updates. A possible match is not a finding; the brief checks the versions.
+app, is also a whole word of an app name, a bundle id or a formula name on this Mac. Apple's words are
+in every Apple bundle id, so an Apple entry matches on its product alone: one that names macOS (or OS
+X), Safari, WebKit, Xcode or Multiple Products is a possible match that says to compare with this
+Mac's macOS version, its apps and pending updates; one that names an Apple app installed here matches
+that app; one for iOS, iPadOS or watchOS alone is no match. A possible match is not a finding; the
+brief checks the versions.
 
 ### The session-start note
 

@@ -107,23 +107,40 @@ class KevStudyTest(ScanCase):
         third = self.scan(now=NOW + timedelta(days=2))
         self.assertEqual(third["new_kev"], [])
 
-    def test_a_possible_match_needs_a_distinctive_whole_word_and_apple_entries_point_at_macos(self):
+    def test_a_possible_match_needs_a_distinctive_whole_word_and_an_apple_entry_software_for_this_mac(self):
         self.mac.respond("brew", "list --formula --versions", out="bats-core 1.11.0\nexamplelib 1.0.0\n")
         self.mac.add_app("Widget Viewer", "com.widgetco.viewer", "9.0")
+        self.mac.add_app("Pages", "com.apple.iWork.Pages", "14.0")
+        self.mac.add_app("Numbers Helper", "com.example.numbers", "1.0")
+        apple_software = "macOS, Safari, WebKit or Xcode (compare with this Mac's macOS version, its apps and pending updates)"
         self.feeds.kev([
             kev_entry("CVE-2099-0421", "Drupal", "Core", "2026-11-19"),
             kev_entry("CVE-2099-0422", "WidgetCo", "Viewer Server", "2026-11-19"),
             kev_entry("CVE-2099-0423", "Apple", "Multiple Products", "2026-11-19"),
             kev_entry("CVE-2099-0424", "Exa", "Web App", "2026-11-19"),
             kev_entry("CVE-2099-0425", "Examplelibs", "Tools", "2026-11-19"),
+            kev_entry("CVE-2099-0426", "Apple", "iOS and iPadOS", "2026-11-19"),
+            kev_entry("CVE-2099-0427", "Apple", "iOS, iPadOS, and watchOS", "2026-11-19"),
+            kev_entry("CVE-2099-0428", "Apple", "Safari", "2026-11-19"),
+            kev_entry("CVE-2099-0429", "Apple", "Pages", "2026-11-19"),
+            kev_entry("CVE-2099-0430", "Apple", "Numbers", "2026-11-19"),
+            kev_entry("CVE-2099-0431", "Apple", "OS X", "2026-11-19"),
+            kev_entry("CVE-2099-0432", "Apple", "iOS, iPadOS, and macOS", "2026-11-19"),
         ])
 
         doc = self.scan()
 
         self.assertEqual([(e["cveID"], e["possible_match"], e["matched_on"]) for e in doc["new_kev"]], [
+            ("CVE-2099-0432", True, [apple_software]),
+            ("CVE-2099-0431", True, [apple_software]),
+            ("CVE-2099-0430", False, []),
+            ("CVE-2099-0429", True, ["app:Pages"]),
+            ("CVE-2099-0428", True, [apple_software]),
+            ("CVE-2099-0427", False, []),
+            ("CVE-2099-0426", False, []),
             ("CVE-2099-0425", False, []),
             ("CVE-2099-0424", False, []),
-            ("CVE-2099-0423", True, ["macOS (compare with this Mac's macOS version and pending updates)"]),
+            ("CVE-2099-0423", True, [apple_software]),
             ("CVE-2099-0422", True, ["app:Widget Viewer"]),
             ("CVE-2099-0421", False, []),
         ])

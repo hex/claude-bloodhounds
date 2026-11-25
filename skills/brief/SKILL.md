@@ -43,9 +43,10 @@ changes unless the user approves it here.
 4. Go through "New in KEV" (`new_kev`). An entry with `possible_match` only means a distinctive word of
    its vendor or product also names an app or formula here (`matched_on`). Check each: the installed
    version is in `snapshot.json` (`apps[].version`, `brew.installed[].version`); compare it with the
-   version that fixes the CVE. Apple's entries match macOS: compare the fixed macOS version with
-   `os.product_version` and `pending_updates`. Say which matches are real, which are not, and which
-   you could not verify and why.
+   version that fixes the CVE. An Apple entry matches only when its product names macOS (or OS X),
+   Safari, WebKit, Xcode or Multiple Products, or an Apple app installed here: compare the fixed macOS
+   version with `os.product_version` and `pending_updates`, and an app's fixed version with its
+   `apps[].version`. Say which matches are real, which are not, and which you could not verify and why.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before
    changing Remote Login, Screen Sharing or Remote Management: the organisation may rely on them.
 6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose `formula.upgrade_to` holds a

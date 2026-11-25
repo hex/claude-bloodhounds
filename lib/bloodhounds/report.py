@@ -243,7 +243,8 @@ def render(doc, snapshot):
     lines += ["", "## New in KEV", ""]
     if doc["new_kev"]:
         lines += ["Entries CISA added since the last scan saw the catalog. A possible match means a distinctive word of "
-                  "the vendor or product also names an app or formula here, or, for Apple, that the entry concerns macOS; "
+                  "the vendor or product also names an app or formula here, or, for Apple, that the product names macOS, Safari, "
+                  "WebKit, Xcode, Multiple Products or an Apple app installed here; "
                   "it is not a finding until the versions are checked.", ""]
         rows = ["{} | added {} | {} | {} | {}".format(
             e["cveID"], e["dateAdded"], e["vendorProject"], e["product"],

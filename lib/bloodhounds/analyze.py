@@ -19,7 +19,9 @@ GENERIC_WORDS = frozenset((
     "components", "engine", "runtime", "agent", "http", "https", "internet",
 ))
 DISTINCTIVE_LENGTH = 4
-APPLE_MATCH = "macOS (compare with this Mac's macOS version and pending updates)"
+# An Apple entry whose product names one of these, or Apple's "Multiple Products", concerns software every Mac has.
+APPLE_MAC_PRODUCTS = ("macos", "os x", "safari", "webkit", "xcode", "multiple products")
+APPLE_MATCH = "macOS, Safari, WebKit or Xcode (compare with this Mac's macOS version, its apps and pending updates)"
 
 # brew vulns severity of an advisory that has a fixed version. Without a fix it is low; in KEV it is critical.
 SEVERITY_WITH_FIX = {"CRITICAL": "high", "HIGH": "high", "MEDIUM": "medium", "MODERATE": "medium", "LOW": "low"}
@@ -355,26 +357,36 @@ def words(text):
 
 
 def match_haystack(snapshot):
-    """Each app and formula on this Mac with the words of its names."""
-    haystack = [("app:" + a["name"], words(a["name"]) | words(a["bundle_id"])) for a in snapshot["apps"]]
+    """Each app and formula on this Mac with the words of its names, and whether it is one of Apple's apps."""
+    haystack = [("app:" + a["name"], words(a["name"]) | words(a["bundle_id"]), a["bundle_id"].startswith("com.apple."))
+                for a in snapshot["apps"]]
     brew = snapshot["brew"]
     if brew["present"]:
         names = {i["name"] for i in brew["installed"] or []}
         names.update(f["formula"] for f in (brew["vulns"] or {}).get("findings", []))
-        haystack += [("formula:" + n, words(n)) for n in sorted(names)]
+        haystack += [("formula:" + n, words(n), False) for n in sorted(names)]
     return haystack
+
+
+def distinctive(text):
+    return {w for w in words(text) if len(w) >= DISTINCTIVE_LENGTH and w not in GENERIC_WORDS}
 
 
 def matched_on(entry, haystack):
     """What on this Mac shares a distinctive whole word with the entry's vendor or product.
 
-    Apple's entries concern macOS, and Apple's words are in every Apple bundle id, so they point at macOS instead.
+    Apple's words are in every Apple bundle id, so an Apple entry matches on its product alone. One that names macOS
+    (or OS X), Safari, WebKit, Xcode or Multiple Products points at APPLE_MATCH, one that names an Apple app installed
+    here points at that app, and one for iOS, iPadOS or watchOS alone matches nothing.
     """
     if entry["vendorProject"].strip().lower() == "apple":
-        return [APPLE_MATCH]
-    wanted = {w for w in words(entry["vendorProject"]) | words(entry["product"])
-              if len(w) >= DISTINCTIVE_LENGTH and w not in GENERIC_WORDS}
-    return [label for label, found in haystack if wanted & found][:MATCHES_PER_ENTRY]
+        product = " ".join(re.findall(r"[a-z0-9]+", entry["product"].lower()))
+        if any(re.search(r"\b{}\b".format(name), product) for name in APPLE_MAC_PRODUCTS):
+            return [APPLE_MATCH]
+        wanted = distinctive(entry["product"])
+        return [label for label, found, apple in haystack if apple and wanted & found][:MATCHES_PER_ENTRY]
+    wanted = distinctive(entry["vendorProject"]) | distinctive(entry["product"])
+    return [label for label, found, _ in haystack if wanted & found][:MATCHES_PER_ENTRY]
 
 
 def kev_study(kev, previous, snapshot, now):
