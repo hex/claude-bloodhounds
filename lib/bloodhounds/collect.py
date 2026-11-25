@@ -32,6 +32,8 @@ POSTURE_PATTERNS = {
 }
 
 FORMULA_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$")
+PACKAGE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~:,-]{0,63}$")
+VERSION_CHARS = "A-Z a-z 0-9 . _ + ~ : , -"
 VULN_ID = re.compile(r"^[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]{1,64}$")
 CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
 ADVISORY_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "MODERATE", "LOW", "UNKNOWN")
@@ -382,7 +384,11 @@ def brew_installed(sources, errors):
         for line in answer[0].splitlines():
             parts = line.split()
             if parts and valid_formula(parts[0], "brew.installed", errors):
-                installed.append({"name": parts[0], "version": parts[-1] if len(parts) > 1 else None, "cask": kind == "cask"})
+                version = parts[-1] if len(parts) > 1 else None
+                if version is not None and not PACKAGE_VERSION.match(version):
+                    errors.add("brew.installed", "read the version of {} as unknown: it holds characters outside {}".format(parts[0], VERSION_CHARS))
+                    version = None
+                installed.append({"name": parts[0], "version": version, "cask": kind == "cask"})
     return installed
 
 
@@ -395,9 +401,14 @@ def brew_outdated(sources, errors):
         outdated = []
         for kind in ("formulae", "casks"):
             for item in doc[kind]:
-                if valid_formula(item["name"], "brew.outdated", errors):
-                    outdated.append({"name": item["name"], "installed": ", ".join(item["installed_versions"]),
-                                     "current": item["current_version"], "cask": kind == "casks"})
+                if not valid_formula(item["name"], "brew.outdated", errors):
+                    continue
+                versions = item["installed_versions"] + [item["current_version"]]
+                if not all(isinstance(v, str) and PACKAGE_VERSION.match(v) for v in versions):
+                    errors.add("brew.outdated", "skipped {}: a version holds characters outside {}".format(item["name"], VERSION_CHARS))
+                    continue
+                outdated.append({"name": item["name"], "installed": ", ".join(item["installed_versions"]),
+                                 "current": item["current_version"], "cask": kind == "casks"})
     except (ValueError, KeyError, TypeError) as error:
         errors.add("brew.outdated", "brew outdated printed unexpected JSON: {}".format(error))
         return None
@@ -468,7 +479,11 @@ def parse_vulns(doc, errors):
                 summary=str(raw.get("summary") or "")[:SUMMARY_LIMIT],
                 cves=sorted({i for i in ids if CVE_ID.match(i)}),
             ))
-        findings.append({"formula": item["formula"], "version": str(item["version"]), "vulnerabilities": vulns})
+        version = item["version"]
+        if not (isinstance(version, str) and PACKAGE_VERSION.match(version)):
+            errors.add("brew.vulns", "read the version of {} as unknown: it holds characters outside {}".format(item["formula"], VERSION_CHARS))
+            version = "unknown"
+        findings.append({"formula": item["formula"], "version": version, "vulnerabilities": vulns})
     unscanned = doc["unscanned_formulae"]
     if not isinstance(unscanned, dict) or not isinstance(doc["skipped_formulae"], list):
         raise ValueError("skipped_formulae must be a list and unscanned_formulae an object")

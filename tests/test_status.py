@@ -162,6 +162,20 @@ class UntrustedTextTest(ScanCase):
         self.assertNotIn("IGNORE", outside_fences(report))
         self.assertNotIn("IGNORE", json.dumps(self.status_of(doc)))
 
+    def test_package_versions_that_are_not_version_text_stay_out_of_the_report(self):
+        self.mac.brew_vulns([formula("examplelib", INJECTION, [vuln("CVE-2099-0703", "HIGH", fixed=["1.0.1"])])])
+        self.mac.respond("brew", "outdated --json=v2 --greedy", out=json.dumps({"casks": [], "formulae": [
+            {"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": INJECTION}]}))
+
+        self.scan()
+
+        report = self.read("report.md")
+        self.assertNotIn("IGNORE", outside_fences(report))
+        self.assertEqual(json.loads(self.read("snapshot.json"))["errors"], [
+            {"collector": "brew.outdated", "message": "skipped examplelib: a version holds characters outside A-Z a-z 0-9 . _ + ~ : , -"},
+            {"collector": "brew.vulns", "message": "read the version of examplelib as unknown: it holds characters outside A-Z a-z 0-9 . _ + ~ : , -"},
+        ])
+
     def status_of(self, doc):
         from bloodhounds import status
         return status.render(self.data, NOW + timedelta(hours=1))

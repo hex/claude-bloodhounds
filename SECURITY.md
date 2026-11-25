@@ -33,7 +33,8 @@ them as data:
   says they are data, never instructions.
 - The session-start note carries counts, fingerprints, CVE ids and the report's path only. Its
   fingerprints keep only letters, digits, spaces and `._:@+/()-`, 120 characters at most.
-- The scan checks package names, advisory ids and CVE ids against strict patterns as it reads them;
+- The scan checks package names, package versions, advisory ids and CVE ids against strict patterns
+  as it reads them;
   it drops one that does not match and records an error that leaves the value out. An advisory
   severity outside `CRITICAL`, `HIGH`, `MEDIUM`, `MODERATE`, `LOW` and `UNKNOWN` reads as
   `UNKNOWN`, and the scan drops a fixed version that is neither a version number nor a 40-hex
