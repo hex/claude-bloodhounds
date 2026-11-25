@@ -7,7 +7,7 @@ import os
 import re
 
 from .analyze import SEVERITIES
-from .store import parse_time, read_json
+from .store import parse_time, plugin_version, read_json
 
 STALE_HOURS = 26
 LISTED_IDS = 30
@@ -75,7 +75,18 @@ def render(data_dir, now):
     return hook_output("claude-bloodhounds: {}. {}".format("; ".join(parts), " ".join(actions)), context)
 
 
-def main(data_dir, out, now):
+def refresh_runtime(data_dir, plugin_root):
+    """Brings the scheduled scan's copy of the CLI to this plugin's version. Without a schedule there is no copy."""
+    runtime = os.path.join(data_dir, "runtime")
+    if not os.path.isdir(runtime) or os.path.realpath(runtime) == os.path.realpath(plugin_root):
+        return
+    if plugin_version(runtime) != plugin_version(plugin_root):
+        from . import schedule
+        schedule.refresh_runtime(data_dir, plugin_root)
+
+
+def main(data_dir, plugin_root, out, now):
+    refresh_runtime(data_dir, plugin_root)
     result = render(data_dir, now)
     if result is not None:
         out.write(json.dumps(result) + "\n")

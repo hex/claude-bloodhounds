@@ -54,6 +54,14 @@ def read_json(path):
         raise DataError("bloodhounds: {} is not valid JSON: {}".format(path, error))
 
 
+def plugin_version(root):
+    manifest = os.path.join(root, ".claude-plugin", "plugin.json")
+    doc = read_json(manifest)
+    if doc is None:
+        raise DataError("bloodhounds: {} is missing".format(manifest))
+    return doc["version"]
+
+
 def write_text(path, text):
     """Writes the file whole or not at all: a reader never sees half of it."""
     partial = "{}.{}.partial".format(path, os.getpid())

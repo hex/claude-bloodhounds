@@ -4,6 +4,8 @@ import sys
 
 from .store import DataError, ScanBusy, UsageError, data_dir, utc_now
 
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 USAGE = """usage: bloodhounds scan
        bloodhounds status
        bloodhounds suppress FINGERPRINT --reason TEXT --days N
@@ -48,9 +50,14 @@ def main(argv, environ):
             if args:
                 raise UsageError(USAGE)
             from . import status
-            return status.main(data_dir(environ), sys.stdout, utc_now())
+            return status.main(data_dir(environ), PLUGIN_ROOT, sys.stdout, utc_now())
         if command == "suppress":
             return suppress_command(args, environ)
+        if command == "schedule" and len(args) == 1 and args[0] in ("install", "uninstall", "status"):
+            from . import schedule
+            action = getattr(schedule, args[0])
+            print("bloodhounds: " + action(data_dir(environ), PLUGIN_ROOT, os.path.expanduser("~"), schedule.LAUNCHCTL, os.getuid()))
+            return 0
         raise UsageError(USAGE)
     except UsageError as error:
         print(error, file=sys.stderr)
