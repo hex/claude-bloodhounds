@@ -23,5 +23,8 @@
         ]
       }
     ]
-  }
+  },
+  "modules": [
+    "../mods/bloodhounds-band/hooks/register.tsx"
+  ]
 }

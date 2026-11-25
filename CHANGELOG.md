@@ -4,6 +4,11 @@ Notable changes to claude-bloodhounds, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow
 `YYYY.M.BUILD`, and `BUILD` resets each month.
 
+## Unreleased
+
+### Added
+- A row above the prompt with the last scan's open findings by severity, the new findings and new Known Exploited Vulnerabilities (KEV) entries, and the scan's age. Brief runs `/claude-bloodhounds:brief`, and Scan runs `/claude-bloodhounds:scan` when there is no report yet.
+
 ## 2026.11.1
 
 ### Added

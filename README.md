@@ -41,6 +41,7 @@ claude --plugin-dir ./claude-bloodhounds
 ## What you get
 
 - A note at session start when there are new findings, new KEV entries, or no recent scan.
+- A row above the prompt with the open findings, what is new and how old the scan is.
 - The `scan`, `brief` and `schedule` skills.
 - An optional daily scan at 09:00 and at login, as a LaunchAgent in your user account.
 - A guard that blocks commands that switch off FileVault, System Integrity Protection (SIP),
@@ -161,6 +162,24 @@ Claude then gets, in about 800 characters at most:
 
 When the findings do not fit, it says how many more the report has. Advisory text never goes into
 the note.
+
+## The band above the prompt
+
+A row above the prompt shows the last scan: open findings by severity, how many are new, the new
+KEV entries and their possible matches, and how many hours ago the scan ran.
+
+```
+bloodhounds 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ]
+```
+
+The label is in Claude Code's red. A critical count shows in bold, and the age turns yellow once
+the scan is over 26 h old. Brief runs `/claude-bloodhounds:brief`. With no report yet the row says
+so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
+written in another schema, the row says why.
+
+It checks `findings.json` once a minute and reads it again only when the file changed, so a
+scheduled scan shows up within a minute. It never scans and never shows advisory text. The band is
+a Claude Code mod, in `mods/bloodhounds-band/`.
 
 ## The brief
 
