@@ -7,6 +7,9 @@ import stat
 from datetime import datetime, timezone
 
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
+ACL_TYPE_EXTENDED = 0x00000100
+ACL_FIRST_ENTRY = 0
 
 
 class UsageError(Exception):
@@ -40,7 +43,8 @@ def home_relative(path, home):
 
 
 def make_private(path):
-    """The daily scan runs code from the data folder, so it must be a folder of this user's that no one else can write."""
+    """The daily scan runs code from the data folder, so it must be a folder of this user's that no one else can reach:
+    mode 0700 and no access control list, which chmod leaves in place."""
     info = os.stat(path)
     if info.st_uid != os.getuid():
         raise UsageError(
@@ -48,6 +52,35 @@ def make_private(path):
             "so it must be yours: set BLOODHOUNDS_DATA_DIR to a folder you own.".format(path, info.st_uid, os.getuid()))
     if stat.S_IMODE(info.st_mode) != 0o700:
         os.chmod(path, 0o700)
+    if has_acl(path):
+        import subprocess
+        cleared = subprocess.run(["/bin/chmod", "-N", path], capture_output=True, text=True)
+        if has_acl(path):
+            raise UsageError(
+                "bloodhounds: the data folder {} keeps access control list entries after chmod -N, which said: {}. The "
+                "daily scan runs code from it, so no one else may have access: remove them, or set BLOODHOUNDS_DATA_DIR "
+                "to another folder.".format(path, (cleared.stderr or cleared.stdout).strip() or "nothing"))
+
+
+def has_acl(path):
+    """Whether the file has access control list entries, read with acl_get_file(3)."""
+    import ctypes
+    libsystem = ctypes.CDLL(LIBSYSTEM, use_errno=True)
+    libsystem.acl_get_file.argtypes = (ctypes.c_char_p, ctypes.c_int)
+    libsystem.acl_get_file.restype = ctypes.c_void_p
+    libsystem.acl_get_entry.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))
+    libsystem.acl_free.argtypes = (ctypes.c_void_p,)
+    acl = libsystem.acl_get_file(os.fsencode(path), ACL_TYPE_EXTENDED)
+    if not acl:
+        code = ctypes.get_errno()
+        if code == errno.ENOENT:
+            return False
+        raise UsageError("bloodhounds: cannot read the access control list of {}: {}".format(path, os.strerror(code)))
+    try:
+        entry = ctypes.c_void_p()
+        return libsystem.acl_get_entry(acl, ACL_FIRST_ENTRY, ctypes.byref(entry)) == 0
+    finally:
+        libsystem.acl_free(acl)
 
 
 def utc_now():

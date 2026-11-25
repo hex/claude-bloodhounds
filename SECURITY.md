@@ -97,6 +97,7 @@ of the command data; the shell runs none of it either.
 ## Local data
 
 The data folder holds what the scan collected, including app names, open ports and package versions,
-and never leaves the Mac. Every command sets it to mode 0700 and writes its files with mode 0600.
-The daily scan runs the copy of the plugin's code in it, so a command refuses a data folder that
-belongs to another user and exits 2.
+and never leaves the Mac. Every command sets it to mode 0700, removes any access control list (ACL)
+entries from it with `chmod -N`, and writes its files with mode 0600. The daily scan runs the copy
+of the plugin's code in it, so a command exits 2 when the data folder belongs to another user or
+keeps an ACL entry that `chmod -N` could not remove.
