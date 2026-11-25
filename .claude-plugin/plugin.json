@@ -20,5 +20,11 @@
     "patch",
     "audit",
     "hardening"
-  ]
+  ],
+  "network": {
+    "hosts": [
+      "www.cisa.gov",
+      "api.first.org"
+    ]
+  }
 }

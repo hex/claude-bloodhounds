@@ -108,13 +108,15 @@ fallback to the last scores.
 ### The diff and suppressions
 
 Each finding is new, unchanged or suppressed against the previous scan, and the report lists the
-ones that resolved. To hide an accepted risk for a while:
+ones that resolved. To hide an accepted risk for a while, accept the brief's offer to suppress it, or
+run:
 
 ```bash
-bloodhounds suppress sharing:remote_login --reason "used for backups" --days 30
+BLOODHOUNDS_DATA_DIR=<data folder> <plugin folder>/bin/bloodhounds suppress sharing:remote_login --reason "used for backups" --days 30
 ```
 
-The fingerprint must be in the last scan, and the days run from 1 to 365. A suppressed finding stays
+The fingerprint must be in the last scan, and the days run from 1 to 365. The scan applies it, so the
+session-start note stops counting the finding after the next scan. A suppressed finding stays
 in the report under Suppressed, never counts as new, and comes back as new when the suppression
 expires.
 
