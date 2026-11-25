@@ -163,7 +163,7 @@ async function start($: Parameters<TestBody>[0]) {
 }
 
 // 'error' is Claude Code's red and 'warning' its yellow, theme keys that follow light and dark themes.
-const LABEL: Seen = { text: 'bloodhounds', color: 'error', weight: 'bold', dimColor: undefined }
+const LABEL: Seen = { text: '◉ bloodhounds', color: 'error', weight: 'bold', dimColor: undefined }
 
 // The report's whole line, which holds its styled parts and is cut at its end on a narrow terminal.
 function line(text: string): Seen {
@@ -238,13 +238,13 @@ test('a new scan written while the session runs shows on the next poll', async (
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
   await start($)
-  expect((await bandNow($)).map(t => t.text)).toEqual(['bloodhounds', 'no scan yet'])
+  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', 'no scan yet'])
 
   write(findings({ new_kev: [] }))
   await clock.advance(MINUTE_MS)
 
   expect((await bandNow($)).slice(0, 2).map(t => t.text)).toEqual([
-    'bloodhounds',
+    '◉ bloodhounds',
     '16 high · 72 medium · 27 low · 3 info open · 118 new · scanned 0 h ago',
   ])
 })
@@ -273,7 +273,7 @@ test('findings.json of another schema is refused with what to do, never read as 
   await start($)
 
   expect((await bandNow($)).map(t => t.text)).toEqual([
-    'bloodhounds',
+    '◉ bloodhounds',
     'cannot read findings.json: it is schema 1, and this version reads only schema 2. Delete it and scan again',
   ])
 })
@@ -297,7 +297,7 @@ test('BLOODHOUNDS_DATA_DIR wins over the plugin data folder, as it does for the 
   write(findings())
   await start($)
 
-  expect((await bandNow($)).map(t => t.text)).toEqual(['bloodhounds', 'no scan yet'])
+  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', 'no scan yet'])
 })
 
 test('the band yields to a survey', async ($, on) => {

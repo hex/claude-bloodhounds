@@ -17,6 +17,8 @@ export const BRIEF_COMMAND = 'claude-bloodhounds:brief'
 export const SCAN_COMMAND = 'claude-bloodhounds:scan'
 export const PANE_COMMAND = 'bloodhounds'
 export const PANE_ID = 'bloodhounds'
+// The band's mark: a plain Unicode symbol, which every terminal font draws.
+const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
 const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-1' })
@@ -41,7 +43,7 @@ export const register: Register = on => {
     const label = (
       <Box flexShrink={0}>
         <Text color={RED} weight="bold">
-          bloodhounds
+          {SYMBOL} bloodhounds
         </Text>
       </Box>
     )
