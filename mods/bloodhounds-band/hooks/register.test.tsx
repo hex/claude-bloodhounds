@@ -24,8 +24,8 @@ type Doc = Record<string, unknown>
 const NVD = 'https://nvd.nist.gov/vuln/detail/'
 const APPLE = 'https://support.apple.com/en-us/100100'
 
-// What bloodhounds brief --json prints for the machine tests/test_brief.py builds: Remote Login on, a pending macOS
-// update, examplelib upgradable, otherlib with no newer version, one CVE in both, one possible KEV match.
+// bloodhounds brief --json output shaped as lib/bloodhounds/brief.py prints it: Remote Login on, a pending macOS update,
+// the firewall off, examplelib upgradable, otherlib in KEV with no newer version, one CVE in both, one possible KEV match.
 const BRIEF = {
   version: 1,
   generated_at: '2026-11-25T11:00:00Z',
@@ -406,6 +406,22 @@ test('a failing brief --json shows its error in the pane, and the band still sho
     'bloodhounds brief --json failed: bloodhounds: findings.json is not a schema 2 file',
   ])
   expect((await bandNow($))[1]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+})
+
+test('a brief read that failed is tried again on the next poll, with no new scan', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  const good = state.brief
+  state.brief = { exitCode: 1, stdout: '', stderr: 'bloodhounds: the data folder is busy\n' }
+  write(findings())
+  await start($)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: bloodhounds: the data folder is busy'])
+
+  state.brief = good
+  await clock.advance(MINUTE_MS)
+
+  expect(seen(await paneNow($), 'Fix first')?.text).toBe('Fix first')
+  expect(state.runs.length).toBe(2)
 })
 
 test('brief output of another version, or with a link that is not https, is refused naming what is wrong', async ($, on) => {

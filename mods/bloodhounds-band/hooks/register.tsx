@@ -15,6 +15,8 @@ const POLL_MS = 60_000
 const BRIEF_TIMEOUT_MS = 30_000
 export const BRIEF_COMMAND = 'claude-bloodhounds:brief'
 export const SCAN_COMMAND = 'claude-bloodhounds:scan'
+// The hooks spell the command out: claude plugin validate counts a command.run hook as answering its own command only
+// when the registration and the matcher name it literally.
 export const PANE_COMMAND = 'bloodhounds'
 export const PANE_ID = 'bloodhounds'
 // The band's mark: a plain Unicode symbol, which every terminal font draws.
@@ -114,7 +116,7 @@ export const register: Register = on => {
     })
   })
 
-  on('command.run', { command: PANE_COMMAND }, async $ => {
+  on('command.run', { command: 'bloodhounds' }, async $ => {
     try {
       return { text: await openPane($) }
     } catch (error) {
@@ -123,7 +125,7 @@ export const register: Register = on => {
   })
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: PANE_COMMAND, description: "Open the bloodhounds pane: the last scan's brief, with links" })
+    await $.command.register({ name: 'bloodhounds', description: "Open the bloodhounds pane: the last scan's brief, with links" })
     let dir: string
     let root: string
     try {
@@ -175,6 +177,9 @@ export const register: Register = on => {
           readMtimeMs = mtimeMs
           report = undefined
           report = parseFindings(await $.fs.read(findings))
+          brief = await readBrief()
+        } else if (brief?.kind === 'failed') {
+          // A failure can pass (a timeout, a busy data folder), so the next poll tries again.
           brief = await readBrief()
         }
       } catch (error) {
