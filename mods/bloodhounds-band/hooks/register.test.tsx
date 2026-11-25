@@ -146,7 +146,7 @@ function world(on: On, env: Record<string, string> = {}) {
   return { state, write }
 }
 
-type Seen = { text: string; color?: unknown; weight?: unknown; dimColor?: unknown; backgroundColor?: unknown }
+type Seen = { text: string; color?: unknown; weight?: unknown; dimColor?: unknown; italic?: unknown; backgroundColor?: unknown }
 
 // The band's texts as drawn now, left to right, with the props that colour them; the engine's own row is left out.
 async function bandNow($: Parameters<TestBody>[0], surface: 'terminal' | 'desktop' = 'terminal', props: Doc = {}): Promise<Seen[]> {
@@ -155,7 +155,7 @@ async function bandNow($: Parameters<TestBody>[0], surface: 'terminal' | 'deskto
   await ui.unmount()
   return texts
     .filter(t => t.text !== 'engine')
-    .map(t => ({ text: t.text, color: t.props.color, weight: t.props.weight, dimColor: t.props.dimColor }))
+    .map(t => ({ text: t.text, color: t.props.color, weight: t.props.weight, dimColor: t.props.dimColor, italic: t.props.italic }))
 }
 
 async function start($: Parameters<TestBody>[0]) {
@@ -200,7 +200,7 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
       { text: ' info', color: undefined, weight: undefined, dimColor: true },
       { text: ' open', color: undefined, weight: undefined, dimColor: true },
       { text: ' · 118 new', color: undefined, weight: 'bold', dimColor: undefined },
-      { text: ' · 2 new KEV entries (1 possible match)', color: undefined, weight: 'bold', dimColor: false },
+      { text: ' · 2 new KEV entries (1 possible match)', color: undefined, weight: 'bold', dimColor: false, italic: true },
       { text: ' · scanned 3 h ago', color: undefined, weight: undefined, dimColor: true },
     ])
   }

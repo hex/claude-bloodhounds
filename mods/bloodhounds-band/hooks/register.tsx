@@ -91,7 +91,7 @@ export const register: Register = on => {
             {shown.open.length === 0 ? null : <Text dimColor>{' open'}</Text>}
             {shown.newFindings > 0 ? <Text weight="bold">{` · ${shown.newFindings} new`}</Text> : null}
             {shown.newKev > 0 ? (
-              <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0}>
+              <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0} italic>
                 {` · ${plural(shown.newKev, 'new KEV entry', 'new KEV entries')} (${plural(shown.kevMatches, 'possible match', 'possible matches')})`}
               </Text>
             ) : null}
