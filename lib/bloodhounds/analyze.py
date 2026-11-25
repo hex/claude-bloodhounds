@@ -10,6 +10,16 @@ from .store import format_time, parse_time
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 FIRST_RUN_KEV_DAYS = 7
 MATCHES_PER_ENTRY = 10
+# A KEV vendor or product word names something on this Mac only when it has 4 letters or more and is not one of these.
+GENERIC_WORDS = frozenset((
+    "core", "server", "client", "app", "apps", "application", "applications", "web", "framework", "system", "systems",
+    "platform", "service", "services", "suite", "series", "manager", "management", "tool", "tools", "library",
+    "project", "product", "products", "multiple", "software", "plugin", "module", "edition", "enterprise", "desktop",
+    "mobile", "cloud", "network", "data", "center", "open", "source", "utility", "utilities", "component",
+    "components", "engine", "runtime", "agent", "http", "https", "internet",
+))
+DISTINCTIVE_LENGTH = 4
+APPLE_MATCH = "macOS (compare with this Mac's macOS version and pending updates)"
 
 # brew vulns severity of an advisory that has a fixed version. Without a fix it is low; in KEV it is critical.
 SEVERITY_WITH_FIX = {"CRITICAL": "high", "HIGH": "high", "MEDIUM": "medium", "MODERATE": "medium", "LOW": "low"}
@@ -269,27 +279,31 @@ def mark_status(found, previous, suppressions, now):
             for fp, old in sorted(before.items()) if fp not in current]
 
 
+def words(text):
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
 def match_haystack(snapshot):
-    haystack = [("app:" + a["name"], (a["name"].lower(), a["bundle_id"].lower())) for a in snapshot["apps"]]
+    """Each app and formula on this Mac with the words of its names."""
+    haystack = [("app:" + a["name"], words(a["name"]) | words(a["bundle_id"])) for a in snapshot["apps"]]
     brew = snapshot["brew"]
     if brew["present"]:
         names = {i["name"] for i in brew["installed"] or []}
         names.update(f["formula"] for f in (brew["vulns"] or {}).get("findings", []))
-        haystack += [("formula:" + n, (n.lower(),)) for n in sorted(names)]
+        haystack += [("formula:" + n, words(n)) for n in sorted(names)]
     return haystack
 
 
 def matched_on(entry, haystack):
-    hits = []
-    for value in (entry["vendorProject"], entry["product"]):
-        term = value.strip().lower()
-        if len(term) < 3:
-            continue
-        pattern = re.compile(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])")
-        for label, texts in haystack:
-            if label not in hits and any(pattern.search(t) for t in texts):
-                hits.append(label)
-    return hits[:MATCHES_PER_ENTRY]
+    """What on this Mac shares a distinctive whole word with the entry's vendor or product.
+
+    Apple's entries concern macOS, and Apple's words are in every Apple bundle id, so they point at macOS instead.
+    """
+    if entry["vendorProject"].strip().lower() == "apple":
+        return [APPLE_MATCH]
+    wanted = {w for w in words(entry["vendorProject"]) | words(entry["product"])
+              if len(w) >= DISTINCTIVE_LENGTH and w not in GENERIC_WORDS}
+    return [label for label, found in haystack if wanted & found][:MATCHES_PER_ENTRY]
 
 
 def kev_study(kev, previous, snapshot, now):

@@ -107,6 +107,27 @@ class KevStudyTest(ScanCase):
         third = self.scan(now=NOW + timedelta(days=2))
         self.assertEqual(third["new_kev"], [])
 
+    def test_a_possible_match_needs_a_distinctive_whole_word_and_apple_entries_point_at_macos(self):
+        self.mac.respond("brew", "list --formula --versions", out="bats-core 1.11.0\nexamplelib 1.0.0\n")
+        self.mac.add_app("Widget Viewer", "com.widgetco.viewer", "9.0")
+        self.feeds.kev([
+            kev_entry("CVE-2099-0421", "Drupal", "Core", "2026-11-19"),
+            kev_entry("CVE-2099-0422", "WidgetCo", "Viewer Server", "2026-11-19"),
+            kev_entry("CVE-2099-0423", "Apple", "Multiple Products", "2026-11-19"),
+            kev_entry("CVE-2099-0424", "Exa", "Web App", "2026-11-19"),
+            kev_entry("CVE-2099-0425", "Examplelibs", "Tools", "2026-11-19"),
+        ])
+
+        doc = self.scan()
+
+        self.assertEqual([(e["cveID"], e["possible_match"], e["matched_on"]) for e in doc["new_kev"]], [
+            ("CVE-2099-0425", False, []),
+            ("CVE-2099-0424", False, []),
+            ("CVE-2099-0423", True, ["macOS (compare with this Mac's macOS version and pending updates)"]),
+            ("CVE-2099-0422", True, ["app:Widget Viewer"]),
+            ("CVE-2099-0421", False, []),
+        ])
+
     def test_an_entry_dated_after_today_does_not_hide_the_entries_added_before_it(self):
         self.feeds.kev([
             kev_entry("CVE-2099-0411", "Nobody", "Nothing Here", "2026-11-19"),

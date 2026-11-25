@@ -233,8 +233,9 @@ def render(doc, snapshot):
     lines += ["## Resolved since the last scan", ""] + resolved_lines(doc["resolved"])
     lines += ["", "## New in KEV", ""]
     if doc["new_kev"]:
-        lines += ["Entries CISA added since the last scan saw the catalog. A possible match means the vendor or product "
-                  "name appears in an app or formula name here; it is not a finding until the versions are checked.", ""]
+        lines += ["Entries CISA added since the last scan saw the catalog. A possible match means a distinctive word of "
+                  "the vendor or product also names an app or formula here, or, for Apple, that the entry concerns macOS; "
+                  "it is not a finding until the versions are checked.", ""]
         rows = ["{} | added {} | {} | {} | {}".format(
             e["cveID"], e["dateAdded"], e["vendorProject"], e["product"],
             "possible match: " + ", ".join(e["matched_on"]) if e["possible_match"] else "no match") for e in doc["new_kev"]]
