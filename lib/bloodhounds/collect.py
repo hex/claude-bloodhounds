@@ -12,6 +12,7 @@ import signal
 import subprocess
 from xml.parsers.expat import ExpatError
 
+from .feeds import CVE_ID
 from .store import SCHEMA, format_time
 
 ARD_FLAG = "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd"
@@ -38,7 +39,6 @@ FORMULA_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$")
 PACKAGE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~:,-]{0,63}$")
 VERSION_CHARS = "A-Z a-z 0-9 . _ + ~ : , -"
 VULN_ID = re.compile(r"^[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]{1,64}$")
-CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
 ADVISORY_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "MODERATE", "LOW", "UNKNOWN")
 FIX_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 FIXED_VERSION = re.compile(r"^v?[0-9][0-9A-Za-z]*(?:[._+~-][0-9A-Za-z]+){0,15}$")

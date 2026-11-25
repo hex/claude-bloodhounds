@@ -7,7 +7,7 @@ Claude reads: it names findings by this plugin's own titles, vulnerabilities by 
 import re
 
 from .analyze import SEVERITIES, rank, upgrade_counts
-from .feeds import ZERO_WIRE_PAGE
+from .feeds import CVE_ID, ZERO_WIRE_PAGE
 from .report import by_formula, cell
 from .status import STALE_HOURS
 from .store import home_relative, parse_time
@@ -17,7 +17,6 @@ NETWORK_KINDS = ("sharing", "listener")
 NOT_ACTIONS = ("brew-vuln", "brew-outdated", "coverage")
 # The start of the fix analyze.upgrade_advice gives a formula Homebrew has no newer version of.
 NO_NEWER = "Homebrew has no newer version"
-CVE_ID = re.compile(r"CVE-\d{4}-\d{4,}")
 FORMULA_NAME = re.compile(r"[a-z0-9][a-z0-9@._+-]*")
 APPLE_RELEASES = "https://support.apple.com/en-us/100100"
 SOURCES = (

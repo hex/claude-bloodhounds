@@ -26,11 +26,15 @@ ZERO_WIRE_LIMIT = 4 * 1024 * 1024
 EPSS_BATCH = 100
 TIMEOUT = 30
 USER_AGENT = "claude-bloodhounds"
-CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
+# \Z, not $, which also matches before a final newline; [0-9], not \d, which matches any script's digits.
+CVE_ID = re.compile(r"\ACVE-[0-9]{4}-[0-9]{4,}\Z")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-# Titles and tags are drawn in a terminal: a control character in either rejects the feed.
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+SLUG = re.compile(r"\A[a-z0-9]+(-[a-z0-9]+)*\Z")
+# Titles and tags are drawn in a terminal: a control character, or an invisible or direction-changing one, in either
+# rejects the feed.
+CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+ZERO_WIRE_MAX_BRIEFINGS = 200
+ZERO_WIRE_MAX_CVES = 100
 
 
 class FeedError(Exception):
@@ -50,7 +54,7 @@ def fetch_json(url, limit):
         raise FeedError("{} sent more than {} bytes".format(url, limit))
     try:
         return json.loads(body)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise FeedError("{} sent invalid JSON: {}".format(url, error))
 
 
@@ -167,7 +171,10 @@ def parse_zero_wire(doc):
         raise FeedError("the Zero Wire feed has no items list")
     if not doc["items"]:
         raise FeedError("the Zero Wire feed has no briefings")
+    if len(doc["items"]) > ZERO_WIRE_MAX_BRIEFINGS:
+        raise FeedError("the Zero Wire feed has more than {} briefings".format(ZERO_WIRE_MAX_BRIEFINGS))
     briefings = []
+    seen = set()
     for index, item in enumerate(doc["items"]):
         extra = item.get("_zero_wire") if isinstance(item, dict) else None
         if not isinstance(extra, dict):
@@ -176,6 +183,9 @@ def parse_zero_wire(doc):
         if not (isinstance(slug, str) and len(slug) <= 120 and SLUG.match(slug)):
             raise FeedError("Zero Wire item {} has an invalid slug".format(index))
         name = "Zero Wire item {} ({})".format(index, slug)
+        if slug in seen:
+            raise FeedError("{} repeats a slug".format(name))
+        seen.add(slug)
         if item.get("url") != ZERO_WIRE_PAGE + slug:
             raise FeedError("{} has a url other than {}".format(name, ZERO_WIRE_PAGE + slug))
         title = short_text(item.get("title"), 200)
@@ -184,6 +194,8 @@ def parse_zero_wire(doc):
         cves = extra.get("cves")
         if not (isinstance(cves, list) and all(isinstance(c, str) and CVE_ID.match(c) for c in cves)):
             raise FeedError("{} has an invalid CVE id".format(name))
+        if len(cves) > ZERO_WIRE_MAX_CVES:
+            raise FeedError("{} has more than {} CVE ids".format(name, ZERO_WIRE_MAX_CVES))
         tags = item.get("tags")
         if not (isinstance(tags, list) and len(tags) <= 40):
             raise FeedError("{} has an invalid tag list".format(name))

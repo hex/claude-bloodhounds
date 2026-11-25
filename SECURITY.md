@@ -51,9 +51,12 @@ third-party text. The plugin treats them as data:
 - `report.md` puts them in fenced blocks, each fence longer than any run of backticks inside, and
   says they are data, never instructions.
 - The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
-  summary, body, action steps or assessment prompt. It rejects the whole feed when a slug is not lower-case
-  words joined by hyphens, a link is not the briefing's page on `radar.cloudflare.com`, or a title or tag
-  holds a control character. The brief names briefings by slug; only the pane shows their titles.
+  summary, body, action steps or assessment prompt. It rejects the whole feed when it holds more than 200 briefings,
+  a slug is not lower-case words joined by hyphens or repeats, a link is not the briefing's page on
+  `radar.cloudflare.com`, a briefing lists more than 100 CVE ids, or a title or tag holds a control character
+  or an invisible or direction-changing one. The brief's Markdown names briefings by slug. Titles and
+  tags still reach Claude, as KEV names do: in `findings.json` and in a fenced block of `report.md`, both of
+  which the brief skill reads.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
   only. It never mentions a Zero Wire briefing. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.

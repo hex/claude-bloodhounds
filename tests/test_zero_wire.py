@@ -38,6 +38,14 @@ class ZeroWireFeedTest(ScanCase):
             (briefing("bad-cve", "Bad CVE", ["CVE-99-1"], ["Example"]), "Zero Wire item 0 (bad-cve) has an invalid CVE id"),
             (briefing("bad-tag", "Bad tag", [], ["Tab\there"]), "Zero Wire item 0 (bad-tag) has an invalid tag"),
             (briefing("bad-date", "Bad date", [], ["Example"], "2026-13-40"), "Zero Wire item 0 (bad-date) has an invalid last_reviewed"),
+            (briefing("newline\n", "Newline", [], ["Example"]), "Zero Wire item 0 has an invalid slug"),
+            (briefing("newline-cve", "Newline CVE", ["CVE-2099-0704\n"], ["Example"]), "Zero Wire item 0 (newline-cve) has an invalid CVE id"),
+            (briefing("wide-cve", "Wide CVE", ["CVE-2099-\u0661\u0662\u0663\u0664"], ["Example"]), "Zero Wire item 0 (wide-cve) has an invalid CVE id"),
+            (briefing("many-cves", "Many CVEs", ["CVE-2099-{}".format(1000 + n) for n in range(101)], ["Example"]),
+             "Zero Wire item 0 (many-cves) has more than 100 CVE ids"),
+            (dict(good, title="Good \u202egnp.exe"), "Zero Wire item 0 (good-one) has an invalid title"),
+            (briefing("bidi-tag", "Bidi tag", [], ["Zero\u200bwidth"]), "Zero Wire item 0 (bidi-tag) has an invalid tag"),
+            (good, "Zero Wire item 1 (good-one) repeats a slug"),
         )
         for hours, (item, error) in enumerate(rejected, start=1):
             with self.subTest(error=error):
@@ -50,6 +58,14 @@ class ZeroWireFeedTest(ScanCase):
         self.feeds.zero_wire([])
         doc = self.scan(now=NOW + timedelta(hours=40))
         self.assertEqual(doc["zero_wire"]["error"], "the Zero Wire feed has no briefings")
+        self.feeds.zero_wire([briefing("item-{}".format(n), "Item", [], ["Example"]) for n in range(201)])
+        doc = self.scan(now=NOW + timedelta(hours=41))
+        self.assertEqual(doc["zero_wire"]["error"], "the Zero Wire feed has more than 200 briefings")
+        self.feeds.routes["/zero-wire"] = (200, b"[" * 100000)
+        doc = self.scan(now=NOW + timedelta(hours=42))
+        self.assertEqual(doc["zero_wire"]["status"], "stale")
+        self.assertTrue(doc["zero_wire"]["error"].startswith("{} sent invalid JSON: ".format(self.feeds.url("/zero-wire"))),
+                        doc["zero_wire"]["error"])
 
     def test_cache_younger_than_20_hours_is_not_refetched(self):
         self.scan()

@@ -100,12 +100,12 @@ class BriefTest(ScanCase):
             {"formula": "examplelib", "version": "1.0.0", "url": "https://formulae.brew.sh/formula/examplelib",
              "severities": {"high": 1, "low": 1}, "worst": "high", "advisories": 2, "cves": 2, "kev": False,
              "top_epss": {"score": 0.04, "cve": "CVE-2099-0504", "url": NVD + "CVE-2099-0504"},
-             "upgrade_to": "1.0.3", "upgrade": "1 fixed by the upgrade, 1 fix unverified", "fix": None},
+             "upgrade_to": "1.0.3", "upgrade": "1 fixed by the upgrade, 1 fix unverified", "fix": None, "briefings": []},
             {"formula": "otherlib", "version": "2.0.0", "url": "https://formulae.brew.sh/formula/otherlib",
              "severities": {"medium": 1, "low": 1}, "worst": "medium", "advisories": 2, "cves": 1, "kev": False,
              "top_epss": {"score": 0.0123, "cve": "CVE-2099-0502", "url": NVD + "CVE-2099-0502"},
              "upgrade_to": None, "upgrade": None,
-             "fix": "Homebrew has no newer version of otherlib yet. Remove it if you do not need it."},
+             "fix": "Homebrew has no newer version of otherlib yet. Remove it if you do not need it.", "briefings": []},
         ])
         self.assertEqual(brief["shared"], [{"formulae": ["examplelib", "otherlib"], "cves": [{"cve": "CVE-2099-0502", "url": NVD + "CVE-2099-0502"}]}])
         self.assertEqual(brief["new_kev"], {"count": 1, "matches": [
