@@ -41,6 +41,11 @@ def main(argv, environ):
     try:
         if command == "scan":
             return scan_command(args, environ)
+        if command == "status":
+            if args:
+                raise UsageError(USAGE)
+            from . import status
+            return status.main(data_dir(environ), sys.stdout, utc_now())
         if command == "suppress":
             return suppress_command(args, environ)
         raise UsageError(USAGE)
