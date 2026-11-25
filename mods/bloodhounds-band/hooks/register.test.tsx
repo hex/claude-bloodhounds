@@ -180,17 +180,21 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
     expect(await bandNow($, surface)).toEqual([
       LABEL,
       line('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 3 h ago'),
-      { text: '16 high', color: 'error', weight: undefined, dimColor: undefined },
+      { text: '16 high', color: undefined, weight: undefined, dimColor: undefined },
       { text: '16', color: undefined, weight: 'bold', dimColor: undefined },
-      { text: ' · 72 medium', color: 'warning', weight: undefined, dimColor: undefined },
+      { text: ' high', color: 'error', weight: undefined, dimColor: undefined },
+      { text: ' · 72 medium', color: undefined, weight: undefined, dimColor: undefined },
       { text: ' · ', color: undefined, weight: undefined, dimColor: true },
       { text: '72', color: undefined, weight: 'bold', dimColor: undefined },
-      { text: ' · 27 low', color: undefined, weight: undefined, dimColor: true },
+      { text: ' medium', color: 'warning', weight: undefined, dimColor: undefined },
+      { text: ' · 27 low', color: undefined, weight: undefined, dimColor: undefined },
       { text: ' · ', color: undefined, weight: undefined, dimColor: true },
       { text: '27', color: undefined, weight: 'bold', dimColor: undefined },
-      { text: ' · 3 info', color: undefined, weight: undefined, dimColor: true },
+      { text: ' low', color: undefined, weight: undefined, dimColor: true },
+      { text: ' · 3 info', color: undefined, weight: undefined, dimColor: undefined },
       { text: ' · ', color: undefined, weight: undefined, dimColor: true },
       { text: '3', color: undefined, weight: 'bold', dimColor: undefined },
+      { text: ' info', color: undefined, weight: undefined, dimColor: true },
       { text: ' open', color: undefined, weight: undefined, dimColor: true },
       { text: ' · 118 new', color: undefined, weight: 'bold', dimColor: undefined },
       { text: ' · 2 new KEV entries (1 possible match)', color: undefined, weight: 'bold', dimColor: false },
@@ -199,7 +203,7 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
   }
 })
 
-test('each count is in its severity colour with its number bold; nothing new and no new KEV entries leave only the counts and the age', async ($, on) => {
+test('each count has its number bold and its severity in colour; nothing new and no new KEV entries leave only the counts and the age', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
   write(findings({ counts: { critical: 2, high: 5, medium: 0, low: 0, info: 0, new: 0, suppressed: 4, resolved: 2 }, new_kev: [] }))
@@ -207,11 +211,13 @@ test('each count is in its severity colour with its number bold; nothing new and
   expect(await bandNow($)).toEqual([
     LABEL,
     line('2 critical · 5 high open · scanned 0 h ago'),
-    { text: '2 critical', color: 'error', weight: 'bold', dimColor: undefined },
+    { text: '2 critical', color: undefined, weight: undefined, dimColor: undefined },
     { text: '2', color: undefined, weight: 'bold', dimColor: undefined },
-    { text: ' · 5 high', color: 'error', weight: undefined, dimColor: undefined },
+    { text: ' critical', color: 'error', weight: 'bold', dimColor: undefined },
+    { text: ' · 5 high', color: undefined, weight: undefined, dimColor: undefined },
     { text: ' · ', color: undefined, weight: undefined, dimColor: true },
     { text: '5', color: undefined, weight: 'bold', dimColor: undefined },
+    { text: ' high', color: 'error', weight: undefined, dimColor: undefined },
     { text: ' open', color: undefined, weight: undefined, dimColor: true },
     { text: ' · scanned 0 h ago', color: undefined, weight: undefined, dimColor: true },
   ])

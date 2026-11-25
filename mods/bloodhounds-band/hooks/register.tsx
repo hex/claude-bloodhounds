@@ -81,10 +81,10 @@ export const register: Register = on => {
             {isStale ? <Text color={YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
             {shown.open.length === 0 ? <Text dimColor>nothing open</Text> : null}
             {shown.open.map((item, index) => (
-              <Text {...severityStyle(item.severity)}>
+              <Text>
                 {index === 0 ? null : <Text dimColor>{' · '}</Text>}
                 <Text weight="bold">{`${item.count}`}</Text>
-                {` ${item.severity}`}
+                <Text {...severityStyle(item.severity)}>{` ${item.severity}`}</Text>
               </Text>
             ))}
             {shown.open.length === 0 ? null : <Text dimColor>{' open'}</Text>}

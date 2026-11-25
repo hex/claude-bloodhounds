@@ -197,7 +197,7 @@ function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: 
         </Box>
         {shown.map(severity => {
           const count = row.open.find(item => item.severity === severity)?.count ?? 0
-          return cell(ui, COUNT_COLUMN, count === 0 ? <Text color={RULE}>·</Text> : <Text {...severityStyle(severity)}>{`${count}`}</Text>)
+          return cell(ui, COUNT_COLUMN, count === 0 ? <Text color={RULE}>·</Text> : <Text weight="bold">{`${count}`}</Text>)
         })}
         {cell(
           ui,
@@ -233,7 +233,7 @@ function homebrew(ui: Ui, brief: Brief, columns: number) {
             <Box flexGrow={1} flexShrink={1}>
               {columnHeading(ui, 'Formula')}
             </Box>
-            {shown.map(severity => cell(ui, COUNT_COLUMN, columnHeading(ui, SHORT[severity] ?? severity)))}
+            {shown.map(severity => cell(ui, COUNT_COLUMN, <Text {...severityStyle(severity)}>{SHORT[severity] ?? severity}</Text>))}
             {cell(ui, EPSS_COLUMN, columnHeading(ui, 'EPSS'))}
           </Box>
           {brief.homebrew.map(row => formulaRow(ui, row, shown, columns))}
