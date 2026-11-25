@@ -61,7 +61,7 @@ def epss_line(epss):
 def coverage(doc, snapshot):
     lines = ["## Coverage", "", "- " + kev_line(doc["kev"]), "- " + epss_line(doc["epss"])]
     for error in snapshot["errors"]:
-        lines.append("- {}: unknown. {}".format(error["collector"], error["message"]))
+        lines.append("- {} failed: {}".format(error["collector"], error["message"]))
     if not snapshot["errors"]:
         lines.append("- Every collector answered.")
     carried = [f for f in doc["findings"] if f["carried_from"]]

@@ -188,7 +188,8 @@ def collect_management(sources, errors):
         names = []
         for line in answer[0].splitlines():
             fields = line.split("\t")
-            if len(fields) >= 6 and "(" in fields[3] and fields[4] not in names:
+            # Extension rows start with "*" or an empty "enabled" column; the column header starts with "enabled".
+            if len(fields) >= 6 and fields[0] in ("*", "") and fields[4] not in names:
                 names.append(fields[4])
         management["system_extensions"] = names
     return management

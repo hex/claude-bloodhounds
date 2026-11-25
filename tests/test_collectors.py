@@ -57,6 +57,21 @@ class CollectorFailureTest(ScanCase):
         self.assertEqual(second["resolved"], [])
 
 
+class ManagementTest(ScanCase):
+    def test_system_extensions_are_read_without_their_header_rows(self):
+        self.mac.respond_fixed("systemextensionsctl", out=(
+            "1 extension(s)\n"
+            "--- com.apple.system_extension.network_extension\n"
+            "enabled\tactive\tteamID\tbundleID (version)\tname\t[state]\n"
+            "*\t*\tEXAMPLE123\tcom.example.filter (1.0/1)\tExample Network Filter\t[activated enabled]\n"))
+        self.mac.respond_fixed("profiles", out="Enrolled via DEP: No\nMDM enrollment: Yes (User Approved)\n")
+
+        self.scan()
+
+        self.assertEqual(json.loads(self.read("snapshot.json"))["management"],
+                         {"mdm_enrolled": True, "system_extensions": ["Example Network Filter"]})
+
+
 class BrewTest(ScanCase):
     def snapshot(self):
         return json.loads(self.read("snapshot.json"))
