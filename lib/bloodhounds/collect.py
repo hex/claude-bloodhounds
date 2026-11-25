@@ -243,7 +243,8 @@ def collect_listeners(sources, errors):
     except CommandError as error:
         errors.add("listeners", str(error))
         return None
-    if code != 0 and not (code == 1 and not out.strip()):
+    # lsof exits 1 with no output at all when nothing listens; output on stderr means it failed.
+    if code != 0 and not (code == 1 and not out.strip() and not err.strip()):
         errors.add("listeners", "lsof exited {}: {}".format(code, tail(err or out)))
         return None
     rows, pid, process = {}, None, None

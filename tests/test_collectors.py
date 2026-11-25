@@ -44,6 +44,21 @@ class CollectorFailureTest(ScanCase):
         self.assertIn("| Pending Apple updates | unknown |", self.read("report.md"))
         self.assertLess(elapsed, 15)
 
+    def test_lsof_error_reads_unknown_and_no_listeners_reads_empty(self):
+        self.mac.respond_fixed("lsof", err="lsof: illegal option character: -\nlsof 4.91\n", code=1)
+
+        self.scan()
+
+        self.assertIsNone(self.snapshot()["listeners"])
+        self.assertEqual(self.snapshot()["errors"], [
+            {"collector": "listeners", "message": "lsof exited 1: lsof: illegal option character: -\nlsof 4.91"}])
+        self.assertIn("| Listening on any network | unknown |", self.read("report.md"))
+
+        self.mac.respond_fixed("lsof", code=1)
+        self.scan(now=NOW + timedelta(hours=1))
+
+        self.assertEqual((self.snapshot()["listeners"], self.snapshot()["errors"]), ([], []))
+
     def test_findings_of_a_section_that_failed_are_carried_not_resolved(self):
         self.mac.respond_fixed("softwareupdate", out=PENDING)
         first = self.scan()
