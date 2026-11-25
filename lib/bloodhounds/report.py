@@ -163,6 +163,8 @@ def advisory_text(item):
     lines = ["{}: {}, {}, KEV {}, EPSS {}".format(advisory_id, item["severity"], status_text(item),
                                                   "yes" if item["kev"] else "no", epss_text(item["epss"])),
              item["evidence"], "Fix: " + item["fix"], "Fingerprint: " + item["fingerprint"]]
+    if item["zero_wire"]:
+        lines.append("Zero Wire: " + ", ".join(ZERO_WIRE_PAGE + slug for slug in item["zero_wire"]))
     if item["advisory"]:
         lines.append("Summary: " + item["advisory"])
     return "\n".join(lines)

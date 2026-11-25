@@ -60,8 +60,10 @@ def top_epss(group):
     return {"score": score, "cve": cve, "url": cve_url(cve) if cve else None}
 
 
-def homebrew_row(group):
+def homebrew_row(group, titles):
+    """titles: each Zero Wire briefing's title by slug."""
     first = group[0]["formula"]
+    slugs = list(dict.fromkeys(s for f in group for s in f["zero_wire"]))
     return {
         "formula": first["name"], "version": first["version"], "url": formula_url(first["name"]),
         "severities": {s: n for s in SEVERITIES for n in [sum(1 for f in group if f["severity"] == s)] if n},
@@ -70,6 +72,7 @@ def homebrew_row(group):
         "top_epss": top_epss(group), "upgrade_to": first["upgrade_to"],
         "upgrade": upgrade_counts(group) if first["upgrade_to"] else None,
         "fix": None if first["upgrade_to"] else group[0]["fix"],
+        "briefings": [{"label": titles[s], "url": ZERO_WIRE_PAGE + s} for s in slugs],
     }
 
 
@@ -114,7 +117,7 @@ def view(doc, now, home):
         "zero_wire": {"status": doc["zero_wire"]["status"], "briefings": [
             briefing_row(b, {f["fingerprint"]: f for f in doc["findings"]}) for b in doc["zero_wire"]["briefings"]]},
         "actions": [action(f) for f in actions],
-        "homebrew": [homebrew_row(g) for g in groups],
+        "homebrew": [homebrew_row(g, {b["slug"]: b["title"] for b in doc["zero_wire"]["briefings"]}) for g in groups],
         "shared": shared_cves(groups),
         "outdated": outdated,
         "new_kev": {"count": len(doc["new_kev"]), "matches": [

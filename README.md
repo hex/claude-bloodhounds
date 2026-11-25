@@ -152,7 +152,8 @@ A possible match is not a finding. The brief checks the versions.
 vulnerabilities under attack. Each scan fetches it, at most once every 20 h, and lists every briefing
 in it that concerns this Mac, not only those new since the last scan:
 
-- A briefing that shares a CVE id with a finding links that finding to it.
+- A briefing that shares a CVE id with a finding links that finding to it: the report's advisory and
+  the pane's formula row link to the briefing's page.
 - A briefing is a possible match when a word of one of its tags is also a whole word of an app name, a
   bundle id or a formula name on this Mac. The word needs three letters or more, so PHP and SSH count,
   and must not be a generic word or one that names a kind of flaw or a role, such as memory, session
@@ -161,7 +162,7 @@ in it that concerns this Mac, not only those new since the last scan:
 As with KEV, a possible match is not a finding. The brief checks the versions. The report, the brief
 and the pane each have a Zero Wire section; the session-start note never mentions a briefing.
 
-Cloudflare states that Radar data is available under the
+Cloudflare states that data from the Radar API is available under the
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) license, with Cloudflare credited.
 The Zero Wire feed names no license of its own. The pane and the brief credit Cloudflare Radar under
 Sources.

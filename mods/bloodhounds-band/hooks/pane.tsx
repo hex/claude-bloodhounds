@@ -216,6 +216,7 @@ function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: 
             <Text dimColor>{`: ${row.upgrade}`}</Text>
           </Text>
         )}
+        {row.briefings.map(briefing => link(ui, briefing))}
       </Box>
     </Box>
   )

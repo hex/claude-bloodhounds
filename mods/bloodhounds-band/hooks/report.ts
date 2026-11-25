@@ -135,6 +135,7 @@ function formulaRow(value: unknown, path: string): FormulaRow {
     upgradeTo: nullable(item.upgrade_to, `${path}.upgrade_to`, text),
     upgrade: nullable(item.upgrade, `${path}.upgrade`, text),
     fix: nullable(item.fix, `${path}.fix`, text),
+    briefings: list(item.briefings, `${path}.briefings`, source),
   }
 }
 

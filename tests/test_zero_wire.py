@@ -101,6 +101,8 @@ class ZeroWireStudyTest(ScanCase):
              "findings": [], "matched_on": ["formula:php"]},
         ])
         report = self.read("report.md")
+        self.assertIn("Fingerprint: brew-vuln:examplelib:CVE-2099-0711\nZero Wire: https://radar.cloudflare.com/zero-wire/examplelib-flaw\n", report)
+        self.assertIn("Fingerprint: brew-vuln:examplelib:CVE-2099-0712\nSummary", report)
         self.assertIn("- Zero Wire: fresh, fetched 0.0 h ago, 4 briefings.\n", report)
         self.assertEqual(report[report.index("## Zero Wire briefings"):], (
             "## Zero Wire briefings\n\n"
@@ -131,6 +133,8 @@ class ZeroWireStudyTest(ScanCase):
             {"slug": "php-flaw", "title": "PHP flaw", "url": page + "php-flaw", "last_reviewed": "2026-11-19",
              "found_cves": [], "formulae": [], "matched_on": ["formula:php"]},
         ]})
+        self.assertEqual([(row["formula"], row["briefings"]) for row in view["homebrew"]],
+                         [("examplelib", [{"label": "Examplelib flaw", "url": page + "examplelib-flaw"}])])
         self.assertIn({"label": "Cloudflare Radar Zero Wire", "url": "https://radar.cloudflare.com/zero-wire"}, view["sources"])
         markdown = brief.markdown(view)
         self.assertIn("KEV catalog fresh · EPSS fresh · Zero Wire fresh\n", markdown)

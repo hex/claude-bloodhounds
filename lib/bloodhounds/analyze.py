@@ -27,7 +27,8 @@ FLAW_WORDS = frozenset((
     "memory", "corruption", "injection", "sql", "rce", "remote", "code", "execution", "command", "bypass",
     "authentication", "privilege", "escalation", "deserialization", "use", "after", "free", "race", "condition",
     "overflow", "denial", "dos", "xss", "csrf", "ssrf", "traversal", "path", "compression", "session", "cache",
-    "gateway", "appliance", "proxy", "reverse", "vpn", "api", "rest", "cms", "kernel", "certificate", "zero", "day",
+    "gateway", "appliance", "proxy", "reverse", "vpn", "api", "rest", "cms", "kernel", "certificate", "certificates",
+    "zero", "day",
 ))
 # An Apple entry whose product names one of these concerns software every Mac has. Multiple Products is Apple's name
 # for an entry that spans its systems.

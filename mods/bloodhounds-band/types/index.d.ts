@@ -38,6 +38,8 @@ export type FormulaRow = {
   upgradeTo: string | null
   upgrade: string | null
   fix: string | null
+  // The Zero Wire briefings that share a CVE with one of its advisories, by title.
+  briefings: readonly Ref[]
 }
 
 // A KEV entry added since the last scan whose vendor or product shares a word with an app or formula here.

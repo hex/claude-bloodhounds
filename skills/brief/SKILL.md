@@ -39,12 +39,12 @@ changes unless the user approves it here.
    BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" brief
    ```
 
-   It opens with the counts by severity, new and resolved, and the KEV and EPSS status (`unavailable`
-   means the scan could not check any finding against KEV). It ranks the findings to fix first: in KEV
+   It opens with the counts by severity, new and resolved, and the KEV, EPSS and Zero Wire status
+   (`unavailable` means the scan could not check any finding against that feed). It ranks the findings to fix first: in KEV
    first, then by severity, then reachable from the network (a sharing service, a listener on any
    interface) before local-only. It groups `brew-vuln` findings by formula with each one's advisory
    count by severity, whether any is in KEV, its top EPSS and its upgrade, and lists new KEV entries,
-   what the scan did not check, and source links. It quotes no advisory text, and builds links only
+   the Zero Wire briefings that concern this Mac, what the scan did not check, and source links. It quotes no advisory text, and builds links only
    from ids it checked. EPSS is FIRST's Exploit Prediction Scoring System: the chance, from 0 to 1, of
    exploitation in the next 30 days. A formula's top EPSS is the score of its one highest CVE, never a
    chance for the formula: never add or combine scores.
