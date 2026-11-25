@@ -82,6 +82,11 @@ async function start($: Parameters<TestBody>[0]) {
 // 'error' is Claude Code's red and 'warning' its yellow, theme keys that follow light and dark themes.
 const LABEL: Seen = { text: 'bloodhounds', color: 'error', weight: 'bold', dimColor: undefined }
 
+// The report's whole line, which holds its styled parts and is cut at its end on a narrow terminal.
+function line(text: string): Seen {
+  return { text, color: undefined, weight: undefined, dimColor: undefined }
+}
+
 test('a fresh report shows open counts, new findings, new KEV entries and the age, the label in red', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS + 3 * HOUR_MS + 59 * MINUTE_MS })
   const { write } = world(on)
@@ -91,25 +96,36 @@ test('a fresh report shows open counts, new findings, new KEV entries and the ag
   for (const surface of ['terminal', 'desktop'] as const) {
     expect(await bandNow($, surface)).toEqual([
       LABEL,
+      line('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 3 h ago'),
       { text: '16 high · 72 medium · 27 low · 3 info open', color: undefined, weight: undefined, dimColor: true },
-      { text: '· 118 new', color: undefined, weight: 'bold', dimColor: undefined },
-      { text: '· 2 new KEV entries (1 possible match)', color: undefined, weight: 'bold', dimColor: false },
-      { text: '· scanned 3 h ago', color: undefined, weight: undefined, dimColor: true },
+      { text: ' · 118 new', color: undefined, weight: 'bold', dimColor: undefined },
+      { text: ' · 2 new KEV entries (1 possible match)', color: undefined, weight: 'bold', dimColor: false },
+      { text: ' · scanned 3 h ago', color: undefined, weight: undefined, dimColor: true },
     ])
   }
 })
 
-test('critical findings are bold; nothing new and no new KEV entries leave only the counts and the age', async ($, on) => {
+test('the critical count alone is bold; nothing new and no new KEV entries leave only the counts and the age', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
-  write(findings({ counts: { critical: 1, high: 0, medium: 0, low: 0, info: 0, new: 0, suppressed: 4, resolved: 2 }, new_kev: [] }))
+  write(findings({ counts: { critical: 2, high: 5, medium: 0, low: 0, info: 0, new: 0, suppressed: 4, resolved: 2 }, new_kev: [] }))
   await start($)
-
   expect(await bandNow($)).toEqual([
     LABEL,
-    { text: '1 critical open', color: undefined, weight: 'bold', dimColor: false },
-    { text: '· scanned 0 h ago', color: undefined, weight: undefined, dimColor: true },
+    line('2 critical · 5 high open · scanned 0 h ago'),
+    { text: '2 critical ', color: undefined, weight: 'bold', dimColor: undefined },
+    { text: '· 5 high open', color: undefined, weight: undefined, dimColor: true },
+    { text: ' · scanned 0 h ago', color: undefined, weight: undefined, dimColor: true },
   ])
+})
+
+test('criticals alone read as open', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { write } = world(on)
+  write(findings({ counts: { critical: 1, high: 0, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 0 }, new_kev: [] }))
+  await start($)
+
+  expect((await bandNow($))[1]?.text).toBe('1 critical open · scanned 0 h ago')
 })
 
 test('a report with nothing open says so', async ($, on) => {
@@ -118,7 +134,7 @@ test('a report with nothing open says so', async ($, on) => {
   write(findings({ counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 5 }, new_kev: [] }))
   await start($)
 
-  expect((await bandNow($))[1]?.text).toBe('nothing open')
+  expect((await bandNow($))[1]?.text).toBe('nothing open · scanned 0 h ago')
 })
 
 test('a scan 26 hours old shows its age in yellow, and the band moves the age on each minute', async ($, on) => {
@@ -126,11 +142,11 @@ test('a scan 26 hours old shows its age in yellow, and the band moves the age on
   const { write } = world(on)
   write(findings({ new_kev: [] }))
   await start($)
-  expect((await bandNow($)).at(-1)).toEqual({ text: '· scanned 25 h ago', color: undefined, weight: undefined, dimColor: true })
+  expect((await bandNow($)).at(-1)).toEqual({ text: ' · scanned 25 h ago', color: undefined, weight: undefined, dimColor: true })
 
   await clock.advance(MINUTE_MS)
 
-  expect((await bandNow($)).at(-1)).toEqual({ text: '· scanned 26 h ago', color: 'warning', weight: undefined, dimColor: undefined })
+  expect((await bandNow($)).at(-1)).toEqual({ text: ' · scanned 26 h ago', color: 'warning', weight: undefined, dimColor: undefined })
 })
 
 test('a new scan written while the session runs shows on the next poll', async ($, on) => {
@@ -142,11 +158,9 @@ test('a new scan written while the session runs shows on the next poll', async (
   write(findings({ new_kev: [] }))
   await clock.advance(MINUTE_MS)
 
-  expect((await bandNow($)).map(t => t.text)).toEqual([
+  expect((await bandNow($)).slice(0, 2).map(t => t.text)).toEqual([
     'bloodhounds',
-    '16 high · 72 medium · 27 low · 3 info open',
-    '· 118 new',
-    '· scanned 0 h ago',
+    '16 high · 72 medium · 27 low · 3 info open · 118 new · scanned 0 h ago',
   ])
 })
 

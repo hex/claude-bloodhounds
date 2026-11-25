@@ -179,7 +179,8 @@ written in another schema, the row says why.
 
 It checks `findings.json` once a minute and reads it again only when the file changed, so a
 scheduled scan shows up within a minute. It never scans and never shows advisory text. The band is
-a Claude Code mod, in `mods/bloodhounds-band/`.
+a Claude Code mod, in `mods/bloodhounds-band/`. On a narrow terminal the row keeps one line: the
+label and Brief keep their width and the counts lose their end.
 
 ## The brief
 

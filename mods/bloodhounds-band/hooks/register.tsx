@@ -64,9 +64,11 @@ export const register: Register = on => {
     if (shown === null) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const label = (
-      <Text color={BAND_RED} weight="bold">
-        bloodhounds
-      </Text>
+      <Box flexShrink={0}>
+        <Text color={BAND_RED} weight="bold">
+          bloodhounds
+        </Text>
+      </Box>
     )
     if (shown.kind === 'no-scan') {
       return (
@@ -89,27 +91,35 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const open = shown.open.length === 0 ? 'nothing open' : `${shown.open.map(item => `${item.count} ${item.severity}`).join(' · ')} open`
-    const isCritical = shown.open.some(item => item.severity === 'critical')
+    const critical = shown.open.find(item => item.severity === 'critical')
+    const others = shown.open.filter(item => item.severity !== 'critical').map(item => `${item.count} ${item.severity}`)
+    const open =
+      shown.open.length === 0 ? 'nothing open' : others.length === 0 ? 'open' : `${critical === undefined ? '' : '· '}${others.join(' · ')} open`
     const isStale = shown.ageHours >= STALE_HOURS
+    // One line: on a narrow terminal the counts are cut at their end, and the label and Brief keep their width.
     return (
       <Box flexDirection="row" gap={1}>
         {label}
-        <Text dimColor={!isCritical} weight={isCritical ? 'bold' : undefined}>
-          {open}
-        </Text>
-        {shown.newFindings > 0 ? <Text weight="bold">{`· ${shown.newFindings} new`}</Text> : null}
-        {shown.newKev > 0 ? (
-          <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0}>
-            {`· ${plural(shown.newKev, 'new KEV entry', 'new KEV entries')} (${plural(shown.kevMatches, 'possible match', 'possible matches')})`}
+        <Box flexShrink={1}>
+          <Text wrap="truncate-end">
+            {critical === undefined ? null : <Text weight="bold">{`${critical.count} critical `}</Text>}
+            <Text dimColor>{open}</Text>
+            {shown.newFindings > 0 ? <Text weight="bold">{` · ${shown.newFindings} new`}</Text> : null}
+            {shown.newKev > 0 ? (
+              <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0}>
+                {` · ${plural(shown.newKev, 'new KEV entry', 'new KEV entries')} (${plural(shown.kevMatches, 'possible match', 'possible matches')})`}
+              </Text>
+            ) : null}
+            {isStale ? (
+              <Text color={STALE_YELLOW}>{` · scanned ${shown.ageHours} h ago`}</Text>
+            ) : (
+              <Text dimColor>{` · scanned ${shown.ageHours} h ago`}</Text>
+            )}
           </Text>
-        ) : null}
-        {isStale ? (
-          <Text color={STALE_YELLOW}>{`· scanned ${shown.ageHours} h ago`}</Text>
-        ) : (
-          <Text dimColor>{`· scanned ${shown.ageHours} h ago`}</Text>
-        )}
-        <Button key="brief" label="Brief" onPress={() => $.command.run({ command: BRIEF_COMMAND })} />
+        </Box>
+        <Box flexShrink={0}>
+          <Button key="brief" label="Brief" onPress={() => $.command.run({ command: BRIEF_COMMAND })} />
+        </Box>
       </Box>
     )
   })
