@@ -254,24 +254,24 @@ def matched_on(entry, haystack):
 def kev_study(kev, previous, snapshot, now):
     """KEV entries added since the last scan saw the catalog, and the watermark for the next scan.
 
-    dateAdded has no time of day, so the watermark is the newest date seen plus the ids on that date.
+    dateAdded has no time of day, so the watermark is a date plus the ids seen on or after it. The date
+    never passes today, so an entry dated in the future cannot hide the entries added before it.
     """
     mark = previous.get("kev_watermark") if previous else None
     catalog = kev["catalog"]
-    if catalog is None or not catalog["entries"]:
+    if catalog is None:
         return [], mark
     entries = catalog["entries"]
     if mark is None:
         since = (now - timedelta(days=FIRST_RUN_KEV_DAYS)).strftime("%Y-%m-%d")
         added = [e for e in entries if e["dateAdded"] >= since]
     else:
-        added = [e for e in entries
-                 if e["dateAdded"] > mark["date"] or (e["dateAdded"] == mark["date"] and e["cveID"] not in mark["ids"])]
-    newest = max(e["dateAdded"] for e in entries)
-    if mark is None or newest > mark["date"]:
-        mark = {"date": newest, "ids": sorted(e["cveID"] for e in entries if e["dateAdded"] == newest)}
-    elif newest == mark["date"]:
-        mark = {"date": newest, "ids": sorted(set(mark["ids"]) | {e["cveID"] for e in entries if e["dateAdded"] == newest})}
+        added = [e for e in entries if e["dateAdded"] >= mark["date"] and e["cveID"] not in mark["ids"]]
+    date = min(max(e["dateAdded"] for e in entries), now.strftime("%Y-%m-%d"))
+    seen = set()
+    if mark is not None and mark["date"] >= date:
+        date, seen = mark["date"], set(mark["ids"])
+    mark = {"date": date, "ids": sorted(seen | {e["cveID"] for e in entries if e["dateAdded"] >= date})}
     haystack = match_haystack(snapshot)
     study = []
     for entry in sorted(added, key=lambda e: (e["dateAdded"], e["cveID"]), reverse=True):

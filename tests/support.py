@@ -213,7 +213,7 @@ class ScanCase(unittest.TestCase):
         os.makedirs(self.data)
         self.mac = FakeMac(os.path.join(self.tmp, "mac"))
         self.feeds = FeedServer()
-        self.feeds.kev([])
+        self.feeds.kev([kev_entry("CVE-2099-9999", "Nobody", "Nothing Here", "2026-01-01")])
         self.feeds.epss({})
 
     def tearDown(self):

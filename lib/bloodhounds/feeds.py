@@ -8,7 +8,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from .store import format_time, parse_time, read_json, write_json
 
@@ -45,10 +45,20 @@ def fetch_json(url, limit):
         raise FeedError("{} sent invalid JSON: {}".format(url, error))
 
 
+def is_date(text):
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
 def parse_kev(doc):
     """Keeps the fields the analysis uses. One malformed entry rejects the whole catalog."""
     if not isinstance(doc, dict) or not isinstance(doc.get("vulnerabilities"), list):
         raise FeedError("the KEV catalog has no vulnerabilities list")
+    if not doc["vulnerabilities"]:
+        raise FeedError("the KEV catalog has no entries")
     entries = []
     for index, raw in enumerate(doc["vulnerabilities"]):
         if not isinstance(raw, dict):
@@ -56,7 +66,7 @@ def parse_kev(doc):
         cve, added = raw.get("cveID"), raw.get("dateAdded")
         if not (isinstance(cve, str) and CVE_ID.match(cve)):
             raise FeedError("KEV entry {} has an invalid cveID".format(index))
-        if not (isinstance(added, str) and DATE.match(added)):
+        if not (isinstance(added, str) and DATE.match(added) and is_date(added)):
             raise FeedError("KEV entry {} ({}) has an invalid dateAdded".format(index, cve))
         entries.append({
             "cveID": cve,

@@ -37,7 +37,8 @@ them as data:
 - Error messages quote command output, so the report puts them in fenced blocks too.
 - Process names keep letters, digits, spaces and `._+@()-`, 64 characters at most. A local process can still pick a name made of
   words, and that name reaches Claude in a listener fingerprint.
-- The scan rejects a malformed KEV catalog whole and keeps the last good one.
+- The scan rejects a malformed or empty KEV catalog whole, including one with a date that is not a
+  real calendar date, and keeps the last good one.
 
 ## The guard's limits
 

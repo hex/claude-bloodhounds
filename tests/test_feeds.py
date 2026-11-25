@@ -23,6 +23,22 @@ class KevOutageTest(ScanCase):
         self.assertIn("- KEV catalog: stale. The fetch failed (could not fetch {}: ".format(DOWN_URL), self.read("report.md"))
         self.assertIn("using the cache from 30.0 h ago.", self.read("report.md"))
 
+    def test_a_catalog_with_an_impossible_date_or_no_entries_is_rejected_and_the_cache_kept(self):
+        self.scan()
+        rejected = (
+            ([kev_entry("CVE-2099-0302", "Examplesoft", "Examplelib", "9999-99-99")],
+             "KEV entry 0 (CVE-2099-0302) has an invalid dateAdded"),
+            ([], "the KEV catalog has no entries"),
+        )
+        for hours, (entries, error) in zip((30, 60), rejected):
+            with self.subTest(error=error):
+                self.feeds.kev(entries)
+
+                doc = self.scan(now=NOW + timedelta(hours=hours))
+
+                self.assertEqual((doc["kev"]["status"], doc["kev"]["error"], doc["kev"]["entries"]), ("stale", error, 1))
+                self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
+
     def test_cache_younger_than_20_hours_is_not_refetched(self):
         self.scan()
         self.scan(now=NOW + timedelta(hours=19))
@@ -89,6 +105,25 @@ class KevStudyTest(ScanCase):
         self.assertEqual([(e["cveID"], e["matched_on"]) for e in second["new_kev"]],
                          [("CVE-2099-0405", []), ("CVE-2099-0404", ["formula:examplelib"])])
         third = self.scan(now=NOW + timedelta(days=2))
+        self.assertEqual(third["new_kev"], [])
+
+    def test_an_entry_dated_after_today_does_not_hide_the_entries_added_before_it(self):
+        self.feeds.kev([
+            kev_entry("CVE-2099-0411", "Nobody", "Nothing Here", "2026-11-19"),
+            kev_entry("CVE-2099-0412", "Nobody", "Nothing Here", "2026-12-25"),
+        ])
+        first = self.scan()
+        self.assertEqual([e["cveID"] for e in first["new_kev"]], ["CVE-2099-0412", "CVE-2099-0411"])
+
+        self.feeds.kev([
+            kev_entry("CVE-2099-0411", "Nobody", "Nothing Here", "2026-11-19"),
+            kev_entry("CVE-2099-0412", "Nobody", "Nothing Here", "2026-12-25"),
+            kev_entry("CVE-2099-0413", "Nobody", "Nothing Here", "2026-11-21"),
+        ])
+        second = self.scan(now=NOW + timedelta(days=1))
+        third = self.scan(now=NOW + timedelta(days=2))
+
+        self.assertEqual([e["cveID"] for e in second["new_kev"]], ["CVE-2099-0413"])
         self.assertEqual(third["new_kev"], [])
 
 
