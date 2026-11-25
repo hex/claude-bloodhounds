@@ -18,6 +18,12 @@ LABEL = "com.github.hex.claude-bloodhounds"
 LAUNCHCTL = ["/bin/launchctl"]
 COPIED = ("bin", "lib", ".claude-plugin")
 STAGING_PREFIX = ".runtime-"
+# The agent's command: run the copy, or, once it is gone, say in the log how to remove the agent. $1 is the copy's
+# bloodhounds, $2 the launchd service, $3 the agent file.
+RUN_SCAN = ('if [ -f "$1" ]; then exec /usr/bin/python3 -I -S "$1" scan; fi; '
+            'printf "claude-bloodhounds: the daily scan cannot run: %s is missing. Uninstalling the plugin deletes its '
+            'data folder and this copy with it. Remove this schedule: launchctl bootout %s && rm %s\\n" "$1" "$2" "$3" >&2; '
+            'exit 1')
 LAUNCHCTL_NOT_LOADED = (3, 113)
 LAUNCHCTL_BUSY = 5
 BOOTSTRAP_TRIES = 5
@@ -25,6 +31,15 @@ BOOTSTRAP_TRIES = 5
 
 def plist_path(home):
     return os.path.join(home, "Library", "LaunchAgents", LABEL + ".plist")
+
+
+def logs_dir(home):
+    """Outside the data folder, so the log outlives the plugin's uninstall."""
+    return os.path.join(home, "Library", "Logs", "claude-bloodhounds")
+
+
+def service_name(uid):
+    return "gui/{}/{}".format(uid, LABEL)
 
 
 def runtime_dir(data_dir):
@@ -91,12 +106,13 @@ def refresh_runtime(data_dir, plugin_root, at_session_start=False):
     return True
 
 
-def agent(data_dir):
+def agent(data_dir, home, uid):
     data_dir = os.path.abspath(data_dir)
-    logs = os.path.join(data_dir, "logs")
+    logs = logs_dir(home)
     return {
         "Label": LABEL,
-        "ProgramArguments": ["/usr/bin/python3", "-I", "-S", os.path.join(runtime_dir(data_dir), "bin", "bloodhounds"), "scan"],
+        "ProgramArguments": ["/bin/sh", "-c", RUN_SCAN, "claude-bloodhounds", os.path.join(runtime_dir(data_dir), "bin", "bloodhounds"),
+                             service_name(uid), plist_path(home)],
         "EnvironmentVariables": {"BLOODHOUNDS_DATA_DIR": data_dir},
         "StartCalendarInterval": {"Hour": 9, "Minute": 0},
         "RunAtLoad": True,
@@ -119,17 +135,17 @@ def check(result, what):
 def install(data_dir, plugin_root, home, launchctl, uid):
     """Converges on: a current copy, the agent file, and the agent loaded. Returns what it did."""
     copied = refresh_runtime(data_dir, plugin_root)
-    os.makedirs(os.path.join(data_dir, "logs"), mode=0o700, exist_ok=True)
+    os.makedirs(logs_dir(home), mode=0o700, exist_ok=True)
     path = plist_path(home)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    content = plistlib.dumps(agent(data_dir))
+    content = plistlib.dumps(agent(data_dir, home, uid))
     try:
         with open(path, "rb") as handle:
             current = handle.read()
     except FileNotFoundError:
         current = None
     domain = "gui/{}".format(uid)
-    service = "{}/{}".format(domain, LABEL)
+    service = service_name(uid)
     loaded = launchctl_run(launchctl, "print", service).returncode == 0
     if current == content and loaded:
         return "the daily scan was already installed{}".format("; refreshed its copy of the CLI" if copied else "")
@@ -150,7 +166,7 @@ def install(data_dir, plugin_root, home, launchctl, uid):
 
 
 def uninstall(data_dir, plugin_root, home, launchctl, uid):
-    service = "gui/{}/{}".format(uid, LABEL)
+    service = service_name(uid)
     result = launchctl_run(launchctl, "bootout", service)
     if result.returncode not in (0,) + LAUNCHCTL_NOT_LOADED:
         check(result, "bootout " + service)
@@ -160,6 +176,8 @@ def uninstall(data_dir, plugin_root, home, launchctl, uid):
     with runtime_lock(data_dir, wait=True):
         if os.path.exists(runtime_dir(data_dir)):
             shutil.rmtree(runtime_dir(data_dir))
+    if os.path.exists(logs_dir(home)):
+        shutil.rmtree(logs_dir(home))
     return "removed the daily scan; scan results stay in {}".format(data_dir)
 
 
@@ -167,9 +185,9 @@ def status(data_dir, plugin_root, home, launchctl, uid):
     path = plist_path(home)
     if not os.path.exists(path):
         return "the daily scan is not installed"
-    loaded = launchctl_run(launchctl, "print", "gui/{}/{}".format(uid, LABEL)).returncode == 0
+    loaded = launchctl_run(launchctl, "print", service_name(uid)).returncode == 0
     runtime = runtime_dir(data_dir)
     copy_version = plugin_version(runtime) if os.path.isdir(runtime) else "missing"
-    logs = os.path.join(data_dir, "logs")
+    logs = logs_dir(home)
     return ("the daily scan is installed at {}; loaded: {}; runs at 09:00 and at login; copy of the CLI: {} "
             "(plugin {}); logs: {}").format(path, "yes" if loaded else "no", copy_version, plugin_version(plugin_root), logs)

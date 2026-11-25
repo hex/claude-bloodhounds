@@ -58,6 +58,7 @@ class ScheduleTest(unittest.TestCase):
             handle.write(FAKE_LAUNCHCTL.format(log=self.log, state=os.path.join(self.tmp, "loaded")))
         os.chmod(self.launchctl, 0o755)
         self.plist = os.path.join(self.home, "Library", "LaunchAgents", LABEL + ".plist")
+        self.logs = os.path.join(self.home, "Library", "Logs", "claude-bloodhounds")
         self.runtime = os.path.join(self.data, "runtime")
 
     def tearDown(self):
@@ -73,6 +74,16 @@ class ScheduleTest(unittest.TestCase):
         os.remove(self.log)
         return lines
 
+    def agent(self):
+        with open(self.plist, "rb") as handle:
+            return plistlib.load(handle)
+
+    def run_agent(self):
+        """Runs the agent's command with its environment, as launchd would."""
+        agent = self.agent()
+        return subprocess.run(agent["ProgramArguments"], capture_output=True, text=True, timeout=30,
+                              env=dict(agent["EnvironmentVariables"], PATH="/usr/bin:/bin", HOME=self.home))
+
     def run_cli(self, bin_path, *args):
         return subprocess.run(PYTHON + [bin_path] + list(args), capture_output=True, text=True, timeout=30,
                               env={"PATH": "/usr/bin:/bin", "BLOODHOUNDS_DATA_DIR": self.data, "HOME": self.home})
@@ -80,18 +91,18 @@ class ScheduleTest(unittest.TestCase):
     def test_install_writes_the_agent_and_a_runnable_copy_then_converges(self):
         self.schedule("install")
 
-        with open(self.plist, "rb") as handle:
-            agent = plistlib.load(handle)
+        agent = self.agent()
+        del agent["ProgramArguments"]
         self.assertEqual(agent, {
             "Label": LABEL,
-            "ProgramArguments": ["/usr/bin/python3", "-I", "-S", os.path.join(self.runtime, "bin", "bloodhounds"), "scan"],
             "EnvironmentVariables": {"BLOODHOUNDS_DATA_DIR": self.data},
             "StartCalendarInterval": {"Hour": 9, "Minute": 0},
             "RunAtLoad": True,
             "ProcessType": "Background",
-            "StandardOutPath": os.path.join(self.data, "logs", "scan.out.log"),
-            "StandardErrorPath": os.path.join(self.data, "logs", "scan.err.log"),
+            "StandardOutPath": os.path.join(self.logs, "scan.out.log"),
+            "StandardErrorPath": os.path.join(self.logs, "scan.err.log"),
         })
+        self.assertTrue(os.path.isdir(self.logs))
         self.assertEqual(self.calls(), ["print gui/501/" + LABEL, "bootstrap gui/501 " + self.plist])
         copy = self.run_cli(os.path.join(self.runtime, "bin", "bloodhounds"), "status")
         self.assertEqual((copy.returncode, copy.stderr), (0, ""))
@@ -99,6 +110,24 @@ class ScheduleTest(unittest.TestCase):
 
         self.schedule("install")
         self.assertEqual(self.calls(), ["print gui/501/" + LABEL])
+
+    def test_the_agent_runs_the_copy_isolated_and_says_how_to_remove_itself_once_the_copy_is_gone(self):
+        self.schedule("install")
+        with open(os.path.join(self.runtime, "bin", "bloodhounds"), "w") as handle:
+            handle.write("import sys\nprint(sys.argv[1:], sys.flags.isolated, sys.flags.no_site)\n")
+
+        ran = self.run_agent()
+
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, "['scan'] 1 1\n", ""))
+
+        shutil.rmtree(self.data)
+        ran = self.run_agent()
+
+        self.assertEqual((ran.returncode, ran.stdout), (1, ""))
+        self.assertEqual(ran.stderr, (
+            "claude-bloodhounds: the daily scan cannot run: {} is missing. Uninstalling the plugin deletes its data folder "
+            "and this copy with it. Remove this schedule: launchctl bootout gui/501/{} && rm {}\n").format(
+            os.path.join(self.runtime, "bin", "bloodhounds"), LABEL, self.plist))
 
     def test_session_start_refreshes_a_copy_from_another_version(self):
         self.schedule("install")
@@ -129,7 +158,7 @@ class ScheduleTest(unittest.TestCase):
 
         self.assertEqual(results, [(0, "")] * 8)
         self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
-        self.assertEqual(sorted(os.listdir(self.data)), ["logs", "runtime", "runtime.lock"])
+        self.assertEqual(sorted(os.listdir(self.data)), ["runtime", "runtime.lock"])
 
     def test_install_repairs_an_incomplete_copy(self):
         self.schedule("install")
@@ -141,7 +170,7 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.schedule("install"), "the daily scan was already installed; refreshed its copy of the CLI")
 
         self.assertEqual(tree(self.runtime), tree(ROOT, COPIED))
-        self.assertEqual(sorted(os.listdir(self.data)), ["logs", "runtime", "runtime.lock"])
+        self.assertEqual(sorted(os.listdir(self.data)), ["runtime", "runtime.lock"])
 
     def test_uninstall_unloads_and_removes_everything_it_wrote(self):
         self.schedule("install")
@@ -152,6 +181,7 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.calls(), ["bootout gui/501/" + LABEL])
         self.assertFalse(os.path.exists(self.plist))
         self.assertFalse(os.path.exists(self.runtime))
+        self.assertFalse(os.path.exists(self.logs))
         self.schedule("uninstall")
         self.assertEqual(self.calls(), ["bootout gui/501/" + LABEL])
 

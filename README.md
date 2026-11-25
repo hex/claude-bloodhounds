@@ -170,7 +170,20 @@ plugin's `bin` and `lib` kept in the data folder, because the plugin's own folde
 each version. The session-start hook replaces that copy whole when its files differ from the
 plugin's, one session at a time, and `schedule install` repairs a copy that is incomplete. Running
 install again changes nothing that is current. `schedule status` and `schedule uninstall` do what they say;
-uninstall keeps the scan results.
+uninstall keeps the scan results. The scheduled scans write their output to
+`~/Library/Logs/claude-bloodhounds/`.
+
+## Uninstall
+
+Remove the daily scan first, then the plugin:
+
+1. Run `/claude-bloodhounds:schedule uninstall`.
+2. Uninstall the plugin.
+
+Uninstalling the plugin deletes its data folder, the daily scan's copy of the command-line tool with it, but
+leaves the LaunchAgent loaded. Each run then fails, and `scan.err.log` names the two commands that
+remove the agent: `launchctl bootout gui/<uid>/com.github.hex.claude-bloodhounds` and `rm` of its
+file in `~/Library/LaunchAgents/`.
 
 ### The guard
 
@@ -218,7 +231,7 @@ The data folder holds:
 | `findings.json`, `report.md` | the scan: the analysis, and the same as a report |
 | `suppressions.json` | `bloodhounds suppress` |
 | `scan.lock` | the scan, as a lock |
-| `runtime/`, `runtime.lock`, `logs/` | `schedule install`, the session-start hook and the scheduled scans |
+| `runtime/`, `runtime.lock` | `schedule install` and the session-start hook |
 
 The scan reaches two hosts: the KEV catalog at `www.cisa.gov` and the EPSS API at `api.first.org`.
 `brew vulns` queries OSV, the Open Source Vulnerabilities database, on its own.
@@ -231,5 +244,5 @@ The scan reaches two hosts: the KEV catalog at `www.cisa.gov` and the EPSS API a
 | "another scan is already running" | Wait for it. The lock is an flock on `scan.lock`, released when the scan's process exits, so it never goes stale. |
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
-| A scheduled scan did not run | `/claude-bloodhounds:schedule status` names the logs folder; the error is in `scan.err.log`. |
+| A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`; `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
 | "is not a schema 1 findings file" | Move `findings.json` aside; the next scan starts over and reports everything as new. |

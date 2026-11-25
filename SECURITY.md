@@ -12,8 +12,9 @@ Fixes land in the latest release only. Expect a reply within a week.
   for the formulae you pick in the brief, and only after you approve every formula its dry run lists:
   Homebrew also upgrades the outdated dependencies and dependents of the names it gets. For macOS updates, casks, sharing and firewall changes, the
   brief prints the steps for you to take.
-- `schedule install` writes one LaunchAgent in your user account and a copy of the plugin's `bin` and
-  `lib` in the data folder. `schedule uninstall` removes both.
+- `schedule install` writes one LaunchAgent in your user account, a copy of the plugin's `bin` and
+  `lib` in the data folder, and a logs folder in `~/Library/Logs/claude-bloodhounds/`.
+  `schedule uninstall` removes all three.
 - Every command runs under `/usr/bin/python3 -I -S`, so a Python module planted in the folder a
   session starts in cannot load.
 
