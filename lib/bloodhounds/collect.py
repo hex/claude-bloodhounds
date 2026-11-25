@@ -162,16 +162,21 @@ def collect_posture(sources, errors):
     posture = {}
     for setting, patterns in POSTURE_PATTERNS.items():
         posture[setting] = "unknown"
-        answer = output_of(sources, setting, "posture." + setting, errors)
-        if answer is None:
+        collector = "posture." + setting
+        try:
+            code, out, err = run(sources[setting])
+        except CommandError as error:
+            errors.add(collector, str(error))
             continue
-        text = (answer[0] + "\n" + answer[1]).strip()
-        for pattern, value in patterns:
-            if re.search(pattern, text, re.M):
-                posture[setting] = value
-                break
+        text = (out + "\n" + err).strip()
+        value = next((value for pattern, value in patterns if re.search(pattern, text, re.M)), None)
+        # spctl --status exits 1 when Gatekeeper is off.
+        if code != 0 and not (setting == "gatekeeper" and code == 1 and value == "off"):
+            errors.add(collector, "{} exited {}: {}".format(setting, code, tail(err or out)))
+        elif value is None:
+            errors.add(collector, "unrecognized output: " + tail(text))
         else:
-            errors.add("posture." + setting, "unrecognized output: " + tail(text))
+            posture[setting] = value
     return posture
 
 

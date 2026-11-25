@@ -85,6 +85,26 @@ class CollectorFailureTest(ScanCase):
         self.assertEqual(second["resolved"], [])
 
 
+class PostureTest(ScanCase):
+    def snapshot(self):
+        return json.loads(self.read("snapshot.json"))
+
+    def test_gatekeeper_off_reads_off_although_spctl_exits_1(self):
+        self.mac.respond_fixed("gatekeeper", out="assessments disabled\n", code=1)
+
+        doc = self.scan()
+
+        self.assertEqual((self.snapshot()["posture"]["gatekeeper"], self.snapshot()["errors"]), ("off", []))
+        self.assertEqual(self.finding(doc, "posture:gatekeeper:off")["severity"], "critical")
+
+        self.mac.respond_fixed("gatekeeper", err="spctl: internal error\n", code=1)
+        self.scan(now=NOW + timedelta(hours=1))
+
+        self.assertEqual(self.snapshot()["posture"]["gatekeeper"], "unknown")
+        self.assertEqual(self.snapshot()["errors"], [
+            {"collector": "posture.gatekeeper", "message": "gatekeeper exited 1: spctl: internal error"}])
+
+
 class ManagementTest(ScanCase):
     def test_system_extensions_are_read_without_their_header_rows(self):
         self.mac.respond_fixed("systemextensionsctl", out=(
