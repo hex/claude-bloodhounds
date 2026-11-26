@@ -29,7 +29,7 @@ const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
 const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-2' })
-const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-4' })
+const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-5' })
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
 
@@ -196,15 +196,16 @@ export const register: Register = on => {
       dir = found
       root = hookEnv.CLAUDE_PLUGIN_ROOT
     } catch (error) {
-      const unreadable = { kind: 'unreadable', reason: `no data folder: ${(error as Error).message}` } as const
-      await update($, band, (): Band => unreadable)
-      await update($, pane, (): PaneView => unreadable)
+      const reason = `no data folder: ${(error as Error).message}`
+      await update($, band, (): Band => ({ kind: 'unreadable', reason }))
+      await update($, pane, (): PaneView => ({ kind: 'unreadable', reason, offersScan: false }))
       return next(e)
     }
     const findings = `${dir}/findings.json`
     let readMtimeMs: number | undefined
     let report: Report | undefined
-    let brief: { kind: 'read'; brief: Brief } | { kind: 'failed'; reason: string } | undefined
+    // refused: bloodhounds exited 2, refusing the data folder, which only the person can change.
+    let brief: { kind: 'read'; brief: Brief } | { kind: 'failed'; reason: string; refused: boolean } | undefined
 
     const show = async (shownBand: Band, shownPane: PaneView) => {
       if (JSON.stringify(await read($, band)) !== JSON.stringify(shownBand)) await update($, band, () => shownBand)
@@ -218,10 +219,13 @@ export const register: Register = on => {
           env: { BLOODHOUNDS_DATA_DIR: dir },
           timeoutMs: BRIEF_TIMEOUT_MS,
         })
-        if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `it exited ${ran.exitCode}`)
+        if (ran.exitCode !== 0) {
+          const reason = `bloodhounds brief --json failed: ${ran.stderr.trim() || `it exited ${ran.exitCode}`}`
+          return { kind: 'failed', reason, refused: ran.exitCode === 2 }
+        }
         return { kind: 'read', brief: parseBrief(ran.stdout) }
       } catch (error) {
-        return { kind: 'failed', reason: `bloodhounds brief --json failed: ${(error as Error).message}` }
+        return { kind: 'failed', reason: `bloodhounds brief --json failed: ${(error as Error).message}`, refused: false }
       }
     }
 
@@ -234,17 +238,20 @@ export const register: Register = on => {
       try {
         const { mtimeMs } = await $.fs.stat(findings)
         if (mtimeMs !== readMtimeMs) {
-          readMtimeMs = mtimeMs
+          readMtimeMs = undefined
           report = undefined
           report = parseFindings(await $.fs.read(findings))
+          // Set after a good read, so a read that failed is tried again on the next poll.
+          readMtimeMs = mtimeMs
           brief = await readBrief()
-        } else if (brief?.kind === 'failed') {
-          // A failure can pass (a timeout, a busy data folder), so the next poll tries again.
+        } else if (brief?.kind === 'failed' && !brief.refused) {
+          // A failure can pass (a timeout, a busy data folder), so the next poll tries again. A refused data folder
+          // waits for findings.json to change.
           brief = await readBrief()
         }
       } catch (error) {
-        const unreadable = { kind: 'unreadable', reason: `cannot read findings.json: ${(error as Error).message}` } as const
-        await show(unreadable, unreadable)
+        const reason = `cannot read findings.json: ${(error as Error).message}`
+        await show({ kind: 'unreadable', reason }, { kind: 'unreadable', reason, offersScan: true })
         return
       }
       if (report === undefined || brief === undefined) return
@@ -254,7 +261,9 @@ export const register: Register = on => {
       const dismissed = (await $.store.get(DISMISSED_KEY)) === scannedAtMs
       await show(
         { kind: 'report', ...counts, ageHours, scannedAtMs, dismissed },
-        brief.kind === 'read' ? { kind: 'brief', brief: brief.brief, ageHours } : { kind: 'unreadable', reason: brief.reason },
+        brief.kind === 'read'
+          ? { kind: 'brief', brief: brief.brief, ageHours }
+          : { kind: 'unreadable', reason: brief.reason, offersScan: !brief.refused },
       )
     }
 

@@ -118,10 +118,13 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     toasts: [] as string[],
     // A process.run hook that throws is skipped, so open rejects as a call nothing answers does.
     openFails: false,
+    // How many reads of findings.json fail before one answers.
+    readFails: 0,
+    hookEnv: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: ROOT } as Record<string, string>,
   }
   mock.env(on, env)
   mock.store(on, store)
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: ROOT } }))
+  on('process.hookEnv', () => ({ value: state.hookEnv }))
   on('process.run', (_, e) => {
     state.runs.push({ argv: e.argv, env: e.init?.env })
     if (e.argv[0] === '/usr/bin/open' && state.openFails) throw new Error('open could not start')
@@ -143,6 +146,11 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
   })
   on('fs.read', (_, e) => {
     if (e.path !== FINDINGS || state.text === undefined) throw new Error(`ENOENT: ${e.path}`)
+    if (state.readFails > 0) {
+      state.readFails -= 1
+      // A hook that throws is skipped, so the read fails as one nothing answers does.
+      throw new Error('the disk did not answer')
+    }
     return { value: state.text }
   })
   on('command.run', (_, e) => {
@@ -425,6 +433,22 @@ test('findings.json of another schema is refused with what to do, never read as 
   ])
 })
 
+test('a findings.json read that failed is tried again on the next poll, with no new scan', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  write(findings())
+  state.readFails = 1
+  await start($)
+  expect((await bandNow($))[2]?.text).toBe('cannot read findings.json: no implementation for fs.read')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['cannot read findings.json: no implementation for fs.read', '[ Scan ]'])
+  await ui.unmount()
+
+  await clock.advance(MINUTE_MS)
+
+  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+})
+
 test('findings.json that is not JSON, or misses a count, says what is wrong', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
@@ -598,9 +622,12 @@ test('a failing brief --json shows its error in the pane, and the band still sho
   write(findings())
   await start($)
 
-  expect((await paneNow($)).texts.map(t => t.text)).toEqual([
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: bloodhounds: findings.json is not a schema 3 file',
+    '[ Scan ]',
   ])
+  await ui.unmount()
   expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
 })
 
@@ -617,6 +644,26 @@ test('a brief read that failed is tried again on the next poll, with no new scan
   await clock.advance(MINUTE_MS)
 
   expect(seen(await paneNow($), 'Fix first')?.text).toBe('Fix first')
+  expect(state.runs.length).toBe(2)
+})
+
+test('a brief --json that refuses the data folder runs again only once findings.json changes, and the pane offers no Scan', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.brief = { exitCode: 2, stdout: '', stderr: 'bloodhounds: the data folder /data/claude-bloodhounds belongs to uid 502, not to you (uid 501).\n' }
+  write(findings())
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([
+    'bloodhounds brief --json failed: bloodhounds: the data folder /data/claude-bloodhounds belongs to uid 502, not to you (uid 501).',
+  ])
+  await ui.unmount()
+
+  await clock.advance(MINUTE_MS)
+  expect(state.runs.length).toBe(1)
+
+  write(findings())
+  await clock.advance(MINUTE_MS)
   expect(state.runs.length).toBe(2)
 })
 
@@ -710,6 +757,18 @@ test('Open Settings opens the System Settings pane a fix names; Upgrade hands a 
   await again.press({ key: 'settings:sharing:remote_login' })
   await again.unmount()
   expect(state.toasts).toEqual(['System Settings did not open: no implementation for process.run'])
+})
+
+test('with no data folder the band and the pane say so, and the pane offers no Scan', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state } = world(on)
+  state.hookEnv = { CLAUDE_PLUGIN_ROOT: ROOT }
+  await start($)
+
+  expect((await bandNow($))[2]?.text).toBe('no data folder: Claude Code gave no CLAUDE_PLUGIN_DATA')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['no data folder: Claude Code gave no CLAUDE_PLUGIN_DATA'])
+  await ui.unmount()
 })
 
 test('with no scan the pane offers Scan, which runs the scan skill', async ($, on) => {

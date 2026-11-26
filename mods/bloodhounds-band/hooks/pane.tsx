@@ -47,7 +47,7 @@ export function drawPane(ui: Ui, surface: string, view: PaneView, run: Run, body
     return (
       <Box flexDirection="column" gap={1}>
         <Text>{view.reason}</Text>
-        <Box>{scan}</Box>
+        {view.offersScan ? <Box>{scan}</Box> : null}
       </Box>
     )
   }

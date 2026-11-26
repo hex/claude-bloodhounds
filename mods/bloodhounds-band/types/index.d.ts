@@ -94,11 +94,12 @@ export type Brief = {
   sources: readonly Ref[]
 }
 
-// The pane's view: the band's states, or the brief with the scan's age in whole hours.
+// The pane's view: the band's states, its unreadable one also saying whether to offer Scan, or the brief with the
+// scan's age in whole hours. offersScan is false when a scan cannot help: there is no data folder, or bloodhounds refuses the one there is (it exits 2).
 export type PaneView =
   | null
   | { kind: 'no-scan' }
-  | { kind: 'unreadable'; reason: string }
+  | { kind: 'unreadable'; reason: string; offersScan: boolean }
   | { kind: 'brief'; brief: Brief; ageHours: number }
 
 declare module 'claude-code' {

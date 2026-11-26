@@ -208,9 +208,10 @@ session until a scan writes a new report: the mod keeps the time of the dismisse
 store, and each session reads it once a minute. A report over 26 h old shows anyway, with no
 Dismiss. While a dismissal hides the row, the pane has a Show band button that brings it back in every session. With no report yet the row says
 so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
-written in another schema, the row says why.
+written in another schema, the row says why, and the band reads it again a minute later.
 
-It checks `findings.json` once a minute and reads it again only when the file changed, so a
+It checks `findings.json` once a minute and reads it again only when the file changed or the last
+read failed, so a
 scheduled scan shows up within a minute. It never scans, never writes to the data folder and never
 shows advisory text. The band is
 a Claude Code mod, in `mods/bloodhounds-band/`. On a narrow terminal the row keeps one line: the
@@ -231,7 +232,9 @@ Badges are text on a filled background: red for critical and high, yellow for me
 and info, Claude Code's orange for a new finding. Every color is one of Claude Code's theme colors,
 so the pane follows its light and dark themes. The tables size their columns to the pane's width. It runs
 `bloodhounds brief --json` once per scan, when `findings.json` changes. When that command fails, the
-pane shows its error and runs it again a minute later. Brief and Scan in the pane run the same
+pane shows its error and runs it again a minute later. When it refuses the data folder (it exits 2,
+for a folder another user owns or one that keeps access control list entries), the pane offers no
+Scan, which could not help, as it offers none when Claude Code gives no data folder, and runs it again only once `findings.json` changes. Brief and Scan in the pane run the same
 skills as the band.
 
 Each finding under Fix first and each Homebrew formula has a Suppress button. It runs

@@ -56,7 +56,7 @@ claude plugin test .
 runs the band's and the pane's tests, `mods/bloodhounds-band/hooks/register.test.tsx`, against
 `findings.json` files and `bloodhounds brief --json` output held in memory: no scan, a file it can't
 read, a fresh report, a stale one, a quiet one the band hides, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
-Open Settings buttons, an `open` that fails, and a fingerprint they refuse, the buttons' blue and the plain buttons another surface draws, a brief that fails and that the next poll reads again, a brief that carries a link that is not https, the
+Open Settings buttons, an `open` that fails, and a fingerprint they refuse, the buttons' blue and the plain buttons another surface draws, a brief that fails and that the next poll reads again, a `findings.json` read that fails and that the next poll reads again, a brief that refuses the data folder, which runs again only once `findings.json` changes and gets no Scan button, a brief that carries a link that is not https, the
 buttons, and `/bloodhounds`. `tests/test_band.py`, one of the unit checks, holds the mod's schema
 number, brief version and stale age to the ones `bin/bloodhounds` uses.
 
