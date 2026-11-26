@@ -72,6 +72,11 @@ export const register: Register = on => {
       )
     }
     const isStale = shown.ageHours >= STALE_HOURS
+    // Quiet unless something needs a look, as the session-start note prints nothing when nothing is new: new KEV
+    // entries that match nothing here and open findings seen before leave the band hidden. /bloodhounds still shows them.
+    const needsLook =
+      isStale || shown.newFindings > 0 || shown.kevMatches > 0 || shown.open.some(item => item.severity === 'critical')
+    if (!needsLook) return next(e)
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
     // A stale age leads, so its warning survives the cut.
     return (

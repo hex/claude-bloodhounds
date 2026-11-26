@@ -187,7 +187,10 @@ the note.
 ## The band above the prompt
 
 A row above the prompt shows the last scan: open findings by severity, how many are new, the new
-KEV entries and their possible matches, and how many hours ago the scan ran.
+KEV entries and their possible matches, and how many hours ago the scan ran. It shows only when
+something needs a look: no report yet, a report it can't read, a scan over 26 h old, new findings,
+a critical finding, or a new KEV entry that may match an app or formula here. Otherwise it hides,
+as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```
 ◉ bloodhounds │ 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Details ]

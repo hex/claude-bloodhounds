@@ -247,13 +247,43 @@ test('criticals alone read as open', async ($, on) => {
   expect((await bandNow($))[2]?.text).toBe('1 critical open · scanned 0 h ago')
 })
 
-test('a report with nothing open says so', async ($, on) => {
-  mock.clock(on, { now: SCANNED_MS })
+test('a stale report with nothing open says so', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS + 26 * HOUR_MS })
   const { write } = world(on)
   write(findings({ counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 5 }, new_kev: [] }))
   await start($)
 
-  expect((await bandNow($))[2]?.text).toBe('nothing open · scanned 0 h ago')
+  expect((await bandNow($))[2]?.text).toBe('scanned 26 h ago · nothing open')
+})
+
+test('the band hides while nothing needs a look: nothing new, no critical, no possible KEV match, a scan under 26 h old', async ($, on) => {
+  const quiet = { critical: 0, high: 16, medium: 72, low: 27, info: 3, new: 0, suppressed: 0, resolved: 0 }
+  const clock = mock.clock(on, { now: SCANNED_MS + 25 * HOUR_MS })
+  const { write } = world(on)
+  write(findings({ counts: quiet, new_kev: [{ cveID: 'CVE-2026-0002', possible_match: false }] }))
+  await start($)
+  expect(await bandNow($)).toEqual([])
+
+  write(findings({ counts: { ...quiet, new: 1 }, new_kev: [] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 1 new · scanned 25 h ago')
+
+  write(findings({ counts: { ...quiet, critical: 1 }, new_kev: [] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 critical · 16 high · 72 medium · 27 low · 3 info open · scanned 25 h ago')
+
+  write(findings({ counts: quiet, new_kev: [{ cveID: 'CVE-2026-0001', possible_match: true }] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe(
+    '16 high · 72 medium · 27 low · 3 info open · 1 new KEV entry (1 possible match) · scanned 25 h ago',
+  )
+
+  write(findings({ counts: quiet, new_kev: [] }))
+  await clock.advance(MINUTE_MS)
+  expect(await bandNow($)).toEqual([])
+
+  await clock.advance(HOUR_MS)
+  expect((await bandNow($))[2]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open')
 })
 
 test('a scan 26 hours old shows its age in yellow at the front of the row, and the band moves the age on each minute', async ($, on) => {
