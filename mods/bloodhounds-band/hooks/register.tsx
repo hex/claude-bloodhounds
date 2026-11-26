@@ -80,8 +80,8 @@ export const register: Register = on => {
       )
     }
     const isStale = shown.ageHours >= STALE_HOURS
-    // Quiet unless something needs a look, as the session-start note prints nothing when nothing is new: new KEV
-    // entries that match nothing here and open findings seen before leave the band hidden. /bloodhounds still shows them.
+    // Quiet unless something needs a look: a stale scan, new findings, a new KEV entry that may match this Mac or an open
+    // critical finding. /bloodhounds still shows the rest.
     const needsLook =
       isStale || shown.newFindings > 0 || shown.kevMatches > 0 || shown.open.some(item => item.severity === 'critical')
     // Dismiss hides one scan's report until the next scan; a stale report shows anyway, as no scan came to replace it.

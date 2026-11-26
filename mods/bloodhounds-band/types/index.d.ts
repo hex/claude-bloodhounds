@@ -25,11 +25,11 @@ export type Band =
 // A name and the page it links to: an https url the CLI built from a checked id, or null when the id did not pass.
 export type Ref = { label: string; url: string | null }
 
-// One finding to fix that is not a Homebrew advisory: sharing, a listener, the firewall, an OS update.
 // A System Settings pane a fix sends the person to: its address, from the mod's own table and never from the brief, and
 // whether an IT team that manages the Mac may rely on the service the fix turns off.
 export type SettingsLink = { url: string; askIt: boolean }
 
+// One finding to fix that is not a Homebrew advisory: sharing, a listener, the firewall, an OS update.
 // suppressAs is what Suppress hands the suppress skill: the finding's fingerprint, or null, and no button, when the
 // fingerprint holds a character outside letters, digits, spaces and ._:@+/()-. settings is null for a fix done elsewhere
 // than System Settings.
