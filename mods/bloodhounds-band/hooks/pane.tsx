@@ -21,7 +21,7 @@ const BADGE_COLUMN = 11
 const COUNT_COLUMN = 5
 const EPSS_COLUMN = 7
 // The severity columns' headings, short enough for COUNT_COLUMN.
-const SHORT: Record<string, string> = { critical: 'crit', high: 'high', medium: 'med', low: 'low', info: 'info' }
+const SHORT: Record<(typeof SEVERITIES)[number], string> = { critical: 'crit', high: 'high', medium: 'med', low: 'low', info: 'info' }
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
@@ -281,7 +281,7 @@ function homebrew(ui: Ui, surface: string, brief: Brief, columns: number, run: R
             <Box flexGrow={1} flexShrink={1}>
               {columnHeading(ui, 'Formula')}
             </Box>
-            {shown.map(severity => cell(ui, COUNT_COLUMN, <Text {...severityStyle(severity)}>{SHORT[severity] ?? severity}</Text>))}
+            {shown.map(severity => cell(ui, COUNT_COLUMN, <Text {...severityStyle(severity)}>{SHORT[severity]}</Text>))}
             {cell(ui, EPSS_COLUMN, columnHeading(ui, 'EPSS'))}
           </Box>
           {brief.homebrew.map(row => formulaRow(ui, surface, row, shown, columns, run))}
