@@ -3,7 +3,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { BRIEF_COMMAND, PANE_COMMAND, PANE_ID, SCAN_COMMAND, SUPPRESS_COMMAND } from './register'
+import { BRIEF_COMMAND, PANE_COMMAND, PANE_ID, SCAN_COMMAND, SUPPRESS_COMMAND, UPGRADE_COMMAND } from './register'
 
 const DATA = '/data/claude-bloodhounds'
 const ROOT = '/plugins/claude-bloodhounds'
@@ -158,6 +158,9 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
   return { state, write }
 }
 
+// A button's own drawing on the terminal, its label in brackets; the tests read buttons by their labels instead.
+const BUTTON_FACE = /^\[ .+ \]$/
+
 type Seen = { text: string; color?: unknown; weight?: unknown; dimColor?: unknown; italic?: unknown; backgroundColor?: unknown }
 
 // The band's texts as drawn now, left to right, with the props that colour them; the engine's own row is left out.
@@ -166,7 +169,7 @@ async function bandNow($: Parameters<TestBody>[0], surface: 'terminal' | 'deskto
   const texts = await ui.findAll({ type: 'Text' })
   await ui.unmount()
   return texts
-    .filter(t => t.text !== 'engine')
+    .filter(t => t.text !== 'engine' && !BUTTON_FACE.test(t.text))
     .map(t => ({ text: t.text, color: t.props.color, weight: t.props.weight, dimColor: t.props.dimColor, italic: t.props.italic }))
 }
 
@@ -418,6 +421,28 @@ test('BLOODHOUNDS_DATA_DIR wins over the plugin data folder, as it does for the 
   expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', 'no scan yet'])
 })
 
+test('buttons are drawn in Claude Code blue, brackets and all, on the terminal', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { write } = world(on)
+  write(findings())
+  await start($)
+
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const faces = (await band.findAll({ type: 'Text' })).filter(t => BUTTON_FACE.test(t.text))
+  await band.unmount()
+  expect(faces.map(t => [t.text, t.props.color])).toEqual([
+    ['[ Brief ]', 'suggestion'],
+    ['[ Dismiss ]', 'suggestion'],
+    ['[ Details ]', 'suggestion'],
+  ])
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const paneFaces = (await pane.findAll({ type: 'Text' })).filter(t => BUTTON_FACE.test(t.text))
+  await pane.unmount()
+  expect(new Set(paneFaces.map(t => `${t.text} ${t.props.color}`))).toEqual(
+    new Set(['[ Brief ] suggestion', '[ Scan ] suggestion', '[ Open Settings ] suggestion', '[ Suppress ] suggestion', '[ Upgrade ] suggestion']),
+  )
+})
+
 test('the band yields to a survey', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS })
   const { write } = world(on)
@@ -438,7 +463,7 @@ async function paneNow($: Parameters<TestBody>[0], surface: 'terminal' | 'deskto
   const buttons = await ui.findAll({ type: 'Button' })
   await ui.unmount()
   return {
-    texts: texts.map(t => ({
+    texts: texts.filter(t => !BUTTON_FACE.test(t.text)).map(t => ({
       text: t.text,
       color: t.props.color,
       weight: t.props.weight,
@@ -509,7 +534,7 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       ['Apple security releases', APPLE],
       ['Cloudflare Radar Zero Wire', 'https://radar.cloudflare.com/zero-wire'],
     ])
-    expect(drawn.buttons).toEqual(['Brief', 'Scan', 'Suppress', 'Suppress', 'Suppress', 'Suppress', 'Suppress'])
+    expect(drawn.buttons).toEqual(['Brief', 'Scan', 'Open Settings', 'Suppress', 'Open Settings', 'Suppress', 'Open Settings', 'Suppress', 'Upgrade', 'Suppress', 'Suppress'])
   }
 })
 
@@ -602,12 +627,49 @@ test('Suppress on a finding or a formula hands it to the suppress skill; a finge
   await start($)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Scan', 'Suppress', 'Suppress'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Scan', 'Open Settings', 'Suppress', 'Open Settings', 'Suppress'])
   await ui.press({ key: 'suppress:sharing:remote_login' })
   await ui.press({ key: 'suppress:formula otherlib' })
   await ui.unmount()
 
   expect(state.commands).toEqual([`${SUPPRESS_COMMAND} sharing:remote_login`, `${SUPPRESS_COMMAND} formula otherlib`])
+})
+
+test('Open Settings opens the System Settings pane a fix names; Upgrade hands a formula Homebrew can upgrade to the upgrade skill', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  const listener = { ...BRIEF.actions[2], fingerprint: 'listener:any:63927:ExampleServer', title: 'ExampleServer accepts connections' }
+  const actions = [...BRIEF.actions, listener]
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, actions }) }
+  write(findings())
+  await start($)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual([
+    'Brief', 'Scan',
+    'Open Settings', 'Suppress',
+    'Open Settings', 'Suppress',
+    'Open Settings', 'Suppress',
+    'Suppress',
+    'Upgrade', 'Suppress',
+    'Suppress',
+  ])
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain(
+    'If your organisation manages this Mac, ask its IT team before you turn this off.',
+  )
+  const before = state.runs.length
+  await ui.press({ key: 'settings:sharing:remote_login' })
+  await ui.press({ key: 'settings:os-update:macOS 27.0.1' })
+  await ui.press({ key: 'settings:posture:firewall:off' })
+  await ui.press({ key: 'upgrade:examplelib' })
+  await ui.unmount()
+
+  expect(state.runs.slice(before).map(run => run.argv)).toEqual([
+    ['/usr/bin/open', 'x-apple.systempreferences:com.apple.Sharing-Settings.extension?Services_RemoteLogin'],
+    ['/usr/bin/open', 'x-apple.systempreferences:com.apple.Software-Update-Settings.extension'],
+    ['/usr/bin/open', 'x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall'],
+  ])
+  expect(state.commands).toEqual([`${UPGRADE_COMMAND} examplelib`])
 })
 
 test('with no scan the pane offers Scan, which runs the scan skill', async ($, on) => {
@@ -618,6 +680,7 @@ test('with no scan the pane offers Scan, which runs the scan skill', async ($, o
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([
     'No scan yet. A scan takes about a minute and changes nothing on this Mac.',
+    '[ Scan ]',
   ])
   await ui.press({ key: 'pane-scan' })
   await ui.unmount()

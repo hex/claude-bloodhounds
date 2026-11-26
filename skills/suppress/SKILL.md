@@ -46,5 +46,7 @@ comes back as new when the suppression ends. Suppressing changes nothing on the 
    Quote the fingerprint and the reason in single quotes, writing each `'` in the reason as
    `'\''`. Exit 1 or 2 prints why on stderr: show it and stop.
 6. Say the date each suppression ends. The band, the pane and `report.md` still show it until
-   the next scan, which marks it suppressed. Offer `/claude-bloodhounds:scan` to apply it now: it
-   takes about a minute and changes nothing on the Mac.
+   the next scan, which marks it suppressed, and the daily scan does that. Offer
+   `/claude-bloodhounds:scan` to apply it now: it takes about a minute and changes nothing on the
+   Mac. Say first that the scan also clears every NEW mark: a finding counts as new only when the
+   scan before it did not have it, so the user may want to read the other new findings first.

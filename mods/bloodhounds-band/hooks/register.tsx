@@ -6,7 +6,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Band, Brief, PaneView } from '../types'
 import { RED, RULE, YELLOW, severityStyle } from './look'
-import { drawPane } from './pane'
+import { actionButton, drawPane } from './pane'
 import { STALE_HOURS, parseBrief, parseFindings } from './report'
 import type { Report } from './report'
 
@@ -14,9 +14,12 @@ import type { Report } from './report'
 const POLL_MS = 60_000
 // How long bloodhounds brief --json may take; it reads findings.json and never scans.
 const BRIEF_TIMEOUT_MS = 30_000
+// How long open may take to hand a System Settings address to macOS.
+const OPEN_TIMEOUT_MS = 10_000
 export const BRIEF_COMMAND = 'claude-bloodhounds:brief'
 export const SCAN_COMMAND = 'claude-bloodhounds:scan'
 export const SUPPRESS_COMMAND = 'claude-bloodhounds:suppress'
+export const UPGRADE_COMMAND = 'claude-bloodhounds:upgrade'
 // The hooks spell the command out: claude plugin validate counts a command.run hook as answering its own command only
 // when the registration and the matcher name it literally.
 export const PANE_COMMAND = 'bloodhounds'
@@ -26,7 +29,7 @@ const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
 const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-2' })
-const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-3' })
+const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-4' })
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
 
@@ -45,7 +48,8 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
     const shown = await read($, band)
     if (shown === null) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
     const label = (
       <Box flexShrink={0} flexDirection="row" gap={1}>
         <Text color={RED} weight="bold">
@@ -59,7 +63,7 @@ export const register: Register = on => {
         <Box flexDirection="row" gap={1} paddingTop={1}>
           {label}
           <Text dimColor>no scan yet</Text>
-          <Button key="scan" label="Scan" onPress={() => $.command.run({ command: SCAN_COMMAND })} />
+          {actionButton(ui, e.surface, 'scan', 'Scan', () => $.command.run({ command: SCAN_COMMAND }))}
         </Box>
       )
     }
@@ -109,37 +113,35 @@ export const register: Register = on => {
           </Text>
         </Box>
         <Box flexShrink={0} flexDirection="row" gap={1}>
-          <Button key="brief" label="Brief" onPress={() => $.command.run({ command: BRIEF_COMMAND })} />
-          {isStale ? null : (
-            <Button
-              key="dismiss"
-              label="Dismiss"
-              onPress={async () => {
+          {actionButton(ui, e.surface, 'brief', 'Brief', () => $.command.run({ command: BRIEF_COMMAND }))}
+          {isStale
+            ? null
+            : actionButton(ui, e.surface, 'dismiss', 'Dismiss', async () => {
                 await $.store.set(DISMISSED_KEY, shown.scannedAtMs)
                 await update($, band, (now: Band): Band =>
                   now?.kind === 'report' && now.scannedAtMs === shown.scannedAtMs ? { ...now, dismissed: true } : now,
                 )
-              }}
-            />
-          )}
-          <Button
-            key="details"
-            label="Details"
-            onPress={async () => {
-              const said = await openPane($)
-              if (said !== 'bloodhounds pane opened.') $.ui.toast(said)
-            }}
-          />
+              })}
+          {actionButton(ui, e.surface, 'details', 'Details', async () => {
+            const said = await openPane($)
+            if (said !== 'bloodhounds pane opened.') $.ui.toast(said)
+          })}
         </Box>
       </Box>
     )
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
-    return drawPane($.ui.resolve(e), await read($, pane), {
+    return drawPane($.ui.resolve(e), e.surface, await read($, pane), {
       brief: () => $.command.run({ command: BRIEF_COMMAND }),
       scan: () => $.command.run({ command: SCAN_COMMAND }),
       suppress: (what: string) => $.command.run({ command: SUPPRESS_COMMAND, args: what }),
+      upgrade: (formula: string) => $.command.run({ command: UPGRADE_COMMAND, args: formula }),
+      // The address comes from the mod's own table of System Settings panes, never from the brief.
+      openSettings: async (url: string) => {
+        const ran = await $.process.run(['/usr/bin/open', url], { timeoutMs: OPEN_TIMEOUT_MS })
+        if (ran.exitCode !== 0) $.ui.toast(`System Settings did not open: ${ran.stderr.trim() || `open exited ${ran.exitCode}`}`)
+      },
     }, e.props.bodyColumns)
   })
 

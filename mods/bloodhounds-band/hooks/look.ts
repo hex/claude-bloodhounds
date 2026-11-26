@@ -7,6 +7,8 @@ export const YELLOW = 'warning'
 
 // Claude Code's text colour for words on a filled background, readable in its light and dark themes.
 export const ON_FILL = 'inverseText'
+// Claude Code's blue, for the buttons: a press is an action, and the blue sets it apart from the report's words.
+export const ACTION = 'suggestion'
 // Claude Code's quiet grey, for the rules between table rows and the column headings.
 export const RULE = 'subtle'
 

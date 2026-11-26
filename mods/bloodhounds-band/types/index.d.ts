@@ -26,9 +26,23 @@ export type Band =
 export type Ref = { label: string; url: string | null }
 
 // One finding to fix that is not a Homebrew advisory: sharing, a listener, the firewall, an OS update.
+// A System Settings pane a fix sends the person to: its address, from the mod's own table and never from the brief, and
+// whether an IT team that manages the Mac may rely on the service the fix turns off.
+export type SettingsLink = { url: string; askIt: boolean }
+
 // suppressAs is what Suppress hands the suppress skill: the finding's fingerprint, or null, and no button, when the
-// fingerprint holds a character outside letters, digits, spaces and ._:@+/()-.
-export type Action = { severity: string; title: string; fix: string; isNew: boolean; link: Ref | null; suppressAs: string | null }
+// fingerprint holds a character outside letters, digits, spaces and ._:@+/()-. settings is null for a fix done elsewhere
+// than System Settings.
+export type Action = {
+  fingerprint: string
+  severity: string
+  title: string
+  fix: string
+  isNew: boolean
+  link: Ref | null
+  suppressAs: string | null
+  settings: SettingsLink | null
+}
 
 // The highest EPSS score of any one of a formula's CVEs, never a combined chance.
 export type TopEpss = { score: number; cve: Ref | null }
@@ -45,8 +59,8 @@ export type FormulaRow = {
   fix: string | null
   // The Zero Wire briefings that share a CVE with one of its advisories, by title.
   briefings: readonly Ref[]
-  // What Suppress hands the suppress skill: "formula <name>", or null, and no button, for a name outside a formula's form.
-  suppressAs: string | null
+  // The name Suppress and Upgrade hand their skills, or null, and neither button, for a name outside a formula's form.
+  name: string | null
 }
 
 // A KEV entry added since the last scan whose vendor or product shares a word with an app or formula here.

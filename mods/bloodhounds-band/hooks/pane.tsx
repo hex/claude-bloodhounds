@@ -2,12 +2,18 @@
 // ABOUTME: badges, ids linked to their sources. Every colour is a Claude Code theme key, so it follows the light and dark themes.
 import type { Elements, RenderChildren } from 'claude-code'
 
-import type { Brief, Briefing, FormulaRow, PaneView, Ref } from '../types'
-import { ON_FILL, RED, RULE, YELLOW, severityBadge, severityStyle } from './look'
+import type { Action, Brief, Briefing, FormulaRow, PaneView, Ref } from '../types'
+import { ACTION, ON_FILL, RED, RULE, YELLOW, severityBadge, severityStyle } from './look'
 import { SEVERITIES, STALE_HOURS } from './report'
 
 type Ui = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Link'>
-type Run = { brief: () => unknown; scan: () => unknown; suppress: (what: string) => unknown }
+type Run = {
+  brief: () => unknown
+  scan: () => unknown
+  suppress: (what: string) => unknown
+  upgrade: (formula: string) => unknown
+  openSettings: (url: string) => unknown
+}
 
 // The badge column of the Fix first table: the widest badge, " CRITICAL ", and a space.
 const BADGE_COLUMN = 11
@@ -21,11 +27,11 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-export function drawPane(ui: Ui, view: PaneView, run: Run, bodyColumns: number) {
-  const { Box, Text, Button } = ui
+export function drawPane(ui: Ui, surface: string, view: PaneView, run: Run, bodyColumns: number) {
+  const { Box, Text } = ui
   // The brief keeps a column clear on each side of the pane's frame.
   const columns = bodyColumns - 2
-  const scan = <Button key="pane-scan" label="Scan" onPress={run.scan} />
+  const scan = actionButton(ui, surface, 'pane-scan', 'Scan', run.scan)
   if (view === null) return <Text dimColor>Reading the last scan.</Text>
   if (view.kind === 'no-scan') {
     return (
@@ -47,11 +53,11 @@ export function drawPane(ui: Ui, view: PaneView, run: Run, bodyColumns: number) 
     <Box flexDirection="column" paddingX={1}>
       {summary(ui, view.brief, view.ageHours)}
       <Box flexDirection="row" gap={1} marginTop={1}>
-        <Button key="pane-brief" label="Brief" onPress={run.brief} />
+        {actionButton(ui, surface, 'pane-brief', 'Brief', run.brief)}
         {scan}
       </Box>
-      {fixFirst(ui, view.brief, columns, run)}
-      {homebrew(ui, view.brief, columns, run)}
+      {fixFirst(ui, surface, view.brief, columns, run)}
+      {homebrew(ui, surface, view.brief, columns, run)}
       {newKev(ui, view.brief, columns)}
       {zeroWire(ui, view.brief, columns)}
       {notChecked(ui, view.brief, columns)}
@@ -132,18 +138,33 @@ function summary(ui: Ui, brief: Brief, ageHours: number) {
   )
 }
 
-// Hands one finding, or a formula's advisories, to the suppress skill, which asks for the reason and the days.
-function suppressButton(ui: Ui, what: string | null, run: Run) {
-  const { Box, Button } = ui
-  if (what === null) return null
+// A button in Claude Code's blue. The terminal draws it plain, its brackets in the blue with the label; another surface
+// draws its own button.
+export function actionButton(ui: Pick<Ui, 'Button' | 'Text'>, surface: string, key: string, label: string, onPress: () => unknown) {
+  const { Button, Text } = ui
+  if (surface !== 'terminal') return <Button key={key} label={label} onPress={onPress} />
   return (
-    <Box>
-      <Button key={`suppress:${what}`} label="Suppress" onPress={() => run.suppress(what)} />
-    </Box>
+    <Button key={key} label={label} plain onPress={onPress}>
+      <Text color={ACTION}>{`[ ${label} ]`}</Text>
+    </Button>
   )
 }
 
-function fixFirst(ui: Ui, brief: Brief, columns: number, run: Run) {
+// Opens the System Settings pane the fix names, where the person makes the change.
+function settingsButton(ui: Ui, surface: string, item: Action, run: Run) {
+  if (item.settings === null) return null
+  const { url } = item.settings
+  return actionButton(ui, surface, `settings:${item.fingerprint}`, 'Open Settings', () => run.openSettings(url))
+}
+
+// Hands one finding, or with "formula <name>" a formula's advisories, to the suppress skill, which asks for the days and
+// the reason.
+function suppressButton(ui: Ui, surface: string, what: string | null, run: Run) {
+  if (what === null) return null
+  return actionButton(ui, surface, `suppress:${what}`, 'Suppress', () => run.suppress(what))
+}
+
+function fixFirst(ui: Ui, surface: string, brief: Brief, columns: number, run: Run) {
   const { Box, Text } = ui
   if (brief.actions.length === 0) return null
   return (
@@ -174,7 +195,13 @@ function fixFirst(ui: Ui, brief: Brief, columns: number, run: Run) {
               </Text>
               <Text dimColor>{item.fix}</Text>
               {item.link === null ? null : link(ui, item.link)}
-              {suppressButton(ui, item.suppressAs, run)}
+              {item.settings?.askIt ? (
+                <Text dimColor>If your organisation manages this Mac, ask its IT team before you turn this off.</Text>
+              ) : null}
+              <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+                {settingsButton(ui, surface, item, run)}
+                {suppressButton(ui, surface, item.suppressAs, run)}
+              </Box>
             </Box>
           </Box>
         </Box>
@@ -193,8 +220,9 @@ function cell(ui: Ui, width: number, content: RenderChildren) {
   )
 }
 
-function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: number, run: Run) {
+function formulaRow(ui: Ui, surface: string, row: FormulaRow, shown: readonly string[], columns: number, run: Run) {
   const { Box, Text } = ui
+  const name = row.name
   return (
     <Box flexDirection="column">
       {rule(ui, columns)}
@@ -230,12 +258,17 @@ function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: 
         )}
         {row.briefings.map(briefing => link(ui, briefing))}
       </Box>
-      <Box paddingLeft={2}>{suppressButton(ui, row.suppressAs, run)}</Box>
+      {name === null ? null : (
+        <Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
+          {row.upgradeTo === null ? null : actionButton(ui, surface, `upgrade:${name}`, 'Upgrade', () => run.upgrade(name))}
+          {suppressButton(ui, surface, `formula ${name}`, run)}
+        </Box>
+      )}
     </Box>
   )
 }
 
-function homebrew(ui: Ui, brief: Brief, columns: number, run: Run) {
+function homebrew(ui: Ui, surface: string, brief: Brief, columns: number, run: Run) {
   const { Box, Text } = ui
   if (brief.homebrew.length === 0 && brief.outdated === null) return null
   const shown = SEVERITIES.filter(severity => brief.homebrew.some(row => row.open.some(item => item.severity === severity)))
@@ -251,7 +284,7 @@ function homebrew(ui: Ui, brief: Brief, columns: number, run: Run) {
             {shown.map(severity => cell(ui, COUNT_COLUMN, <Text {...severityStyle(severity)}>{SHORT[severity] ?? severity}</Text>))}
             {cell(ui, EPSS_COLUMN, columnHeading(ui, 'EPSS'))}
           </Box>
-          {brief.homebrew.map(row => formulaRow(ui, row, shown, columns, run))}
+          {brief.homebrew.map(row => formulaRow(ui, surface, row, shown, columns, run))}
           {rule(ui, columns)}
           <Text dimColor>EPSS is the highest score of any one CVE: its chance of exploitation in the next 30 days.</Text>
         </Box>

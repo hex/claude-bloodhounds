@@ -42,7 +42,7 @@ claude --plugin-dir ./claude-bloodhounds
 
 - A note at session start when there are new findings, new KEV entries, or no recent scan.
 - A row above the prompt with the open findings, what is new and how old the scan is.
-- The `scan`, `brief`, `schedule` and `suppress` skills.
+- The `scan`, `brief`, `schedule`, `suppress` and `upgrade` skills. Buttons in the pane run the last two.
 - An optional daily scan at 09:00 and at login, as a LaunchAgent in your user account.
 - A guard that blocks commands that switch off FileVault, System Integrity Protection (SIP),
   Gatekeeper, the firewall, configuration profiles or a security agent.
@@ -196,7 +196,7 @@ as the session-start note prints nothing when nothing is new, and `/bloodhounds`
 ◉ bloodhounds │ 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Dismiss ] [ Details ]
 ```
 
-The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Once the scan is over 26 h old its
+The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. Once the scan is over 26 h old its
 age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
 session until a scan writes a new report: the mod keeps the time of the dismissed scan in its own
 store, and each session reads it once a minute. A report over 26 h old shows anyway, with no
@@ -233,7 +233,28 @@ Each finding under Fix first and each Homebrew formula has a Suppress button. It
 advisory of a formula. Claude lists what it would suppress, asks for the days and your reason, runs
 `bloodhounds suppress`, and offers a scan to apply it: until the next scan the finding still shows. A
 finding whose fingerprint holds a character other than letters, digits, spaces and `._:@+/()-` gets
-no button.
+no button. A scan right after clears every NEW mark too, since a finding counts as new only when the
+scan before it did not have it, so the skill says so before it offers one.
+
+A formula Homebrew has a newer version of also has an Upgrade button. It runs
+`/claude-bloodhounds:upgrade` with the formula's name. Claude lists its advisories and what the
+upgrade does for each, runs `brew upgrade --dry-run`, shows every formula that would change, and
+upgrades only after you approve that whole set.
+
+A finding you fix in System Settings has an Open Settings button, which opens the pane where you
+make the change. The plugin changes no setting itself. The addresses come from a table in the mod,
+tried on macOS 27.2:
+
+| Finding | Opens |
+| --- | --- |
+| Remote Login, Screen Sharing, Remote Management | That service's sheet in General > Sharing |
+| File Sharing | General > Sharing |
+| The firewall is off | Network, where Firewall is one click away |
+| FileVault is off | Privacy & Security > FileVault |
+| A macOS or Command Line Tools update | General > Software Update |
+
+Under Remote Login, Screen Sharing and Remote Management the pane adds: if your organisation manages
+this Mac, ask its IT team before you turn it off.
 
 ## The brief
 

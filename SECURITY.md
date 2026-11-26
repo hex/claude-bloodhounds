@@ -14,6 +14,10 @@ Fixes land in the latest release only. Expect a reply within a week.
   formulae you pick in the brief. It runs only after you approve every formula its dry run lists,
   because Homebrew also upgrades the outdated dependencies and dependents of the names it gets. For
   macOS updates, casks, sharing and firewall changes, the brief prints the steps for you to take.
+- The pane's Upgrade button runs the `upgrade` skill, which runs the same `brew upgrade --formula`
+  for one formula under the same rule: only after you approve every formula its dry run lists. Its
+  Open Settings button runs `open` with a System Settings address from a fixed table in the mod,
+  never one taken from the scan, and you make the change there.
 - `schedule install` writes one LaunchAgent in your user account, a copy of the plugin's `bin`,
   `lib` and `.claude-plugin` folders in the data folder, and a logs folder in
   `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three.

@@ -1,6 +1,6 @@
 // ABOUTME: Reads what the bloodhounds CLI writes: findings.json for the band's counts and brief --json for the pane.
 // ABOUTME: Each parser checks the shape it was given and throws naming the field that is wrong.
-import type { Action, Brief, Briefing, FormulaRow, KevMatch, OpenCount, Ref } from '../types'
+import type { Action, Brief, Briefing, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
 
 // The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
 export const SCHEMA = 3
@@ -16,6 +16,24 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
 // note's characters (safe_id in lib/bloodhounds/status.py), and a formula name as collect.py's FORMULA_NAME checks it.
 const SUPPRESSIBLE = /^[A-Za-z0-9 ._:@+/()-]{1,120}$/
 const FORMULA_NAME = /^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$/
+const SETTINGS = 'x-apple.systempreferences:'
+// The System Settings pane each fix names, by the finding's fingerprint, as tried on macOS 27.2. The Sharing anchors open
+// the service's own sheet; Network's Firewall anchor opens Network, one click from the Firewall page; File Sharing has no
+// anchor that opens its sheet.
+const SETTINGS_PANES = new Map<string, SettingsLink>([
+  ['sharing:remote_login', { url: `${SETTINGS}com.apple.Sharing-Settings.extension?Services_RemoteLogin`, askIt: true }],
+  ['sharing:screen_sharing', { url: `${SETTINGS}com.apple.Sharing-Settings.extension?Services_ScreenSharing`, askIt: true }],
+  ['sharing:remote_management', { url: `${SETTINGS}com.apple.Sharing-Settings.extension?Services_ARDService`, askIt: true }],
+  ['sharing:file_sharing', { url: `${SETTINGS}com.apple.Sharing-Settings.extension`, askIt: false }],
+  ['posture:firewall:off', { url: `${SETTINGS}com.apple.Network-Settings.extension?Firewall`, askIt: false }],
+  ['posture:filevault:off', { url: `${SETTINGS}com.apple.settings.PrivacySecurity.extension?FileVault`, askIt: false }],
+])
+const SOFTWARE_UPDATE: SettingsLink = { url: `${SETTINGS}com.apple.Software-Update-Settings.extension`, askIt: false }
+
+function settingsLink(fingerprint: string): SettingsLink | null {
+  if (fingerprint.startsWith('os-update:')) return SOFTWARE_UPDATE
+  return SETTINGS_PANES.get(fingerprint) ?? null
+}
 
 export type Report = { open: OpenCount[]; newFindings: number; newKev: number; kevMatches: number; generatedAtMs: number }
 
@@ -116,13 +134,16 @@ export function parseFindings(raw: string): Report {
 
 function action(value: unknown, path: string): Action {
   const item = record(value, path)
+  const fingerprint = text(item.fingerprint, `${path}.fingerprint`)
   return {
+    fingerprint,
     severity: severity(item.severity, `${path}.severity`),
     title: text(item.title, `${path}.title`),
     fix: text(item.fix, `${path}.fix`),
     isNew: flag(item.is_new, `${path}.is_new`),
     link: nullable(item.link, `${path}.link`, source),
     suppressAs: suppressible(item.fingerprint, `${path}.fingerprint`),
+    settings: settingsLink(fingerprint),
   }
 }
 
@@ -146,7 +167,7 @@ function formulaRow(value: unknown, path: string): FormulaRow {
     upgrade: nullable(item.upgrade, `${path}.upgrade`, text),
     fix: nullable(item.fix, `${path}.fix`, text),
     briefings: list(item.briefings, `${path}.briefings`, source),
-    suppressAs: typeof item.formula === 'string' && FORMULA_NAME.test(item.formula) ? `formula ${item.formula}` : null,
+    name: typeof item.formula === 'string' && FORMULA_NAME.test(item.formula) ? item.formula : null,
   }
 }
 
