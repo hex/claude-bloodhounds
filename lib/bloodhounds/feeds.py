@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 
-from .store import format_time, parse_time, read_json, write_json
+from .store import DataError, format_time, parse_time, read_json, write_json
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://api.first.org/data/v1/epss"
@@ -30,8 +30,8 @@ USER_AGENT = "claude-bloodhounds"
 CVE_ID = re.compile(r"\ACVE-[0-9]{4}-[0-9]{4,}\Z")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SLUG = re.compile(r"\A[a-z0-9]+(-[a-z0-9]+)*\Z")
-# Titles and tags are drawn in a terminal: a control character, or an invisible or direction-changing one, in either
-# rejects the feed.
+# Zero Wire titles and tags and KEV names are drawn in a terminal and quoted one per line in the report: a control
+# character, or an invisible or direction-changing one, in any of them rejects the feed.
 CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 ZERO_WIRE_MAX_BRIEFINGS = 200
 ZERO_WIRE_MAX_CVES = 100
@@ -81,20 +81,53 @@ def parse_kev(doc):
             raise FeedError("KEV entry {} has an invalid cveID".format(index))
         if not (isinstance(added, str) and DATE.match(added) and is_date(added)):
             raise FeedError("KEV entry {} ({}) has an invalid dateAdded".format(index, cve))
-        entries.append({
+        entry = {
             "cveID": cve,
             "dateAdded": added,
             "vendorProject": str(raw.get("vendorProject") or "")[:200],
             "product": str(raw.get("product") or "")[:200],
             "vulnerabilityName": str(raw.get("vulnerabilityName") or "")[:300],
-        })
+        }
+        for field in ("vendorProject", "product", "vulnerabilityName"):
+            if CONTROL.search(entry[field]):
+                raise FeedError("KEV entry {} ({}) has an invalid {}".format(index, cve, field))
+        entries.append(entry)
     return {"catalog_version": str(doc.get("catalogVersion") or ""), "entries": entries}
+
+
+def read_cache(path, parse):
+    """The cache at path, checked again by parse as if just fetched, with its fetched_at.
+
+    Returns (cache, None), (None, None) when there is no cache, or (None, why) when it is malformed.
+    """
+    try:
+        cache = read_json(path)
+    except DataError:
+        return None, "the cache {} is malformed: it is not valid JSON".format(os.path.basename(path))
+    if cache is None:
+        return None, None
+    try:
+        if not isinstance(cache, dict):
+            raise FeedError("it is not an object")
+        fetched_at = cache.get("fetched_at")
+        try:
+            parse_time(fetched_at)
+        except (TypeError, ValueError):
+            raise FeedError("it has an invalid fetched_at")
+        return dict(parse(cache), fetched_at=fetched_at), None
+    except FeedError as error:
+        return None, "the cache {} is malformed: {}".format(os.path.basename(path), error)
+
+
+def failure(error, cache_error):
+    return str(error) if cache_error is None else "{}; {}".format(error, cache_error)
 
 
 def refresh_kev(data_dir, now, url=KEV_URL):
     """Returns {status: fresh|stale|unavailable, fetched_at, error, catalog}."""
     path = os.path.join(data_dir, "kev.json")
-    cache = read_json(path)
+    cache, cache_error = read_cache(path, lambda c: parse_kev({"vulnerabilities": c.get("entries"),
+                                                              "catalogVersion": c.get("catalog_version")}))
     if cache is not None and now - parse_time(cache["fetched_at"]) < KEV_MAX_AGE:
         return {"status": "fresh", "fetched_at": cache["fetched_at"], "error": None, "catalog": cache}
     try:
@@ -102,7 +135,7 @@ def refresh_kev(data_dir, now, url=KEV_URL):
     except FeedError as error:
         if cache is not None:
             return {"status": "stale", "fetched_at": cache["fetched_at"], "error": str(error), "catalog": cache}
-        return {"status": "unavailable", "fetched_at": None, "error": str(error), "catalog": None}
+        return {"status": "unavailable", "fetched_at": None, "error": failure(error, cache_error), "catalog": None}
     catalog["fetched_at"] = format_time(now)
     write_json(path, catalog)
     return {"status": "fresh", "fetched_at": catalog["fetched_at"], "error": None, "catalog": catalog}
@@ -134,6 +167,13 @@ def parse_epss(doc):
     return scores
 
 
+def epss_cache(cache):
+    scores = cache.get("scores")
+    if not isinstance(scores, dict):
+        raise FeedError("it has no scores object")
+    return {"scores": parse_epss({"data": [{"cve": cve, "epss": score} for cve, score in scores.items()]})}
+
+
 def refresh_epss(data_dir, cves, now, url=EPSS_URL):
     """Returns {status: fresh|stale|unavailable|not-needed, fetched_at, error, scores} for the given CVE ids."""
     if not cves:
@@ -146,9 +186,9 @@ def refresh_epss(data_dir, cves, now, url=EPSS_URL):
             batch = wanted[start:start + EPSS_BATCH]
             scores.update(parse_epss(fetch_json(url + "?cve=" + ",".join(batch), EPSS_LIMIT)))
     except FeedError as error:
-        cache = read_json(path)
+        cache, cache_error = read_cache(path, epss_cache)
         if cache is None:
-            return {"status": "unavailable", "fetched_at": None, "error": str(error), "scores": {}}
+            return {"status": "unavailable", "fetched_at": None, "error": failure(error, cache_error), "scores": {}}
         kept = {c: s for c, s in cache["scores"].items() if c in cves}
         return {"status": "stale", "fetched_at": cache["fetched_at"], "error": str(error), "scores": kept}
     fetched_at = format_time(now)
@@ -209,10 +249,21 @@ def parse_zero_wire(doc):
     return {"briefings": briefings}
 
 
+def zero_wire_cache(cache):
+    """The cached briefings, put back in the feed's shape so parse_zero_wire checks them as it checked the feed."""
+    briefings = cache.get("briefings")
+    if not (isinstance(briefings, list) and all(isinstance(b, dict) for b in briefings)):
+        raise FeedError("it has no briefings list")
+    return parse_zero_wire({"items": [{
+        "url": ZERO_WIRE_PAGE + str(b.get("slug")), "title": b.get("title"), "tags": b.get("tags"),
+        "_zero_wire": {"slug": b.get("slug"), "cves": b.get("cves"), "last_reviewed": b.get("last_reviewed")},
+    } for b in briefings]})
+
+
 def refresh_zero_wire(data_dir, now, url=ZERO_WIRE_URL):
     """Returns {status: fresh|stale|unavailable, fetched_at, error, feed}."""
     path = os.path.join(data_dir, "zero_wire.json")
-    cache = read_json(path)
+    cache, cache_error = read_cache(path, zero_wire_cache)
     if cache is not None and now - parse_time(cache["fetched_at"]) < ZERO_WIRE_MAX_AGE:
         return {"status": "fresh", "fetched_at": cache["fetched_at"], "error": None, "feed": cache}
     try:
@@ -220,7 +271,7 @@ def refresh_zero_wire(data_dir, now, url=ZERO_WIRE_URL):
     except FeedError as error:
         if cache is not None:
             return {"status": "stale", "fetched_at": cache["fetched_at"], "error": str(error), "feed": cache}
-        return {"status": "unavailable", "fetched_at": None, "error": str(error), "feed": None}
+        return {"status": "unavailable", "fetched_at": None, "error": failure(error, cache_error), "feed": None}
     feed = {"fetched_at": format_time(now), "briefings": feed["briefings"]}
     write_json(path, feed)
     return {"status": "fresh", "fetched_at": feed["fetched_at"], "error": None, "feed": feed}

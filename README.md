@@ -111,7 +111,9 @@ stays exact.
 The scan fetches the KEV catalog again when the cached copy is over 20 h old. When a fetch fails, it
 uses the cached copy and the report gives its age. With no cache, the report says KEV status is
 unknown. It fetches EPSS scores for the CVE ids in the findings, 100 per request, with the same
-fallback to the last scores.
+fallback to the last scores. The scan checks a cached catalog, scores or Zero Wire feed again as it
+reads it, as it checks a fetch, and a malformed cache counts as none. The report quotes the error of
+a failed fetch in a fenced block.
 
 ## New, resolved and suppressed
 
@@ -154,10 +156,12 @@ in it that concerns this Mac, not only those new since the last scan:
 
 - A briefing that shares a CVE id with a finding links that finding to it: the report's advisory and
   the pane's formula row link to the briefing's page.
-- A briefing is a possible match when a word of one of its tags is also a whole word of an app name, a
-  bundle id or a formula name on this Mac. The word needs three letters or more, so PHP and SSH count,
-  and must not be a generic word or one that names a kind of flaw or a role, such as memory, session
-  or gateway.
+- A briefing is a possible match when one of its tags names an app or formula on this Mac. For an
+  app, a word of the tag is also a whole word of the app's name or bundle id. The word needs three
+  letters or more, so PHP and SSH count, and must not be a generic word or one that names a kind of
+  flaw or a role, such as memory, session or gateway. For a formula, one tag holds every word of the
+  formula's name without its `@` version, so OpenSSL names `openssl@3`, but PAM does not name
+  `pam-reattach`.
 
 As with KEV, a possible match is not a finding. The brief checks the versions. The report, the brief
 and the pane each have a Zero Wire section; the session-start note never mentions a briefing.
@@ -177,7 +181,8 @@ Claude then gets, in about 800 characters at most:
 
 - the counts,
 - the new findings by fingerprint, with new Homebrew advisories as one item per formula (`openssl@3
-  (5 advisories, high)`),
+  (5 advisories, high)`) and a listener by its port alone (`listener:any:5000`), since a process
+  picks its own name,
 - the number of new KEV entries, with the ids of up to five possible matches,
 - the report's path.
 

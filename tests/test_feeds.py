@@ -20,8 +20,10 @@ class KevOutageTest(ScanCase):
         self.assertEqual((doc["kev"]["status"], doc["kev"]["age_hours"], doc["kev"]["fetched_at"]),
                          ("stale", 30.0, "2026-11-20T09:00:00Z"))
         self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
-        self.assertIn("- KEV catalog: stale. The fetch failed (could not fetch {}: ".format(DOWN_URL), self.read("report.md"))
-        self.assertIn("using the cache from 30.0 h ago.", self.read("report.md"))
+        report = self.read("report.md")
+        self.assertIn("- KEV catalog: stale. The fetch failed; using the cache from 30.0 h ago.\n", report)
+        self.assertIn("- The failed fetches, with their errors:\n\n```text\nKEV catalog: {}\n```\n".format(doc["kev"]["error"]), report)
+        self.assertTrue(doc["kev"]["error"].startswith("could not fetch {}: ".format(DOWN_URL)), doc["kev"]["error"])
 
     def test_a_catalog_with_an_impossible_date_or_no_entries_is_rejected_and_the_cache_kept(self):
         self.scan()
@@ -29,8 +31,14 @@ class KevOutageTest(ScanCase):
             ([kev_entry("CVE-2099-0302", "Examplesoft", "Examplelib", "9999-99-99")],
              "KEV entry 0 (CVE-2099-0302) has an invalid dateAdded"),
             ([], "the KEV catalog has no entries"),
+            ([kev_entry("CVE-2099-0303", "Example\nsoft", "Examplelib", "2026-11-01")],
+             "KEV entry 0 (CVE-2099-0303) has an invalid vendorProject"),
+            ([kev_entry("CVE-2099-0304", "Examplesoft", "Example\u202elib", "2026-11-01")],
+             "KEV entry 0 (CVE-2099-0304) has an invalid product"),
+            ([kev_entry("CVE-2099-0305", "Examplesoft", "Examplelib", "2026-11-01", name="Bell\u0007")],
+             "KEV entry 0 (CVE-2099-0305) has an invalid vulnerabilityName"),
         )
-        for hours, (entries, error) in zip((30, 60), rejected):
+        for hours, (entries, error) in zip((30, 60, 90, 120, 150), rejected):
             with self.subTest(error=error):
                 self.feeds.kev(entries)
 
@@ -57,6 +65,37 @@ class KevOutageTest(ScanCase):
         self.assertIn("KEV status is unknown: no finding below can be marked as exploited in the wild.", report)
         self.assertIn("## New in KEV\n\nUnknown: the KEV catalog is unavailable.", report)
 
+    def test_a_malformed_cache_counts_as_none(self):
+        self.feeds.epss({"CVE-2099-0301": 0.25})
+        self.scan()
+        with open(self.data + "/kev.json", encoding="utf-8") as handle:
+            kev = json.load(handle)
+        spoiled = (
+            ("kev.json", json.dumps(dict(kev, entries=[dict(kev["entries"][0], vendorProject="Example\nsoft")])),
+             "KEV entry 0 (CVE-2099-0301) has an invalid vendorProject"),
+            ("kev.json", json.dumps(dict(kev, entries=None)), "the KEV catalog has no vulnerabilities list"),
+            ("kev.json", json.dumps(dict(kev, fetched_at="yesterday")), "it has an invalid fetched_at"),
+            ("kev.json", "{", "it is not valid JSON"),
+            ("epss.json", json.dumps({"fetched_at": "2026-11-20T09:00:00Z", "scores": {"CVE-2099-0301": 7}}),
+             "an EPSS row has an epss that is not a number from 0 to 1"),
+        )
+        for hours, (name, text, why) in enumerate(spoiled, start=1):
+            with self.subTest(why=why):
+                with open(self.data + "/" + name, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                feed = "kev" if name == "kev.json" else "epss"
+
+                doc = self.scan(now=NOW + timedelta(hours=hours), **{feed + "_url": DOWN_URL})
+
+                self.assertEqual(doc[feed]["status"], "unavailable")
+                self.assertTrue(doc[feed]["error"].startswith("could not fetch {}".format(DOWN_URL)), doc[feed]["error"])
+                self.assertTrue(doc[feed]["error"].endswith("; the cache {} is malformed: {}".format(name, why)), doc[feed]["error"])
+
+        doc = self.scan(now=NOW + timedelta(hours=10))
+
+        self.assertEqual((doc["kev"]["status"], doc["kev"]["fetched_at"]), ("fresh", "2026-11-20T14:00:00Z"))
+        self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
+
     def test_epss_scores_that_are_not_numbers_from_0_to_1_fall_back_to_the_cache(self):
         for bad in (True, 10 ** 400, "NaN", 1.5):
             with self.subTest(epss=repr(bad)[:12]):
@@ -76,7 +115,9 @@ class KevOutageTest(ScanCase):
 
         self.assertEqual(doc["epss"]["status"], "unavailable")
         self.assertIsNone(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["epss"])
-        self.assertIn("EPSS: unavailable. The fetch failed (could not fetch {}".format(DOWN_URL), self.read("report.md"))
+        report = self.read("report.md")
+        self.assertIn("- EPSS: unavailable. The fetch failed; every EPSS score is unknown.\n", report)
+        self.assertIn("```text\nEPSS: could not fetch {}".format(DOWN_URL), report)
 
 
 class KevStudyTest(ScanCase):
@@ -94,6 +135,11 @@ class KevStudyTest(ScanCase):
             ("CVE-2099-0402", False, []),
         ])
         self.assertEqual(first["findings"], [])
+        report = self.read("report.md")
+        self.assertIn("```text\n"
+                      "CVE-2099-0401\nadded: 2026-11-19\npossible match: app:Widget Viewer\nvendor: WidgetCo\nproduct: Widget Viewer\n\n"
+                      "CVE-2099-0402\nadded: 2026-11-14\npossible match: none\nvendor: Nobody\nproduct: Nothing Here\n"
+                      "```\n", report)
 
         self.feeds.kev([
             kev_entry("CVE-2099-0401", "WidgetCo", "Widget Viewer", "2026-11-19"),

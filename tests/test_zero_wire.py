@@ -67,6 +67,21 @@ class ZeroWireFeedTest(ScanCase):
         self.assertTrue(doc["zero_wire"]["error"].startswith("{} sent invalid JSON: ".format(self.feeds.url("/zero-wire"))),
                         doc["zero_wire"]["error"])
 
+    def test_a_malformed_cache_counts_as_none(self):
+        self.feeds.zero_wire([briefing("good-one", "Good one", [], ["Example"])])
+        self.scan()
+        with open(self.data + "/zero_wire.json", encoding="utf-8") as handle:
+            cache = json.load(handle)
+        cache["briefings"][0]["title"] = "Good \u202egnp.exe"
+        with open(self.data + "/zero_wire.json", "w", encoding="utf-8") as handle:
+            json.dump(cache, handle)
+
+        doc = self.scan(now=NOW + timedelta(hours=1), zero_wire_url=DOWN_URL)
+
+        self.assertEqual(doc["zero_wire"]["status"], "unavailable")
+        self.assertTrue(doc["zero_wire"]["error"].endswith(
+            "; the cache zero_wire.json is malformed: Zero Wire item 0 (good-one) has an invalid title"), doc["zero_wire"]["error"])
+
     def test_cache_younger_than_20_hours_is_not_refetched(self):
         self.scan()
         self.scan(now=NOW + timedelta(hours=19))
@@ -81,7 +96,8 @@ class ZeroWireFeedTest(ScanCase):
                          ("unavailable", None, []))
         self.assertTrue(doc["zero_wire"]["error"].startswith("could not fetch {}: ".format(DOWN_URL)), doc["zero_wire"]["error"])
         report = self.read("report.md")
-        self.assertIn("- Zero Wire: unavailable. The fetch failed ({}) and there is no cache.\n".format(doc["zero_wire"]["error"]), report)
+        self.assertIn("- Zero Wire: unavailable. The fetch failed and there is no cache.\n", report)
+        self.assertIn("- The failed fetches, with their errors:\n\n```text\nZero Wire: {}\n```\n".format(doc["zero_wire"]["error"]), report)
         self.assertTrue(report.endswith("## Zero Wire briefings\n\nUnknown: the Zero Wire feed is unavailable.\n"), report[-200:])
 
 
@@ -99,7 +115,7 @@ class ZeroWireStudyTest(ScanCase):
             briefing("examplelib-flaw", "Examplelib flaw", ["CVE-2099-0711"], ["RCE"]),
             briefing("widget-flaw", "Widget flaw", [], ["Widget", "Memory corruption"]),
             briefing("gateway-flaw", "Gateway flaw", ["CVE-2099-0799"], ["Gateway", "Session", "Use-after-free"]),
-            briefing("php-flaw", "PHP flaw", ["CVE-2099-0798"], ["PHP", "Runtime"]),
+            briefing("php-flaw", "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712", ["CVE-2099-0798"], ["PHP", "Runtime"]),
         ])
 
     def test_briefings_join_findings_by_cve_and_flag_apps_and_formulae_their_tags_name(self):
@@ -113,8 +129,8 @@ class ZeroWireStudyTest(ScanCase):
              "findings": ["brew-vuln:examplelib:CVE-2099-0711"], "matched_on": []},
             {"slug": "widget-flaw", "title": "Widget flaw", "last_reviewed": "2026-11-19", "cves": [],
              "findings": [], "matched_on": ["app:Widget Viewer"]},
-            {"slug": "php-flaw", "title": "PHP flaw", "last_reviewed": "2026-11-19", "cves": ["CVE-2099-0798"],
-             "findings": [], "matched_on": ["formula:php"]},
+            {"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712", "last_reviewed": "2026-11-19",
+             "cves": ["CVE-2099-0798"], "findings": [], "matched_on": ["formula:php"]},
         ])
         report = self.read("report.md")
         self.assertIn("Fingerprint: brew-vuln:examplelib:CVE-2099-0711\nZero Wire: https://radar.cloudflare.com/zero-wire/examplelib-flaw\n", report)
@@ -126,12 +142,30 @@ class ZeroWireStudyTest(ScanCase):
             "A possible match is not a finding until the versions are checked. "
             "Titles are quoted from Cloudflare Radar.\n\n"
             "```text\n"
-            "https://radar.cloudflare.com/zero-wire/examplelib-flaw | reviewed 2026-11-19 | Examplelib flaw | "
-            "findings: brew-vuln:examplelib:CVE-2099-0711\n"
-            "https://radar.cloudflare.com/zero-wire/widget-flaw | reviewed 2026-11-19 | Widget flaw | "
-            "possible match: app:Widget Viewer\n"
-            "https://radar.cloudflare.com/zero-wire/php-flaw | reviewed 2026-11-19 | PHP flaw | possible match: formula:php\n"
+            "https://radar.cloudflare.com/zero-wire/examplelib-flaw\nreviewed: 2026-11-19\n"
+            "findings: brew-vuln:examplelib:CVE-2099-0711\npossible match: none\ntitle: Examplelib flaw\n\n"
+            "https://radar.cloudflare.com/zero-wire/widget-flaw\nreviewed: 2026-11-19\n"
+            "findings: none\npossible match: app:Widget Viewer\ntitle: Widget flaw\n\n"
+            "https://radar.cloudflare.com/zero-wire/php-flaw\nreviewed: 2026-11-19\n"
+            "findings: none\npossible match: formula:php\ntitle: PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712\n"
             "```\n"))
+
+    def test_a_tag_names_a_formula_only_by_the_formulas_whole_name(self):
+        self.mac.brew_vulns([formula(name, "1.0.0", []) for name in ("node", "openssl@3", "pam-reattach", "ruby", "ruby-build")])
+        self.feeds.zero_wire([
+            briefing("pam-flaw", "PAM flaw", [], ["PAM", "SSH"]),
+            briefing("ruby-flaw", "Ruby flaw", [], ["Ruby"]),
+            briefing("openssl-flaw", "OpenSSL flaw", [], ["OpenSSL"]),
+            briefing("node-flaw", "Node flaw", [], ["Node.js", "Brotli"]),
+        ])
+
+        doc = self.scan()
+
+        self.assertEqual([(b["slug"], b["matched_on"]) for b in doc["zero_wire"]["briefings"]], [
+            ("ruby-flaw", ["formula:ruby"]),
+            ("openssl-flaw", ["formula:openssl@3"]),
+            ("node-flaw", ["formula:node"]),
+        ])
 
     def test_the_brief_links_each_briefing_by_its_slug_and_the_pane_gets_its_title(self):
         from bloodhounds import brief
@@ -146,7 +180,7 @@ class ZeroWireStudyTest(ScanCase):
              "formulae": ["examplelib"], "matched_on": []},
             {"slug": "widget-flaw", "title": "Widget flaw", "url": page + "widget-flaw", "last_reviewed": "2026-11-19",
              "found_cves": [], "formulae": [], "matched_on": ["app:Widget Viewer"]},
-            {"slug": "php-flaw", "title": "PHP flaw", "url": page + "php-flaw", "last_reviewed": "2026-11-19",
+            {"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712", "url": page + "php-flaw", "last_reviewed": "2026-11-19",
              "found_cves": [], "formulae": [], "matched_on": ["formula:php"]},
         ]})
         self.assertEqual([(row["formula"], row["briefings"]) for row in view["homebrew"]],

@@ -54,7 +54,8 @@ Advisory summaries from OSV, names from the KEV catalog, and Zero Wire briefing 
 third-party text. The plugin treats them as data:
 
 - `report.md` puts them in fenced blocks, each fence longer than any run of backticks inside, and
-  says they are data, never instructions.
+  says they are data, never instructions. Each KEV entry and briefing there has one field per line,
+  the quoted ones last, so a name or title cannot pass for another field.
 - The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
   summary, body, action steps or assessment prompt. It rejects the whole feed when it holds more than 200 briefings,
   a slug is not lower-case words joined by hyphens or repeats, a link is not the briefing's page on
@@ -71,7 +72,7 @@ third-party text. The plugin treats them as data:
   `suppress` refuses a fingerprint the last scan does not have. A suppression takes the reason and
   the days you give, never ones Claude picks.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
-  only. It never mentions a Zero Wire briefing. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
+  only. It never mentions a Zero Wire briefing, and it names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
 - The scan checks package names, package versions and advisory ids against strict patterns as it
   reads them. It drops a name or advisory id that does not match. A version that does not match
@@ -81,14 +82,20 @@ third-party text. The plugin treats them as data:
 - An advisory severity outside `CRITICAL`, `HIGH`, `MEDIUM`, `MODERATE`, `LOW` and `UNKNOWN` reads
   as `UNKNOWN`. The scan drops a fixed version that is neither a version number nor a 40-hex
   upstream commit. Each case records an error.
-- Error messages quote command output, so the report puts them in fenced blocks too.
+- Error messages quote command output or what a feed's server sent, so the report puts them in fenced
+  blocks too.
 - Process names keep letters, digits, spaces and `._+@()-`, 64 characters at most. A local process
-  can still pick a name made of words, and that name reaches Claude in a listener fingerprint.
+  can still pick a name made of words. The session-start note leaves it out. The brief reads it in
+  `findings.json`, `report.md` and `snapshot.json`, and the brief skill's rules forbid judging a
+  listener by its name.
 - Whether a listening process is Apple's comes from its executable's path as the kernel reports it
   (`proc_pidpath`), never from the name or argv[0] it runs under, which it can choose. A process
   whose path the scan cannot read counts as not Apple's.
 - The scan rejects a malformed or empty KEV catalog whole, including one with a date that is not a
-  real calendar date, and keeps the last good one.
+  real calendar date or a vendor, product or name that holds a control, invisible or
+  direction-changing character, and keeps the last good one.
+- The scan checks the cached KEV catalog, EPSS scores and Zero Wire briefings again as it reads them,
+  as it checks a fetch, and treats a malformed cache as none.
 
 ## The guard's limits
 

@@ -1,6 +1,8 @@
 """Renders the analysis as report.md and as a one-line summary.
 
 Advisory text from OSV, the KEV catalog and Zero Wire briefing titles go inside fenced blocks: they are quoted data.
+Each field of a KEV entry or a briefing gets its own line, the quoted ones last, so a quoted name cannot pass for
+another field.
 """
 import re
 
@@ -8,6 +10,8 @@ from .analyze import SEVERITIES, SHARING_NAMES, upgrade_counts
 from .feeds import ZERO_WIRE_PAGE
 from .store import home_relative
 
+# A feed's error can quote what its server sent, so the report fences it.
+FEED_NAMES = (("kev", "KEV catalog"), ("epss", "EPSS"), ("zero_wire", "Zero Wire"))
 POSTURE_NAMES = (
     ("filevault", "FileVault"),
     ("sip", "System Integrity Protection"),
@@ -45,9 +49,9 @@ def kev_line(kev):
     if kev["status"] == "fresh":
         return "KEV catalog: fresh, fetched {} h ago, {} entries.".format(kev["age_hours"], kev["entries"])
     if kev["status"] == "stale":
-        return "KEV catalog: stale. The fetch failed ({}); using the cache from {} h ago.".format(kev["error"], kev["age_hours"])
-    return ("KEV catalog: unavailable. The fetch failed ({}) and there is no cache. KEV status is unknown: "
-            "no finding below can be marked as exploited in the wild.".format(kev["error"]))
+        return "KEV catalog: stale. The fetch failed; using the cache from {} h ago.".format(kev["age_hours"])
+    return ("KEV catalog: unavailable. The fetch failed and there is no cache. KEV status is unknown: "
+            "no finding below can be marked as exploited in the wild.")
 
 
 def epss_line(epss):
@@ -56,16 +60,16 @@ def epss_line(epss):
     if epss["status"] == "fresh":
         return "EPSS: fresh."
     if epss["status"] == "stale":
-        return "EPSS: stale. The fetch failed ({}); using scores fetched at {}.".format(epss["error"], epss["fetched_at"])
-    return "EPSS: unavailable. The fetch failed ({}); every EPSS score is unknown.".format(epss["error"])
+        return "EPSS: stale. The fetch failed; using scores fetched at {}.".format(epss["fetched_at"])
+    return "EPSS: unavailable. The fetch failed; every EPSS score is unknown."
 
 
 def zero_wire_line(zero_wire):
     if zero_wire["status"] == "fresh":
         return "Zero Wire: fresh, fetched {} h ago, {} briefings.".format(zero_wire["age_hours"], zero_wire["entries"])
     if zero_wire["status"] == "stale":
-        return "Zero Wire: stale. The fetch failed ({}); using the cache from {} h ago.".format(zero_wire["error"], zero_wire["age_hours"])
-    return "Zero Wire: unavailable. The fetch failed ({}) and there is no cache.".format(zero_wire["error"])
+        return "Zero Wire: stale. The fetch failed; using the cache from {} h ago.".format(zero_wire["age_hours"])
+    return "Zero Wire: unavailable. The fetch failed and there is no cache."
 
 
 def zero_wire_section(zero_wire):
@@ -77,18 +81,18 @@ def zero_wire_section(zero_wire):
     lines += ["Cloudflare Radar's briefings that share a CVE id with a finding, or whose tags name an app or formula here. "
               "A possible match is not a finding until the versions are checked. "
               "Titles are quoted from Cloudflare Radar.", ""]
-    rows = ["{} | reviewed {} | {} | {}".format(
-        ZERO_WIRE_PAGE + b["slug"], b["last_reviewed"], b["title"],
-        " | ".join(part for part in (
-            "findings: " + ", ".join(b["findings"]) if b["findings"] else "",
-            "possible match: " + ", ".join(b["matched_on"]) if b["matched_on"] else "") if part))
-        for b in zero_wire["briefings"]]
-    return lines + fence("\n".join(rows))
+    entries = ["{}\nreviewed: {}\nfindings: {}\npossible match: {}\ntitle: {}".format(
+        ZERO_WIRE_PAGE + b["slug"], b["last_reviewed"], ", ".join(b["findings"]) or "none",
+        ", ".join(b["matched_on"]) or "none", b["title"]) for b in zero_wire["briefings"]]
+    return lines + fence("\n\n".join(entries))
 
 
 def coverage(doc, snapshot):
     lines = ["## Coverage", "", "- " + kev_line(doc["kev"]), "- " + epss_line(doc["epss"]),
              "- " + zero_wire_line(doc["zero_wire"])]
+    failed = ["{}: {}".format(name, doc[key]["error"]) for key, name in FEED_NAMES if doc[key]["error"]]
+    if failed:
+        lines += ["- The failed fetches, with their errors:", ""] + fence("\n".join(failed)) + [""]
     if snapshot["errors"]:
         lines.append("- These checks failed; what they cover is unknown. Their messages quote command output:")
         lines += [""] + fence("\n".join("{}: {}".format(e["collector"], e["message"]) for e in snapshot["errors"])) + [""]
@@ -277,10 +281,10 @@ def render(doc, snapshot):
                   "the vendor or product also names an app or formula here, or, for Apple, that the product names macOS, Safari, "
                   "WebKit, Xcode, Multiple Products or an Apple app installed here; "
                   "it is not a finding until the versions are checked.", ""]
-        rows = ["{} | added {} | {} | {} | {}".format(
-            e["cveID"], e["dateAdded"], e["vendorProject"], e["product"],
-            "possible match: " + ", ".join(e["matched_on"]) if e["possible_match"] else "no match") for e in doc["new_kev"]]
-        lines += fence("\n".join(rows))
+        entries = ["{}\nadded: {}\npossible match: {}\nvendor: {}\nproduct: {}".format(
+            e["cveID"], e["dateAdded"], ", ".join(e["matched_on"]) or "none", e["vendorProject"], e["product"])
+            for e in doc["new_kev"]]
+        lines += fence("\n\n".join(entries))
     elif doc["kev"]["status"] == "unavailable":
         lines.append("Unknown: the KEV catalog is unavailable.")
     else:

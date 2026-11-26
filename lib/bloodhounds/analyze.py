@@ -447,9 +447,18 @@ def tag_words(tags):
     return {w for t in tags for w in words(t) if len(w) >= TAG_WORD_LENGTH and w not in GENERIC_WORDS | FLAW_WORDS}
 
 
+def tag_names(tags, label, found):
+    """Whether a briefing's tags name this app or formula. An app needs one tag word among the words of its name. A
+    formula needs a tag that holds every word of its name without the @version, so PAM does not name pam-reattach."""
+    if not label.startswith("formula:"):
+        return bool(tag_words(tags) & found)
+    name = words(label[len("formula:"):].split("@")[0])
+    return any(name <= words(tag) and name & tag_words([tag]) for tag in tags)
+
+
 def zero_wire_study(zero_wire, findings, snapshot):
     """The briefings that concern this Mac: those sharing a CVE id with a finding, which also gains the briefing's slug,
-    and those with a tag word that is a whole word of an app or formula name here (a possible match)."""
+    and those whose tags name an app or formula here (a possible match)."""
     feed = zero_wire["feed"]
     if feed is None:
         return []
@@ -459,8 +468,7 @@ def zero_wire_study(zero_wire, findings, snapshot):
         joined = [f for f in findings if set(f["cves"]) & set(briefing["cves"])]
         for item in joined:
             item["zero_wire"].append(briefing["slug"])
-        wanted = tag_words(briefing["tags"])
-        hits = [label for label, found, _ in haystack if wanted & found][:MATCHES_PER_ENTRY]
+        hits = [label for label, found, _ in haystack if tag_names(briefing["tags"], label, found)][:MATCHES_PER_ENTRY]
         if joined or hits:
             study.append({"slug": briefing["slug"], "title": briefing["title"], "last_reviewed": briefing["last_reviewed"],
                           "cves": briefing["cves"], "findings": [f["fingerprint"] for f in joined], "matched_on": hits})
