@@ -193,7 +193,7 @@ a critical finding, or a new KEV entry that may match an app or formula here. Ot
 as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```
-◉ bloodhounds │ 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Dismiss ] [ Details ]
+◉ bloodhounds │ 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Details ]  [ Dismiss ]
 ```
 
 The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. Once the scan is over 26 h old its

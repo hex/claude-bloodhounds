@@ -5,9 +5,13 @@ description: Brief the user on this Mac's security from the claude-bloodhounds r
 
 # Brief
 
-The state lives in `${CLAUDE_PLUGIN_DATA}`: `findings.json` (the analysis), `report.md` (the same, for
+The state lives in the data folder: `findings.json` (the analysis), `report.md` (the same, for
 reading), `snapshot.json` (what the scan collected). This brief is report-first: nothing on the Mac
 changes unless the user approves it here.
+
+The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
+`${CLAUDE_PLUGIN_DATA}` otherwise, as for the band and the session-start note.
+`printf '%s\n' "${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}"` prints it.
 
 ## Rules
 
@@ -28,7 +32,7 @@ changes unless the user approves it here.
    timeout 600000 ms):
 
    ```bash
-   BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan
+   BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan
    ```
 
    Exit 3 means a scan is already running: wait for it rather than starting another.
@@ -36,7 +40,7 @@ changes unless the user approves it here.
    it:
 
    ```bash
-   BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" brief
+   BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" brief
    ```
 
    It opens with the counts by severity, new and resolved, and the KEV, EPSS and Zero Wire status
@@ -98,7 +102,7 @@ changes unless the user approves it here.
 10. If the user accepts a risk, offer to suppress it for the days they name, with their reason:
 
     ```bash
-    BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<why>' --days <n>
+    BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<why>' --days <n>
     ```
 
     A suppressed finding stays in the report and comes back as new when the suppression expires. It

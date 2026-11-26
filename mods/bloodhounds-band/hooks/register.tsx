@@ -114,18 +114,21 @@ export const register: Register = on => {
         </Box>
         <Box flexShrink={0} flexDirection="row" gap={1}>
           {actionButton(ui, e.surface, 'brief', 'Brief', () => $.command.run({ command: BRIEF_COMMAND }))}
-          {isStale
-            ? null
-            : actionButton(ui, e.surface, 'dismiss', 'Dismiss', async () => {
+          {actionButton(ui, e.surface, 'details', 'Details', async () => {
+            const said = await openPane($)
+            if (said !== 'bloodhounds pane opened.') $.ui.toast(said)
+          })}
+          {/* Dismiss stands last, a column further off, so a press meant for Details does not hide the band. */}
+          {isStale ? null : (
+            <Box marginLeft={1}>
+              {actionButton(ui, e.surface, 'dismiss', 'Dismiss', async () => {
                 await $.store.set(DISMISSED_KEY, shown.scannedAtMs)
                 await update($, band, (now: Band): Band =>
                   now?.kind === 'report' && now.scannedAtMs === shown.scannedAtMs ? { ...now, dismissed: true } : now,
                 )
               })}
-          {actionButton(ui, e.surface, 'details', 'Details', async () => {
-            const said = await openPane($)
-            if (said !== 'bloodhounds pane opened.') $.ui.toast(said)
-          })}
+            </Box>
+          )}
         </Box>
       </Box>
     )

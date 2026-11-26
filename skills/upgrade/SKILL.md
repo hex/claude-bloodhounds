@@ -7,7 +7,11 @@ disable-model-invocation: true
 # Upgrade
 
 The argument is the name of one Homebrew formula. Its open advisories are in
-`${CLAUDE_PLUGIN_DATA}/findings.json`.
+`findings.json` in the data folder.
+
+The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
+`${CLAUDE_PLUGIN_DATA}` otherwise, as for the band and the session-start note.
+`printf '%s\n' "${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}"` prints it.
 
 ## Rules
 

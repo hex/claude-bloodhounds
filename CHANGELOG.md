@@ -7,13 +7,14 @@ Notable changes to claude-bloodhounds, in the
 ## Unreleased
 
 ### Added
-- A row above the prompt with the last scan's open findings by severity, the new findings and new Known Exploited Vulnerabilities (KEV) entries, and the scan's age. It shows only when something needs a look: no report, a report over 26 h old, new findings, a critical finding or a new KEV entry that may match this Mac. Dismiss hides it in every session until the next scan, unless the report grows over 26 h old. Brief runs `/claude-bloodhounds:brief`, and Scan runs `/claude-bloodhounds:scan` when there is no report yet.
+- A row above the prompt with the last scan's open findings by severity, the new findings and new Known Exploited Vulnerabilities (KEV) entries, and the scan's age. It shows only when something needs a look: no report, a report over 26 h old, new findings, a critical finding or a new KEV entry that may match this Mac. Dismiss, the last button, set a column apart from Details, hides it in every session until the next scan, unless the report grows over 26 h old. Brief runs `/claude-bloodhounds:brief`, and Scan runs `/claude-bloodhounds:scan` when there is no report yet.
 - `bloodhounds brief` prints the open findings ranked and grouped by formula, with links to their sources, as Markdown, or as JSON with `--json`. A formula's EPSS figure is the highest score of any one of its CVEs, never a combined chance.
 - A pane with the brief: severities in color, fixes under each finding, and links to the National Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple. Details in the band and `/bloodhounds` open it. Suppress beside a finding or a formula runs the new `suppress` skill, which asks for the days and the reason. Upgrade beside a formula Homebrew can upgrade runs the new `upgrade` skill: a dry run, then an upgrade only after you approve everything it lists. Open Settings beside a fix done in System Settings opens that pane. Buttons are in Claude Code's blue.
 - A plugin icon, `assets/icon.png`.
 - Zero Wire briefings: the scan fetches Cloudflare Radar's Zero Wire feed, links each finding to a briefing that names its CVE, and lists the briefings whose tags name an app or formula here as possible matches. The report, the brief and the pane each have a Zero Wire section.
 
 ### Changed
+- The skills use `BLOODHOUNDS_DATA_DIR` when you set it, as the band, the pane and the session-start note do, so they all read and write one data folder.
 - `findings.json` and `snapshot.json` are schema 3. This version refuses a schema 2 file: delete it and scan again. The next scan reports everything as new and lists the last 7 days of KEV entries.
 
 ## 2026.11.1

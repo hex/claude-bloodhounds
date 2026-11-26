@@ -435,8 +435,8 @@ test('buttons are drawn in Claude Code blue, brackets and all, on the terminal',
   await band.unmount()
   expect(faces.map(t => [t.text, t.props.color])).toEqual([
     ['[ Brief ]', 'suggestion'],
-    ['[ Dismiss ]', 'suggestion'],
     ['[ Details ]', 'suggestion'],
+    ['[ Dismiss ]', 'suggestion'],
   ])
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const paneFaces = (await pane.findAll({ type: 'Text' })).filter(t => BUTTON_FACE.test(t.text))

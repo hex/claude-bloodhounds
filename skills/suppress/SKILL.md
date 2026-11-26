@@ -9,7 +9,11 @@ disable-model-invocation: true
 The argument names what to suppress: `formula <name>` for the advisories of one Homebrew formula, or
 else one finding's fingerprint. A suppressed finding stays in the report, marked suppressed, and
 comes back as new when the suppression ends. Suppressing changes nothing on the Mac: it writes
-`suppressions.json` in `${CLAUDE_PLUGIN_DATA}`.
+`suppressions.json` in the data folder.
+
+The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
+`${CLAUDE_PLUGIN_DATA}` otherwise, as for the band and the session-start note.
+`printf '%s\n' "${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}"` prints it.
 
 ## Rules
 
@@ -23,7 +27,7 @@ comes back as new when the suppression ends. Suppressing changes nothing on the 
 
 ## Steps
 
-1. Read `${CLAUDE_PLUGIN_DATA}/findings.json`. If its `schema` is not 3, another version of
+1. Read `findings.json` in the data folder. If its `schema` is not 3, another version of
    claude-bloodhounds wrote it: tell the user to delete it and scan again, and stop.
 2. Find what to suppress among its `findings` whose `status` is not `suppressed`:
    - for `formula <name>`, those whose `kind` is `brew-vuln` and whose `formula.name` is the name,
@@ -43,7 +47,7 @@ comes back as new when the suppression ends. Suppressing changes nothing on the 
 5. Suppress each chosen finding:
 
    ```bash
-   BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<reason>' --days <n>
+   BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<reason>' --days <n>
    ```
 
    Quote the fingerprint and the reason in single quotes, writing each `'` in the reason as
