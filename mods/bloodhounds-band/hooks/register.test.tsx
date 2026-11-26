@@ -3,7 +3,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { BRIEF_COMMAND, PANE_COMMAND, PANE_ID, SCAN_COMMAND } from './register'
+import { BRIEF_COMMAND, PANE_COMMAND, PANE_ID, SCAN_COMMAND, SUPPRESS_COMMAND } from './register'
 
 const DATA = '/data/claude-bloodhounds'
 const ROOT = '/plugins/claude-bloodhounds'
@@ -106,7 +106,7 @@ type Opened = { id: string; title: string | undefined }
 
 // findings.json's text and mtime, and what brief --json prints, are this world's whole state; a test changes them
 // between polls. It records the commands run, the processes started and the panes opened.
-function world(on: On, env: Record<string, string> = {}) {
+function world(on: On, env: Record<string, string> = {}, store: Record<string, unknown> = {}) {
   const state = {
     text: undefined as string | undefined,
     mtimeMs: 1,
@@ -118,6 +118,7 @@ function world(on: On, env: Record<string, string> = {}) {
     toasts: [] as string[],
   }
   mock.env(on, env)
+  mock.store(on, store)
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: ROOT } }))
   on('process.run', (_, e) => {
     state.runs.push({ argv: e.argv, env: e.init?.env })
@@ -142,7 +143,7 @@ function world(on: On, env: Record<string, string> = {}) {
     return { value: state.text }
   })
   on('command.run', (_, e) => {
-    state.commands.push(e.command)
+    state.commands.push(e.args === '' ? e.command : `${e.command} ${e.args}`)
     return {}
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -298,6 +299,55 @@ test('a scan 26 hours old shows its age in yellow at the front of the row, and t
   const stale = await bandNow($)
   expect(stale[2]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open · 118 new')
   expect(stale[3]).toEqual({ text: 'scanned 26 h ago · ', color: 'warning', weight: undefined, dimColor: undefined })
+})
+
+test('Dismiss hides the band until a scan writes a new report; a stale report shows anyway, with no Dismiss', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on)
+  write(findings())
+  await start($)
+  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'dismiss' })
+  await ui.unmount()
+  expect(await bandNow($)).toEqual([])
+
+  await clock.advance(MINUTE_MS)
+  expect(await bandNow($)).toEqual([])
+
+  write(findings({ generated_at: '2026-11-25T12:00:00Z' }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe(
+    '16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago',
+  )
+
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'dismiss' })
+  await ui.unmount()
+  await clock.set(Date.UTC(2026, 10, 26, 14))
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)[2]).toBe(
+    'scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match)',
+  )
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Details'])
+  await ui.unmount()
+})
+
+test('a dismissal made in another session hides the same report, and only that report', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on, {}, { dismissedScanMs: SCANNED_MS })
+  write(findings())
+  await start($)
+  expect(await bandNow($)).toEqual([])
+})
+
+test('a dismissal of an earlier report leaves a new one showing', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on, {}, { dismissedScanMs: SCANNED_MS - 24 * HOUR_MS })
+  write(findings())
+  await start($)
+  expect((await bandNow($))[2]?.text).toBe(
+    '16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 1 h ago',
+  )
 })
 
 test('a new scan written while the session runs shows on the next poll', async ($, on) => {
@@ -459,7 +509,7 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       ['Apple security releases', APPLE],
       ['Cloudflare Radar Zero Wire', 'https://radar.cloudflare.com/zero-wire'],
     ])
-    expect(drawn.buttons).toEqual(['Brief', 'Scan'])
+    expect(drawn.buttons).toEqual(['Brief', 'Scan', 'Suppress', 'Suppress', 'Suppress', 'Suppress', 'Suppress'])
   }
 })
 
@@ -536,6 +586,23 @@ test('brief output of another version, or with a link that is not https, is refu
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: zero_wire.briefings[0].url is "http://radar.cloudflare.com/zero-wire/widget-flaw", not an https link',
   ])
+})
+
+test('Suppress on a finding or a formula hands it to the suppress skill; a fingerprint outside the safe characters gets no button', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  const actions = [BRIEF.actions[0], BRIEF.actions[1], { ...BRIEF.actions[2], fingerprint: "posture:firewall:off'; rm -rf ~" }]
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, actions }) }
+  write(findings())
+  await start($)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Scan', 'Suppress', 'Suppress', 'Suppress', 'Suppress'])
+  await ui.press({ key: 'suppress:sharing:remote_login' })
+  await ui.press({ key: 'suppress:formula otherlib' })
+  await ui.unmount()
+
+  expect(state.commands).toEqual([`${SUPPRESS_COMMAND} sharing:remote_login`, `${SUPPRESS_COMMAND} formula otherlib`])
 })
 
 test('with no scan the pane offers Scan, which runs the scan skill', async ($, on) => {

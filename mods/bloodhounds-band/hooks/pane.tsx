@@ -7,7 +7,7 @@ import { ON_FILL, RED, RULE, YELLOW, severityBadge, severityStyle } from './look
 import { SEVERITIES, STALE_HOURS } from './report'
 
 type Ui = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Link'>
-type Run = { brief: () => unknown; scan: () => unknown }
+type Run = { brief: () => unknown; scan: () => unknown; suppress: (what: string) => unknown }
 
 // The badge column of the Fix first table: the widest badge, " CRITICAL ", and a space.
 const BADGE_COLUMN = 11
@@ -50,8 +50,8 @@ export function drawPane(ui: Ui, view: PaneView, run: Run, bodyColumns: number) 
         <Button key="pane-brief" label="Brief" onPress={run.brief} />
         {scan}
       </Box>
-      {fixFirst(ui, view.brief, columns)}
-      {homebrew(ui, view.brief, columns)}
+      {fixFirst(ui, view.brief, columns, run)}
+      {homebrew(ui, view.brief, columns, run)}
       {newKev(ui, view.brief, columns)}
       {zeroWire(ui, view.brief, columns)}
       {notChecked(ui, view.brief, columns)}
@@ -132,7 +132,18 @@ function summary(ui: Ui, brief: Brief, ageHours: number) {
   )
 }
 
-function fixFirst(ui: Ui, brief: Brief, columns: number) {
+// Hands one finding, or a formula's advisories, to the suppress skill, which asks for the reason and the days.
+function suppressButton(ui: Ui, what: string | null, run: Run) {
+  const { Box, Button } = ui
+  if (what === null) return null
+  return (
+    <Box>
+      <Button key={`suppress:${what}`} label="Suppress" onPress={() => run.suppress(what)} />
+    </Box>
+  )
+}
+
+function fixFirst(ui: Ui, brief: Brief, columns: number, run: Run) {
   const { Box, Text } = ui
   if (brief.actions.length === 0) return null
   return (
@@ -163,6 +174,7 @@ function fixFirst(ui: Ui, brief: Brief, columns: number) {
               </Text>
               <Text dimColor>{item.fix}</Text>
               {item.link === null ? null : link(ui, item.link)}
+              {suppressButton(ui, item.suppressAs, run)}
             </Box>
           </Box>
         </Box>
@@ -181,7 +193,7 @@ function cell(ui: Ui, width: number, content: RenderChildren) {
   )
 }
 
-function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: number) {
+function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: number, run: Run) {
   const { Box, Text } = ui
   return (
     <Box flexDirection="column">
@@ -218,11 +230,12 @@ function formulaRow(ui: Ui, row: FormulaRow, shown: readonly string[], columns: 
         )}
         {row.briefings.map(briefing => link(ui, briefing))}
       </Box>
+      <Box paddingLeft={2}>{suppressButton(ui, row.suppressAs, run)}</Box>
     </Box>
   )
 }
 
-function homebrew(ui: Ui, brief: Brief, columns: number) {
+function homebrew(ui: Ui, brief: Brief, columns: number, run: Run) {
   const { Box, Text } = ui
   if (brief.homebrew.length === 0 && brief.outdated === null) return null
   const shown = SEVERITIES.filter(severity => brief.homebrew.some(row => row.open.some(item => item.severity === severity)))
@@ -238,7 +251,7 @@ function homebrew(ui: Ui, brief: Brief, columns: number) {
             {shown.map(severity => cell(ui, COUNT_COLUMN, <Text {...severityStyle(severity)}>{SHORT[severity] ?? severity}</Text>))}
             {cell(ui, EPSS_COLUMN, columnHeading(ui, 'EPSS'))}
           </Box>
-          {brief.homebrew.map(row => formulaRow(ui, row, shown, columns))}
+          {brief.homebrew.map(row => formulaRow(ui, row, shown, columns, run))}
           {rule(ui, columns)}
           <Text dimColor>EPSS is the highest score of any one CVE: its chance of exploitation in the next 30 days.</Text>
         </Box>

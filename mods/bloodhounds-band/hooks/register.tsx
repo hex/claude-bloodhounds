@@ -1,5 +1,6 @@
 // ABOUTME: Draws one row above the prompt from the last scan's findings.json, and the bloodhounds pane with its brief.
-// ABOUTME: Brief runs /claude-bloodhounds:brief, Details or /bloodhounds opens the pane; the mod reads, never scans.
+// ABOUTME: Brief runs /claude-bloodhounds:brief, Details or /bloodhounds opens the pane, Dismiss hides one scan's band,
+// ABOUTME: Suppress hands a finding to the suppress skill; the mod reads findings.json, never scans or writes it.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
@@ -15,6 +16,7 @@ const POLL_MS = 60_000
 const BRIEF_TIMEOUT_MS = 30_000
 export const BRIEF_COMMAND = 'claude-bloodhounds:brief'
 export const SCAN_COMMAND = 'claude-bloodhounds:scan'
+export const SUPPRESS_COMMAND = 'claude-bloodhounds:suppress'
 // The hooks spell the command out: claude plugin validate counts a command.run hook as answering its own command only
 // when the registration and the matcher name it literally.
 export const PANE_COMMAND = 'bloodhounds'
@@ -23,8 +25,10 @@ export const PANE_ID = 'bloodhounds'
 const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
-const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-1' })
-const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-2' })
+const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-2' })
+const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-3' })
+// The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
+const DISMISSED_KEY = 'dismissedScanMs'
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
@@ -76,7 +80,8 @@ export const register: Register = on => {
     // entries that match nothing here and open findings seen before leave the band hidden. /bloodhounds still shows them.
     const needsLook =
       isStale || shown.newFindings > 0 || shown.kevMatches > 0 || shown.open.some(item => item.severity === 'critical')
-    if (!needsLook) return next(e)
+    // Dismiss hides one scan's report until the next scan; a stale report shows anyway, as no scan came to replace it.
+    if (!needsLook || (shown.dismissed && !isStale)) return next(e)
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
     // A stale age leads, so its warning survives the cut.
     return (
@@ -105,6 +110,18 @@ export const register: Register = on => {
         </Box>
         <Box flexShrink={0} flexDirection="row" gap={1}>
           <Button key="brief" label="Brief" onPress={() => $.command.run({ command: BRIEF_COMMAND })} />
+          {isStale ? null : (
+            <Button
+              key="dismiss"
+              label="Dismiss"
+              onPress={async () => {
+                await $.store.set(DISMISSED_KEY, shown.scannedAtMs)
+                await update($, band, (now: Band): Band =>
+                  now?.kind === 'report' && now.scannedAtMs === shown.scannedAtMs ? { ...now, dismissed: true } : now,
+                )
+              }}
+            />
+          )}
           <Button
             key="details"
             label="Details"
@@ -122,6 +139,7 @@ export const register: Register = on => {
     return drawPane($.ui.resolve(e), await read($, pane), {
       brief: () => $.command.run({ command: BRIEF_COMMAND }),
       scan: () => $.command.run({ command: SCAN_COMMAND }),
+      suppress: (what: string) => $.command.run({ command: SUPPRESS_COMMAND, args: what }),
     }, e.props.bodyColumns)
   })
 
@@ -198,9 +216,11 @@ export const register: Register = on => {
       }
       if (report === undefined || brief === undefined) return
       const ageHours = Math.max(0, Math.floor(((await $.clock.now()) - report.generatedAtMs) / 3_600_000))
-      const { generatedAtMs: _, ...counts } = report
+      const { generatedAtMs: scannedAtMs, ...counts } = report
+      // Read each poll, so a Dismiss pressed in another session hides this one's band within a minute.
+      const dismissed = (await $.store.get(DISMISSED_KEY)) === scannedAtMs
       await show(
-        { kind: 'report', ...counts, ageHours },
+        { kind: 'report', ...counts, ageHours, scannedAtMs, dismissed },
         brief.kind === 'read' ? { kind: 'brief', brief: brief.brief, ageHours } : { kind: 'unreadable', reason: brief.reason },
       )
     }

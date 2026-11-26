@@ -42,7 +42,7 @@ claude --plugin-dir ./claude-bloodhounds
 
 - A note at session start when there are new findings, new KEV entries, or no recent scan.
 - A row above the prompt with the open findings, what is new and how old the scan is.
-- The `scan`, `brief` and `schedule` skills.
+- The `scan`, `brief`, `schedule` and `suppress` skills.
 - An optional daily scan at 09:00 and at login, as a LaunchAgent in your user account.
 - A guard that blocks commands that switch off FileVault, System Integrity Protection (SIP),
   Gatekeeper, the firewall, configuration profiles or a security agent.
@@ -117,7 +117,7 @@ fallback to the last scores.
 
 Each finding is new, unchanged or suppressed compared with the previous scan, and the report lists
 the ones that resolved. To hide an accepted risk for a while, accept the brief's offer to suppress
-it, or run:
+it, press Suppress beside it in the pane, or run:
 
 ```bash
 BLOODHOUNDS_DATA_DIR=<data folder> <plugin folder>/bin/bloodhounds suppress sharing:remote_login --reason "used for backups" --days 30
@@ -193,16 +193,20 @@ a critical finding, or a new KEV entry that may match an app or formula here. Ot
 as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```
-◉ bloodhounds │ 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Details ]
+◉ bloodhounds │ 16 high · 73 medium · 27 low · 3 info open · 119 new · 14 new KEV entries (0 possible matches) · scanned 0 h ago [ Brief ] [ Dismiss ] [ Details ]
 ```
 
 The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Once the scan is over 26 h old its
-age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. With no report yet the row says
+age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
+session until a scan writes a new report: the mod keeps the time of the dismissed scan in its own
+store, and each session reads it once a minute. A report over 26 h old shows anyway, with no
+Dismiss. With no report yet the row says
 so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
 written in another schema, the row says why.
 
 It checks `findings.json` once a minute and reads it again only when the file changed, so a
-scheduled scan shows up within a minute. It never scans and never shows advisory text. The band is
+scheduled scan shows up within a minute. It never scans, never writes to the data folder and never
+shows advisory text. The band is
 a Claude Code mod, in `mods/bloodhounds-band/`. On a narrow terminal the row keeps one line: the
 label and the buttons keep their width and the counts lose their end.
 
@@ -223,6 +227,13 @@ so the pane follows its light and dark themes. The tables size their columns to 
 `bloodhounds brief --json` once per scan, when `findings.json` changes. When that command fails, the
 pane shows its error and runs it again a minute later. Brief and Scan in the pane run the same
 skills as the band.
+
+Each finding under Fix first and each Homebrew formula has a Suppress button. It runs
+`/claude-bloodhounds:suppress` with the finding's fingerprint, or with `formula <name>` for every open
+advisory of a formula. Claude lists what it would suppress, asks for the days and your reason, runs
+`bloodhounds suppress`, and offers a scan to apply it: until the next scan the finding still shows. A
+finding whose fingerprint holds a character other than letters, digits, spaces and `._:@+/()-` gets
+no button.
 
 ## The brief
 

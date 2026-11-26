@@ -12,6 +12,10 @@ export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
 export const STALE_HOURS = 26
 // Control characters in feed text (a KEV vendor name) would make the terminal refuse the drawing.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
+// What Suppress may hand the suppress skill, which Claude reads and quotes into a shell command: the session-start
+// note's characters (safe_id in lib/bloodhounds/status.py), and a formula name as collect.py's FORMULA_NAME checks it.
+const SUPPRESSIBLE = /^[A-Za-z0-9 ._:@+/()-]{1,120}$/
+const FORMULA_NAME = /^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$/
 
 export type Report = { open: OpenCount[]; newFindings: number; newKev: number; kevMatches: number; generatedAtMs: number }
 
@@ -118,7 +122,13 @@ function action(value: unknown, path: string): Action {
     fix: text(item.fix, `${path}.fix`),
     isNew: flag(item.is_new, `${path}.is_new`),
     link: nullable(item.link, `${path}.link`, source),
+    suppressAs: suppressible(item.fingerprint, `${path}.fingerprint`),
   }
+}
+
+function suppressible(value: unknown, path: string): string | null {
+  if (typeof value !== 'string') throw new Error(`${path} is ${JSON.stringify(value)}, not text`)
+  return SUPPRESSIBLE.test(value) ? value : null
 }
 
 function formulaRow(value: unknown, path: string): FormulaRow {
@@ -136,6 +146,7 @@ function formulaRow(value: unknown, path: string): FormulaRow {
     upgrade: nullable(item.upgrade, `${path}.upgrade`, text),
     fix: nullable(item.fix, `${path}.fix`, text),
     briefings: list(item.briefings, `${path}.briefings`, source),
+    suppressAs: typeof item.formula === 'string' && FORMULA_NAME.test(item.formula) ? `formula ${item.formula}` : null,
   }
 }
 
