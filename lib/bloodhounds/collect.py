@@ -12,7 +12,7 @@ import signal
 import subprocess
 from xml.parsers.expat import ExpatError
 
-from .feeds import CVE_ID
+from .feeds import CVE_ID, hides_characters
 from .store import SCHEMA, format_time
 
 ARD_FLAG = "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd"
@@ -321,7 +321,7 @@ def read_bundle(bundle):
 
 
 def collect_apps(sources, errors):
-    apps, unreadable = [], []
+    apps, unreadable, hidden = [], [], 0
     for root in sources["app_dirs"]:
         try:
             names = sorted(os.listdir(root))
@@ -350,14 +350,21 @@ def collect_apps(sources, errors):
                 if info is None:
                     continue
                 version = info.get("CFBundleShortVersionString") or info.get("CFBundleVersion")
-                apps.append({
+                app = {
                     "bundle_id": str(info.get("CFBundleIdentifier") or ""),
                     "name": os.path.basename(bundle)[:-4],
                     "version": str(version) if version is not None else None,
                     "path": bundle,
-                })
+                }
+                if hides_characters(app["name"] + app["bundle_id"] + (app["version"] or "")):
+                    hidden += 1
+                    continue
+                apps.append(app)
     if unreadable:
         errors.add("apps", "unreadable Info.plist in: " + ", ".join(unreadable[:20]))
+    if hidden:
+        errors.add("apps", "skipped {} whose folder name, bundle id or version holds a control or invisible character".format(
+            "1 app" if hidden == 1 else "{} apps".format(hidden)))
     return apps
 
 
@@ -482,11 +489,15 @@ def parse_vulns(doc, errors):
                 errors.add("brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
                 continue
             ids = [raw["id"]] + [a for a in raw.get("aliases") or [] if isinstance(a, str)]
+            summary = str(raw.get("summary") or "").strip()[:SUMMARY_LIMIT]
+            if hides_characters(summary):
+                errors.add("brew.vulns", "dropped the summary of {}: it holds a control or invisible character".format(raw["id"]))
+                summary = ""
             vulns.append(dict(
                 advisory_fixes(raw, errors),
                 id=raw["id"],
                 severity=advisory_severity(raw, errors),
-                summary=str(raw.get("summary") or "")[:SUMMARY_LIMIT],
+                summary=summary,
                 cves=sorted({i for i in ids if CVE_ID.match(i)}),
             ))
         version = item["version"]

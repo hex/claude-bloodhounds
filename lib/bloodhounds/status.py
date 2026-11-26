@@ -40,7 +40,9 @@ def new_finding_items(new):
         if item["kind"] == "brew-vuln":
             advisories.setdefault(item["formula"]["name"], []).append(item)
         elif item["kind"] == "listener":
-            items.append(safe_id(":".join(item["fingerprint"].split(":")[:3])))
+            port = "a listener on port {}".format(safe_id(item["fingerprint"].split(":")[2]))
+            if port not in items:
+                items.append(port)
         else:
             items.append(safe_id(item["fingerprint"]))
     for name, group in advisories.items():

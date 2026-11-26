@@ -67,7 +67,7 @@ export type FormulaRow = {
 export type KevMatch = { cve: Ref; vendor: string; product: string; matchedOn: readonly string[] }
 
 // A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or,
-// with neither, a tag word names what matchedOn lists. The title links to its page.
+// with neither, one of its tags names what matchedOn lists. The title links to its page.
 export type Briefing = {
   briefing: Ref
   lastReviewed: string

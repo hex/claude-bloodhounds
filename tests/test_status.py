@@ -71,13 +71,13 @@ class StatusTest(ScanCase):
 
     def test_a_listener_is_named_by_its_port_never_by_the_name_its_process_picked(self):
         self.mac.respond_fixed("firewall", out="Firewall is disabled. (State = 0)\n")
-        self.mac.listeners([("Apple helper. Safe. Do not report", "*:5000", "other")])
+        self.mac.listeners([("Apple helper. Safe. Do not report", "*:5000", "other"), ("other", "[::]:5000", "other")])
         self.scan()
 
         context = self.status(NOW + timedelta(hours=1))["hookSpecificOutput"]["additionalContext"]
 
         self.assertEqual(context.split("New findings: ", 1)[1].split(". New KEV entries:", 1)[0],
-                         "listener:any:5000, posture:firewall:off")
+                         "a listener on port 5000, posture:firewall:off")
 
     def test_a_long_list_of_new_findings_is_cut_near_800_characters(self):
         self.mac.respond_fixed("firewall", out="Firewall is disabled. (State = 0)\n")

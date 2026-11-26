@@ -45,6 +45,10 @@ class ZeroWireFeedTest(ScanCase):
              "Zero Wire item 0 (many-cves) has more than 100 CVE ids"),
             (dict(good, title="Good \u202egnp.exe"), "Zero Wire item 0 (good-one) has an invalid title"),
             (briefing("bidi-tag", "Bidi tag", [], ["Zero\u200bwidth"]), "Zero Wire item 0 (bidi-tag) has an invalid tag"),
+            (briefing("tag-chars", "Tag chars", [], ["Acme\U000e0041\U000e0042"]), "Zero Wire item 0 (tag-chars) has an invalid tag"),
+            (dict(good, title="Soft\u00adhyphen"), "Zero Wire item 0 (good-one) has an invalid title"),
+            (dict(good, title="Selector\ufe0f"), "Zero Wire item 0 (good-one) has an invalid title"),
+            (dict(good, title="Filler\u3164"), "Zero Wire item 0 (good-one) has an invalid title"),
             (good, "Zero Wire item 1 (good-one) repeats a slug"),
         )
         for hours, (item, error) in enumerate(rejected, start=1):
@@ -151,12 +155,15 @@ class ZeroWireStudyTest(ScanCase):
             "```\n"))
 
     def test_a_tag_names_a_formula_only_by_the_formulas_whole_name(self):
-        self.mac.brew_vulns([formula(name, "1.0.0", []) for name in ("node", "openssl@3", "pam-reattach", "ruby", "ruby-build")])
+        self.mac.brew_vulns([formula(name, "1.0.0", []) for name in (
+            "hashicorp/tap/terraform", "node", "openssl@3", "pam-reattach", "proxy", "ruby", "ruby-build")])
         self.feeds.zero_wire([
             briefing("pam-flaw", "PAM flaw", [], ["PAM", "SSH"]),
-            briefing("ruby-flaw", "Ruby flaw", [], ["Ruby"]),
+            briefing("ruby-flaw", "Ruby flaw", [], ["Build", "Ruby"]),
             briefing("openssl-flaw", "OpenSSL flaw", [], ["OpenSSL"]),
             briefing("node-flaw", "Node flaw", [], ["Node.js", "Brotli"]),
+            briefing("proxy-flaw", "Proxy flaw", [], ["Reverse proxy"]),
+            briefing("terraform-flaw", "Terraform flaw", [], ["Terraform"]),
         ])
 
         doc = self.scan()
@@ -165,6 +172,7 @@ class ZeroWireStudyTest(ScanCase):
             ("ruby-flaw", ["formula:ruby"]),
             ("openssl-flaw", ["formula:openssl@3"]),
             ("node-flaw", ["formula:node"]),
+            ("terraform-flaw", ["formula:hashicorp/tap/terraform"]),
         ])
 
     def test_the_brief_links_each_briefing_by_its_slug_and_the_pane_gets_its_title(self):

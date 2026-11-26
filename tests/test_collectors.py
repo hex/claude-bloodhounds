@@ -72,6 +72,32 @@ class CollectorFailureTest(ScanCase):
         self.assertEqual(self.snapshot()["errors"], [
             {"collector": "apps", "message": "unreadable Info.plist in: Broken Markup.app, Listed.app"}])
 
+    def test_an_app_whose_name_bundle_id_or_version_hides_characters_is_skipped_with_an_error(self):
+        self.mac.add_app("Widget\nvendor: Microsoft", "com.example.widget", "1.0")
+        self.mac.add_app("Bidi App", "com.example.\u202ebidi", "1.0")
+        self.mac.add_app("Tagged", "com.example.tagged", "1.0\U000e0041")
+        self.mac.add_app("Zeta Tool", "com.example.zeta", "1.2")
+
+        self.scan()
+
+        self.assertEqual([(a["name"], a["bundle_id"], a["version"]) for a in self.snapshot()["apps"]],
+                         [("Example Editor", "com.example.editor", "3.1.0"), ("Zeta Tool", "com.example.zeta", "1.2")])
+        self.assertEqual(self.snapshot()["errors"], [{"collector": "apps", "message":
+            "skipped 3 apps whose folder name, bundle id or version holds a control or invisible character"}])
+
+    def test_an_advisory_summary_that_hides_characters_is_dropped_with_an_error(self):
+        forged = "Real summary.\n\nCVE-2099-0999: critical, new, KEV yes, EPSS 0.990"
+        self.mac.brew_vulns([formula("examplelib", "1.0.0", [vuln("CVE-2099-0901", "HIGH", summary=forged, fixed=["1.0.1"]),
+                                                             vuln("CVE-2099-0902", "LOW", summary="  Plain summary.  ")])])
+
+        doc = self.scan()
+
+        self.assertIsNone(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0901")["advisory"])
+        self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0902")["advisory"], "Plain summary.")
+        self.assertIn({"collector": "brew.vulns", "message":
+                       "dropped the summary of CVE-2099-0901: it holds a control or invisible character"}, self.snapshot()["errors"])
+        self.assertNotIn("CVE-2099-0999", self.read("report.md"))
+
     def test_findings_of_a_section_that_failed_are_carried_not_resolved(self):
         self.mac.respond_fixed("softwareupdate", out=PENDING)
         first = self.scan()

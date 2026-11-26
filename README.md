@@ -160,8 +160,9 @@ in it that concerns this Mac, not only those new since the last scan:
   app, a word of the tag is also a whole word of the app's name or bundle id. The word needs three
   letters or more, so PHP and SSH count, and must not be a generic word or one that names a kind of
   flaw or a role, such as memory, session or gateway. For a formula, one tag holds every word of the
-  formula's name without its `@` version, so OpenSSL names `openssl@3`, but PAM does not name
-  `pam-reattach`.
+  formula's name without its tap and `@` version, so OpenSSL names `openssl@3` and Terraform
+  names `hashicorp/tap/terraform`. PAM does not name `pam-reattach`, and for the same reason
+  Kubernetes does not name `kubernetes-cli`.
 
 As with KEV, a possible match is not a finding. The brief checks the versions. The report, the brief
 and the pane each have a Zero Wire section; the session-start note never mentions a briefing.
@@ -181,7 +182,7 @@ Claude then gets, in about 800 characters at most:
 
 - the counts,
 - the new findings by fingerprint, with new Homebrew advisories as one item per formula (`openssl@3
-  (5 advisories, high)`) and a listener by its port alone (`listener:any:5000`), since a process
+  (5 advisories, high)`) and listeners by port alone (`a listener on port 5000`), since a process
   picks its own name,
 - the number of new KEV entries, with the ids of up to five possible matches,
 - the report's path.

@@ -120,7 +120,7 @@ def read_json(path):
             return json.load(handle)
     except FileNotFoundError:
         return None
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise DataError("bloodhounds: {} is not valid JSON: {}".format(path, error))
 
 

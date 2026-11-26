@@ -68,7 +68,7 @@ The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
 
    Then go through Zero Wire (`zero_wire.briefings`): Cloudflare Radar's briefings that concern this Mac.
    One with `findings` shares those findings' CVE ids: name it with them, by its slug. One with only
-   `matched_on` is a possible match: a tag word of 3 letters or more also names an app or formula here.
+   `matched_on` is a possible match: one of its tags names an app or formula here.
    Check it as above, by its `cves` against the installed version; do not fetch the briefing's page. Say
    you could not verify one with no CVE ids.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before

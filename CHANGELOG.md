@@ -14,10 +14,11 @@ Notable changes to claude-bloodhounds, in the
 - Zero Wire briefings: the scan fetches Cloudflare Radar's Zero Wire feed, links each finding to a briefing that names its CVE, and lists the briefings whose tags name an app or formula here as possible matches. The report, the brief and the pane each have a Zero Wire section.
 
 ### Changed
-- The session-start note names a listener by its port alone, since a process picks its own name. The brief skill's rules forbid judging a listener by its name.
+- The session-start note names listeners by port alone, once per port, since a process picks its own name. The brief skill's rules forbid judging a listener by its name.
 - In `report.md`, each New in KEV entry and Zero Wire briefing has one field per line, the quoted text last, so a ` | ` in a title cannot pass for another field. The error of a failed feed fetch moves into a fenced block.
-- The scan rejects a KEV catalog whose vendor, product or name holds a control, invisible or direction-changing character, and checks the cached KEV catalog, EPSS scores and Zero Wire feed again as it reads them. A malformed cache counts as none.
-- A Zero Wire tag names a formula only when it holds the formula's whole name without its `@` version, so PAM no longer matches `pam-reattach`, nor Ruby `ruby-build`.
+- The scan rejects a KEV catalog whose vendor, product or name holds a control, invisible or direction-changing character, and checks the cached KEV catalog, EPSS scores and Zero Wire feed again as it reads them. A malformed cache counts as none. The check for such characters also covers format, tag, private-use and unassigned characters, variation selectors and Hangul fillers, in Zero Wire titles and tags too.
+- The scan skips an app whose folder name, bundle id or version holds such a character, and drops an advisory summary that holds one, with an error for each.
+- A Zero Wire tag names a formula only when it holds the formula's whole name without its tap and `@` version, so PAM no longer matches `pam-reattach`, nor Ruby `ruby-build`, nor Kubernetes `kubernetes-cli`.
 - The skills use `BLOODHOUNDS_DATA_DIR` when you set it, as the band, the pane and the session-start note do, so they all read and write one data folder.
 - `findings.json` and `snapshot.json` are schema 3. This version refuses a schema 2 file: delete it and scan again. The next scan reports everything as new and lists the last 7 days of KEV entries.
 

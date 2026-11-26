@@ -74,6 +74,9 @@ third-party text. The plugin treats them as data:
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
   only. It never mentions a Zero Wire briefing, and it names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
+- The scan skips an app whose folder name, bundle id or version holds a control, invisible or
+  direction-changing character, and drops an advisory summary that holds one, recording an error for
+  each. App names reach Claude in `snapshot.json` and in possible matches.
 - The scan checks package names, package versions and advisory ids against strict patterns as it
   reads them. It drops a name or advisory id that does not match. A version that does not match
   reads as unknown, except in `brew outdated`, where the scan skips that formula. Each case records
@@ -95,7 +98,7 @@ third-party text. The plugin treats them as data:
   real calendar date or a vendor, product or name that holds a control, invisible or
   direction-changing character, and keeps the last good one.
 - The scan checks the cached KEV catalog, EPSS scores and Zero Wire briefings again as it reads them,
-  as it checks a fetch, and treats a malformed cache as none.
+  as it checks a fetch, and treats a malformed cache, or one fetched after the scan's time, as none.
 
 ## The guard's limits
 

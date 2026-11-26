@@ -33,7 +33,7 @@ class KevOutageTest(ScanCase):
             ([], "the KEV catalog has no entries"),
             ([kev_entry("CVE-2099-0303", "Example\nsoft", "Examplelib", "2026-11-01")],
              "KEV entry 0 (CVE-2099-0303) has an invalid vendorProject"),
-            ([kev_entry("CVE-2099-0304", "Examplesoft", "Example\u202elib", "2026-11-01")],
+            ([kev_entry("CVE-2099-0304", "Examplesoft", "Example\u061clib", "2026-11-01")],
              "KEV entry 0 (CVE-2099-0304) has an invalid product"),
             ([kev_entry("CVE-2099-0305", "Examplesoft", "Examplelib", "2026-11-01", name="Bell\u0007")],
              "KEV entry 0 (CVE-2099-0305) has an invalid vulnerabilityName"),
@@ -76,6 +76,8 @@ class KevOutageTest(ScanCase):
             ("kev.json", json.dumps(dict(kev, entries=None)), "the KEV catalog has no vulnerabilities list"),
             ("kev.json", json.dumps(dict(kev, fetched_at="yesterday")), "it has an invalid fetched_at"),
             ("kev.json", "{", "it is not valid JSON"),
+            ("kev.json", "[" * 100000, "it is not valid JSON"),
+            ("kev.json", json.dumps(dict(kev, fetched_at="2099-01-01T00:00:00Z")), "it has a fetched_at after the scan"),
             ("epss.json", json.dumps({"fetched_at": "2026-11-20T09:00:00Z", "scores": {"CVE-2099-0301": 7}}),
              "an EPSS row has an epss that is not a number from 0 to 1"),
         )
@@ -93,7 +95,7 @@ class KevOutageTest(ScanCase):
 
         doc = self.scan(now=NOW + timedelta(hours=10))
 
-        self.assertEqual((doc["kev"]["status"], doc["kev"]["fetched_at"]), ("fresh", "2026-11-20T14:00:00Z"))
+        self.assertEqual((doc["kev"]["status"], doc["kev"]["fetched_at"]), ("fresh", "2026-11-20T16:00:00Z"))
         self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
 
     def test_epss_scores_that_are_not_numbers_from_0_to_1_fall_back_to_the_cache(self):

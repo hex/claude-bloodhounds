@@ -7,6 +7,7 @@ A failed fetch keeps the last good cache and says how old it is. With no cache, 
 import json
 import os
 import re
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
@@ -30,11 +31,18 @@ USER_AGENT = "claude-bloodhounds"
 CVE_ID = re.compile(r"\ACVE-[0-9]{4}-[0-9]{4,}\Z")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SLUG = re.compile(r"\A[a-z0-9]+(-[a-z0-9]+)*\Z")
-# Zero Wire titles and tags and KEV names are drawn in a terminal and quoted one per line in the report: a control
-# character, or an invisible or direction-changing one, in any of them rejects the feed.
-CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+# Feed and app text is drawn in a terminal and quoted one field per line in the report. A control or format character
+# (a line break, a direction change, a zero-width or tag character), a surrogate, a private-use or unassigned one, a
+# variation selector or a Hangul filler can break a line or hide text, so text holding one is rejected.
+HIDDEN_CATEGORIES = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+INVISIBLE_LETTERS = frozenset("\u115f\u1160\u3164\uffa0")
 ZERO_WIRE_MAX_BRIEFINGS = 200
 ZERO_WIRE_MAX_CVES = 100
+
+
+def hides_characters(text):
+    return any(unicodedata.category(c) in HIDDEN_CATEGORIES or c in INVISIBLE_LETTERS
+               or "\ufe00" <= c <= "\ufe0f" or "\U000e0100" <= c <= "\U000e01ef" for c in text)
 
 
 class FeedError(Exception):
@@ -89,14 +97,14 @@ def parse_kev(doc):
             "vulnerabilityName": str(raw.get("vulnerabilityName") or "")[:300],
         }
         for field in ("vendorProject", "product", "vulnerabilityName"):
-            if CONTROL.search(entry[field]):
+            if hides_characters(entry[field]):
                 raise FeedError("KEV entry {} ({}) has an invalid {}".format(index, cve, field))
         entries.append(entry)
     return {"catalog_version": str(doc.get("catalogVersion") or ""), "entries": entries}
 
 
-def read_cache(path, parse):
-    """The cache at path, checked again by parse as if just fetched, with its fetched_at.
+def read_cache(path, parse, now):
+    """The cache at path, checked again by parse as if just fetched, with its fetched_at, which must not be after now.
 
     Returns (cache, None), (None, None) when there is no cache, or (None, why) when it is malformed.
     """
@@ -111,9 +119,11 @@ def read_cache(path, parse):
             raise FeedError("it is not an object")
         fetched_at = cache.get("fetched_at")
         try:
-            parse_time(fetched_at)
+            fetched = parse_time(fetched_at)
         except (TypeError, ValueError):
             raise FeedError("it has an invalid fetched_at")
+        if fetched > now:
+            raise FeedError("it has a fetched_at after the scan")
         return dict(parse(cache), fetched_at=fetched_at), None
     except FeedError as error:
         return None, "the cache {} is malformed: {}".format(os.path.basename(path), error)
@@ -127,7 +137,7 @@ def refresh_kev(data_dir, now, url=KEV_URL):
     """Returns {status: fresh|stale|unavailable, fetched_at, error, catalog}."""
     path = os.path.join(data_dir, "kev.json")
     cache, cache_error = read_cache(path, lambda c: parse_kev({"vulnerabilities": c.get("entries"),
-                                                              "catalogVersion": c.get("catalog_version")}))
+                                                              "catalogVersion": c.get("catalog_version")}), now)
     if cache is not None and now - parse_time(cache["fetched_at"]) < KEV_MAX_AGE:
         return {"status": "fresh", "fetched_at": cache["fetched_at"], "error": None, "catalog": cache}
     try:
@@ -186,7 +196,7 @@ def refresh_epss(data_dir, cves, now, url=EPSS_URL):
             batch = wanted[start:start + EPSS_BATCH]
             scores.update(parse_epss(fetch_json(url + "?cve=" + ",".join(batch), EPSS_LIMIT)))
     except FeedError as error:
-        cache, cache_error = read_cache(path, epss_cache)
+        cache, cache_error = read_cache(path, epss_cache, now)
         if cache is None:
             return {"status": "unavailable", "fetched_at": None, "error": failure(error, cache_error), "scores": {}}
         kept = {c: s for c, s in cache["scores"].items() if c in cves}
@@ -197,8 +207,8 @@ def refresh_epss(data_dir, cves, now, url=EPSS_URL):
 
 
 def short_text(value, limit):
-    """A one-line string of 1 to limit characters with no control characters, else None."""
-    if not isinstance(value, str) or CONTROL.search(value):
+    """A one-line string of 1 to limit characters with no hidden characters, else None."""
+    if not isinstance(value, str) or hides_characters(value):
         return None
     value = value.strip()
     return value if 0 < len(value) <= limit else None
@@ -263,7 +273,7 @@ def zero_wire_cache(cache):
 def refresh_zero_wire(data_dir, now, url=ZERO_WIRE_URL):
     """Returns {status: fresh|stale|unavailable, fetched_at, error, feed}."""
     path = os.path.join(data_dir, "zero_wire.json")
-    cache, cache_error = read_cache(path, zero_wire_cache)
+    cache, cache_error = read_cache(path, zero_wire_cache, now)
     if cache is not None and now - parse_time(cache["fetched_at"]) < ZERO_WIRE_MAX_AGE:
         return {"status": "fresh", "fetched_at": cache["fetched_at"], "error": None, "feed": cache}
     try:

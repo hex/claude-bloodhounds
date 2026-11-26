@@ -291,7 +291,7 @@ def coverage_findings(snapshot, kev):
     if kev["status"] == "unavailable":
         found.append(finding(
             "coverage:kev-unavailable", "coverage", "coverage", "info", "The KEV catalog is unavailable",
-            "No cached catalog and the fetch failed: {}".format(kev["error"]),
+            "No usable cached catalog and the fetch failed: {}".format(kev["error"]),
             "Rerun the scan with network access. Until then no finding can be marked as exploited in the wild.",
         ))
     return found
@@ -449,10 +449,11 @@ def tag_words(tags):
 
 def tag_names(tags, label, found):
     """Whether a briefing's tags name this app or formula. An app needs one tag word among the words of its name. A
-    formula needs a tag that holds every word of its name without the @version, so PAM does not name pam-reattach."""
+    formula needs a tag that holds every word of its name without its tap and @version, so Terraform names
+    hashicorp/tap/terraform and PAM does not name pam-reattach."""
     if not label.startswith("formula:"):
         return bool(tag_words(tags) & found)
-    name = words(label[len("formula:"):].split("@")[0])
+    name = words(label[len("formula:"):].rsplit("/", 1)[-1].split("@")[0])
     return any(name <= words(tag) and name & tag_words([tag]) for tag in tags)
 
 
