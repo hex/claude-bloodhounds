@@ -7,7 +7,7 @@ Notable changes to claude-bloodhounds, in the
 ## Unreleased
 
 ### Added
-- A row above the prompt with the last scan's open findings by severity, the new findings and new Known Exploited Vulnerabilities (KEV) entries, and the scan's age. It shows only when something needs a look: no report, a report over 26 h old, new findings, a critical finding or a new KEV entry that may match this Mac. Dismiss hides it in every session until the next scan. Brief runs `/claude-bloodhounds:brief`, and Scan runs `/claude-bloodhounds:scan` when there is no report yet.
+- A row above the prompt with the last scan's open findings by severity, the new findings and new Known Exploited Vulnerabilities (KEV) entries, and the scan's age. It shows only when something needs a look: no report, a report over 26 h old, new findings, a critical finding or a new KEV entry that may match this Mac. Dismiss hides it in every session until the next scan, unless the report grows over 26 h old. Brief runs `/claude-bloodhounds:brief`, and Scan runs `/claude-bloodhounds:scan` when there is no report yet.
 - `bloodhounds brief` prints the open findings ranked and grouped by formula, with links to their sources, as Markdown, or as JSON with `--json`. A formula's EPSS figure is the highest score of any one of its CVEs, never a combined chance.
 - A pane with the brief: severities in color, fixes under each finding, and links to the National Vulnerability Database (NVD), Homebrew, CISA, FIRST, OSV and Apple. Details in the band and `/bloodhounds` open it. Suppress beside a finding or a formula runs the new `suppress` skill, which asks for the days and the reason.
 - A plugin icon, `assets/icon.png`.

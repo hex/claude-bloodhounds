@@ -57,12 +57,14 @@ third-party text. The plugin treats them as data:
   or an invisible or direction-changing one. The brief's Markdown names briefings by slug. Titles and
   tags still reach Claude, as KEV names do: in `findings.json` and in a fenced block of `report.md`, both of
   which the brief skill reads.
-- The pane's Suppress buttons hand a finding's fingerprint, or `formula <name>`, to the `suppress`
-  skill, so Claude reads it. The pane draws the button only for a fingerprint of letters, digits,
-  spaces and `._:@+/()-`, 120 characters at most, or for a name shaped like a formula's. The skill
-  refuses any other character and quotes the value once in the `suppress` command, and `suppress`
-  refuses a fingerprint the last scan does not have. A suppression takes the reason and the days you
-  give, never ones Claude picks.
+- The pane's Suppress buttons run the `suppress` skill with a finding's fingerprint, or with
+  `formula <name>`, as if you had typed it after the command, so Claude reads it. The pane draws the
+  button only for a fingerprint of letters, digits, spaces and `._:@+/()-`, 120 characters at most,
+  or for a name shaped like a formula's. A listener's fingerprint still carries the name its process
+  picked, which can be words. The skill refuses any other character and finds the fingerprints to
+  suppress in `findings.json`. It puts each one in single quotes in a `suppress` command, and
+  `suppress` refuses a fingerprint the last scan does not have. A suppression takes the reason and
+  the days you give, never ones Claude picks.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
   only. It never mentions a Zero Wire briefing. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.

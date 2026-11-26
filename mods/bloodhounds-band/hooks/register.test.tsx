@@ -591,13 +591,18 @@ test('brief output of another version, or with a link that is not https, is refu
 test('Suppress on a finding or a formula hands it to the suppress skill; a fingerprint outside the safe characters gets no button', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
-  const actions = [BRIEF.actions[0], BRIEF.actions[1], { ...BRIEF.actions[2], fingerprint: "posture:firewall:off'; rm -rf ~" }]
-  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, actions }) }
+  const actions = [
+    BRIEF.actions[0],
+    { ...BRIEF.actions[1], fingerprint: `os-update:${'9'.repeat(111)}` },
+    { ...BRIEF.actions[2], fingerprint: "posture:firewall:off'; rm -rf ~" },
+  ]
+  const homebrew = [{ ...BRIEF.homebrew[0], formula: 'examplelib;id' }, BRIEF.homebrew[1]]
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, actions, homebrew }) }
   write(findings())
   await start($)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Scan', 'Suppress', 'Suppress', 'Suppress', 'Suppress'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Scan', 'Suppress', 'Suppress'])
   await ui.press({ key: 'suppress:sharing:remote_login' })
   await ui.press({ key: 'suppress:formula otherlib' })
   await ui.unmount()
