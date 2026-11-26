@@ -75,12 +75,13 @@ def is_date(text):
 
 
 def parse_kev(doc):
-    """Keeps the fields the analysis uses. One malformed entry rejects the whole catalog."""
+    """Keeps the fields the analysis uses. An entry with a malformed id or date rejects the whole catalog; one whose
+    vendor, product or name hides characters is left out, and its CVE id listed in left_out."""
     if not isinstance(doc, dict) or not isinstance(doc.get("vulnerabilities"), list):
         raise FeedError("the KEV catalog has no vulnerabilities list")
     if not doc["vulnerabilities"]:
         raise FeedError("the KEV catalog has no entries")
-    entries = []
+    entries, left_out = [], []
     for index, raw in enumerate(doc["vulnerabilities"]):
         if not isinstance(raw, dict):
             raise FeedError("KEV entry {} is not an object".format(index))
@@ -96,11 +97,23 @@ def parse_kev(doc):
             "product": str(raw.get("product") or "")[:200],
             "vulnerabilityName": str(raw.get("vulnerabilityName") or "")[:300],
         }
-        for field in ("vendorProject", "product", "vulnerabilityName"):
-            if hides_characters(entry[field]):
-                raise FeedError("KEV entry {} ({}) has an invalid {}".format(index, cve, field))
-        entries.append(entry)
-    return {"catalog_version": str(doc.get("catalogVersion") or ""), "entries": entries}
+        if any(hides_characters(entry[field]) for field in ("vendorProject", "product", "vulnerabilityName")):
+            left_out.append(cve)
+        else:
+            entries.append(entry)
+    if not entries:
+        raise FeedError("every KEV entry holds a control or invisible character")
+    return {"catalog_version": str(doc.get("catalogVersion") or ""), "entries": entries, "left_out": left_out}
+
+
+def kev_cache(cache):
+    catalog = parse_kev({"vulnerabilities": cache.get("entries"), "catalogVersion": cache.get("catalog_version")})
+    if catalog["left_out"]:
+        raise FeedError("it holds an entry with a control or invisible character")
+    left_out = cache.get("left_out")
+    if not (isinstance(left_out, list) and all(isinstance(c, str) and CVE_ID.match(c) for c in left_out)):
+        raise FeedError("it has an invalid left_out list")
+    return dict(catalog, left_out=left_out)
 
 
 def read_cache(path, parse, now):
@@ -136,8 +149,7 @@ def failure(error, cache_error):
 def refresh_kev(data_dir, now, url=KEV_URL):
     """Returns {status: fresh|stale|unavailable, fetched_at, error, catalog}."""
     path = os.path.join(data_dir, "kev.json")
-    cache, cache_error = read_cache(path, lambda c: parse_kev({"vulnerabilities": c.get("entries"),
-                                                              "catalogVersion": c.get("catalog_version")}), now)
+    cache, cache_error = read_cache(path, kev_cache, now)
     if cache is not None and now - parse_time(cache["fetched_at"]) < KEV_MAX_AGE:
         return {"status": "fresh", "fetched_at": cache["fetched_at"], "error": None, "catalog": cache}
     try:

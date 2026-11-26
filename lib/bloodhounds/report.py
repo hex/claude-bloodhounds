@@ -90,6 +90,11 @@ def zero_wire_section(zero_wire):
 def coverage(doc, snapshot):
     lines = ["## Coverage", "", "- " + kev_line(doc["kev"]), "- " + epss_line(doc["epss"]),
              "- " + zero_wire_line(doc["zero_wire"])]
+    left_out = doc["kev"]["left_out"]
+    if left_out:
+        lines.append("- The KEV catalog had {} whose vendor, product or name holds a control or invisible character. "
+                     "The scan left them out: {}.".format(
+                         "1 entry" if len(left_out) == 1 else "{} entries".format(len(left_out)), ", ".join(left_out)))
     failed = ["{}: {}".format(name, doc[key]["error"]) for key, name in FEED_NAMES if doc[key]["error"]]
     if failed:
         lines += ["- The failed fetches, with their errors:", ""] + fence("\n".join(failed)) + [""]

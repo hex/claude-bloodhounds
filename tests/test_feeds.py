@@ -32,13 +32,9 @@ class KevOutageTest(ScanCase):
              "KEV entry 0 (CVE-2099-0302) has an invalid dateAdded"),
             ([], "the KEV catalog has no entries"),
             ([kev_entry("CVE-2099-0303", "Example\nsoft", "Examplelib", "2026-11-01")],
-             "KEV entry 0 (CVE-2099-0303) has an invalid vendorProject"),
-            ([kev_entry("CVE-2099-0304", "Examplesoft", "Example\u061clib", "2026-11-01")],
-             "KEV entry 0 (CVE-2099-0304) has an invalid product"),
-            ([kev_entry("CVE-2099-0305", "Examplesoft", "Examplelib", "2026-11-01", name="Bell\u0007")],
-             "KEV entry 0 (CVE-2099-0305) has an invalid vulnerabilityName"),
+             "every KEV entry holds a control or invisible character"),
         )
-        for hours, (entries, error) in zip((30, 60, 90, 120, 150), rejected):
+        for hours, (entries, error) in zip((30, 60, 90), rejected):
             with self.subTest(error=error):
                 self.feeds.kev(entries)
 
@@ -46,6 +42,24 @@ class KevOutageTest(ScanCase):
 
                 self.assertEqual((doc["kev"]["status"], doc["kev"]["error"], doc["kev"]["entries"]), ("stale", error, 1))
                 self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
+
+    def test_an_entry_whose_text_hides_characters_is_left_out_and_named(self):
+        self.feeds.kev([
+            kev_entry("CVE-2099-0301", "Examplesoft", "Examplelib", "2026-11-01"),
+            kev_entry("CVE-2099-0303", "Example\nsoft", "Examplelib", "2026-11-01"),
+            kev_entry("CVE-2099-0304", "Examplesoft", "Example\u061clib", "2026-11-01"),
+            kev_entry("CVE-2099-0305", "Examplesoft", "Examplelib", "2026-11-01", name="Bell\u0007"),
+        ])
+
+        fetched = self.scan()
+        cached = self.scan(now=NOW + timedelta(hours=1))
+
+        for doc in (fetched, cached):
+            self.assertEqual((doc["kev"]["status"], doc["kev"]["entries"], doc["kev"]["left_out"]),
+                             ("fresh", 1, ["CVE-2099-0303", "CVE-2099-0304", "CVE-2099-0305"]))
+            self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
+            self.assertIn("- The KEV catalog had 3 entries whose vendor, product or name holds a control or invisible "
+                          "character. The scan left them out: CVE-2099-0303, CVE-2099-0304, CVE-2099-0305.\n", self.read("report.md"))
 
     def test_cache_younger_than_20_hours_is_not_refetched(self):
         self.scan()
@@ -71,9 +85,11 @@ class KevOutageTest(ScanCase):
         with open(self.data + "/kev.json", encoding="utf-8") as handle:
             kev = json.load(handle)
         spoiled = (
-            ("kev.json", json.dumps(dict(kev, entries=[dict(kev["entries"][0], vendorProject="Example\nsoft")])),
-             "KEV entry 0 (CVE-2099-0301) has an invalid vendorProject"),
+            ("kev.json", json.dumps(dict(kev, entries=kev["entries"] + [dict(kev["entries"][0], cveID="CVE-2099-0399",
+                                                                                vendorProject="Example\nsoft")])),
+             "it holds an entry with a control or invisible character"),
             ("kev.json", json.dumps(dict(kev, entries=None)), "the KEV catalog has no vulnerabilities list"),
+            ("kev.json", json.dumps(dict(kev, left_out=["CVE-99-1"])), "it has an invalid left_out list"),
             ("kev.json", json.dumps(dict(kev, fetched_at="yesterday")), "it has an invalid fetched_at"),
             ("kev.json", "{", "it is not valid JSON"),
             ("kev.json", "[" * 100000, "it is not valid JSON"),
@@ -95,7 +111,7 @@ class KevOutageTest(ScanCase):
 
         doc = self.scan(now=NOW + timedelta(hours=10))
 
-        self.assertEqual((doc["kev"]["status"], doc["kev"]["fetched_at"]), ("fresh", "2026-11-20T16:00:00Z"))
+        self.assertEqual((doc["kev"]["status"], doc["kev"]["fetched_at"]), ("fresh", "2026-11-20T17:00:00Z"))
         self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
 
     def test_epss_scores_that_are_not_numbers_from_0_to_1_fall_back_to_the_cache(self):

@@ -95,8 +95,8 @@ third-party text. The plugin treats them as data:
   (`proc_pidpath`), never from the name or argv[0] it runs under, which it can choose. A process
   whose path the scan cannot read counts as not Apple's.
 - The scan rejects a malformed or empty KEV catalog whole, including one with a date that is not a
-  real calendar date or a vendor, product or name that holds a control, invisible or
-  direction-changing character, and keeps the last good one.
+  real calendar date, and keeps the last good one. It leaves out an entry whose vendor, product or
+  name holds a control, invisible or direction-changing character, and the report names it.
 - The scan checks the cached KEV catalog, EPSS scores and Zero Wire briefings again as it reads them,
   as it checks a fetch, and treats a malformed cache, or one fetched after the scan's time, as none.
 
