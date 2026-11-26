@@ -12,7 +12,7 @@ type Run = {
   scan: () => unknown
   suppress: (what: string) => unknown
   upgrade: (formula: string) => unknown
-  openSettings: (url: string) => unknown
+  openSettings: (fingerprint: string) => unknown
 }
 
 // The badge column of the Fix first table: the widest badge, " CRITICAL ", and a space.
@@ -153,8 +153,8 @@ export function actionButton(ui: Pick<Ui, 'Button' | 'Text'>, surface: string, k
 // Opens the System Settings pane the fix names, where the person makes the change.
 function settingsButton(ui: Ui, surface: string, item: Action, run: Run) {
   if (item.settings === null) return null
-  const { url } = item.settings
-  return actionButton(ui, surface, `settings:${item.fingerprint}`, 'Open Settings', () => run.openSettings(url))
+  const { fingerprint } = item
+  return actionButton(ui, surface, `settings:${fingerprint}`, 'Open Settings', () => run.openSettings(fingerprint))
 }
 
 // Hands one finding, or with "formula <name>" a formula's advisories, to the suppress skill, which asks for the days and

@@ -30,7 +30,7 @@ const SETTINGS_PANES = new Map<string, SettingsLink>([
 ])
 const SOFTWARE_UPDATE: SettingsLink = { url: `${SETTINGS}com.apple.Software-Update-Settings.extension`, askIt: false }
 
-function settingsLink(fingerprint: string): SettingsLink | null {
+export function settingsLink(fingerprint: string): SettingsLink | null {
   if (fingerprint.startsWith('os-update:')) return SOFTWARE_UPDATE
   return SETTINGS_PANES.get(fingerprint) ?? null
 }

@@ -17,7 +17,8 @@ Fixes land in the latest release only. Expect a reply within a week.
 - The pane's Upgrade button runs the `upgrade` skill, which runs the same `brew upgrade --formula`
   for one formula under the same rule: only after you approve every formula its dry run lists. Its
   Open Settings button runs `open` with a System Settings address from a fixed table in the mod,
-  never one taken from the scan, and you make the change there.
+  looked up by the finding at the press, never taken from the scan or from what the pane drew, and
+  you make the change there.
 - `schedule install` writes one LaunchAgent in your user account, a copy of the plugin's `bin`,
   `lib` and `.claude-plugin` folders in the data folder, and a logs folder in
   `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three.

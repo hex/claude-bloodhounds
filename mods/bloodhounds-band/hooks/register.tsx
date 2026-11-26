@@ -7,7 +7,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Band, Brief, PaneView } from '../types'
 import { RED, RULE, YELLOW, severityStyle } from './look'
 import { actionButton, drawPane } from './pane'
-import { STALE_HOURS, parseBrief, parseFindings } from './report'
+import { STALE_HOURS, parseBrief, parseFindings, settingsLink } from './report'
 import type { Report } from './report'
 
 // Each minute: picks up a scan the daily schedule wrote and moves the age on.
@@ -137,10 +137,16 @@ export const register: Register = on => {
       scan: () => $.command.run({ command: SCAN_COMMAND }),
       suppress: (what: string) => $.command.run({ command: SUPPRESS_COMMAND, args: what }),
       upgrade: (formula: string) => $.command.run({ command: UPGRADE_COMMAND, args: formula }),
-      // The address comes from the mod's own table of System Settings panes, never from the brief.
-      openSettings: async (url: string) => {
-        const ran = await $.process.run(['/usr/bin/open', url], { timeoutMs: OPEN_TIMEOUT_MS })
-        if (ran.exitCode !== 0) $.ui.toast(`System Settings did not open: ${ran.stderr.trim() || `open exited ${ran.exitCode}`}`)
+      // The address is looked up in the mod's own table at the press, never read from the brief or the pane's state.
+      openSettings: async (fingerprint: string) => {
+        const link = settingsLink(fingerprint)
+        if (link === null) throw new Error(`no System Settings pane for ${JSON.stringify(fingerprint)}`)
+        try {
+          const ran = await $.process.run(['/usr/bin/open', link.url], { timeoutMs: OPEN_TIMEOUT_MS })
+          if (ran.exitCode !== 0) $.ui.toast(`System Settings did not open: ${ran.stderr.trim() || `open exited ${ran.exitCode}`}`)
+        } catch (error) {
+          $.ui.toast(`System Settings did not open: ${(error as Error).message}`)
+        }
       },
     }, e.props.bodyColumns)
   })

@@ -116,12 +116,15 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     opened: [] as Opened[],
     placed: { isPlaced: true } as { isPlaced: true } | { isPlaced: false; reason: string },
     toasts: [] as string[],
+    // A process.run hook that throws is skipped, so open rejects as a call nothing answers does.
+    openFails: false,
   }
   mock.env(on, env)
   mock.store(on, store)
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: ROOT } }))
   on('process.run', (_, e) => {
     state.runs.push({ argv: e.argv, env: e.init?.env })
+    if (e.argv[0] === '/usr/bin/open' && state.openFails) throw new Error('open could not start')
     return { value: { ...state.brief, isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -438,9 +441,17 @@ test('buttons are drawn in Claude Code blue, brackets and all, on the terminal',
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const paneFaces = (await pane.findAll({ type: 'Text' })).filter(t => BUTTON_FACE.test(t.text))
   await pane.unmount()
-  expect(new Set(paneFaces.map(t => `${t.text} ${t.props.color}`))).toEqual(
-    new Set(['[ Brief ] suggestion', '[ Scan ] suggestion', '[ Open Settings ] suggestion', '[ Suppress ] suggestion', '[ Upgrade ] suggestion']),
+  expect(paneFaces.map(t => [t.text, t.props.color])).toEqual(
+    ['Brief', 'Scan', 'Open Settings', 'Suppress', 'Open Settings', 'Suppress', 'Open Settings', 'Suppress', 'Upgrade', 'Suppress', 'Suppress']
+      .map(label => [`[ ${label} ]`, 'suggestion']),
   )
+
+  // Another surface draws its own buttons, with no bracketed text.
+  for (const site of [BAND, PANE]) {
+    const desktop = await $.ui.mount({ ...site, surface: 'desktop' })
+    expect((await desktop.findAll({ type: 'Text' })).filter(t => BUTTON_FACE.test(t.text))).toEqual([])
+    await desktop.unmount()
+  }
 })
 
 test('the band yields to a survey', async ($, on) => {
@@ -670,6 +681,12 @@ test('Open Settings opens the System Settings pane a fix names; Upgrade hands a 
     ['/usr/bin/open', 'x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall'],
   ])
   expect(state.commands).toEqual([`${UPGRADE_COMMAND} examplelib`])
+
+  state.openFails = true
+  const again = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await again.press({ key: 'settings:sharing:remote_login' })
+  await again.unmount()
+  expect(state.toasts).toEqual(['System Settings did not open: no implementation for process.run'])
 })
 
 test('with no scan the pane offers Scan, which runs the scan skill', async ($, on) => {

@@ -236,13 +236,13 @@ finding whose fingerprint holds a character other than letters, digits, spaces a
 no button. A scan right after clears every NEW mark too, since a finding counts as new only when the
 scan before it did not have it, so the skill says so before it offers one.
 
-A formula Homebrew has a newer version of also has an Upgrade button. It runs
+A formula Homebrew can upgrade also has an Upgrade button. A pinned formula has none. It runs
 `/claude-bloodhounds:upgrade` with the formula's name. Claude lists its advisories and what the
 upgrade does for each, runs `brew upgrade --dry-run`, shows every formula that would change, and
 upgrades only after you approve that whole set.
 
-A finding you fix in System Settings has an Open Settings button, which opens the pane where you
-make the change. The plugin changes no setting itself. The addresses come from a table in the mod,
+A finding you fix in System Settings has an Open Settings button, which opens System Settings where
+you make the change. The plugin changes no setting itself. The addresses come from a table in the mod,
 tried on macOS 27.2:
 
 | Finding | Opens |
