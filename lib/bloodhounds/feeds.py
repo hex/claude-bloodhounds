@@ -33,15 +33,17 @@ DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SLUG = re.compile(r"\A[a-z0-9]+(-[a-z0-9]+)*\Z")
 # Feed and app text is drawn in a terminal and quoted one field per line in the report. A control or format character
 # (a line break, a direction change, a zero-width or tag character), a surrogate, a private-use or unassigned one, a
-# variation selector or a Hangul filler can break a line or hide text, so text holding one is rejected.
+# variation selector, a Hangul filler or another character that draws a blank (a combining grapheme joiner, a Khmer
+# inherent vowel, the Braille blank, the ideographic space, the object replacement character) can break a line or hide
+# text, so text holding one is rejected.
 HIDDEN_CATEGORIES = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
-INVISIBLE_LETTERS = frozenset("\u115f\u1160\u3164\uffa0")
+INVISIBLE_CHARACTERS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3000\u3164\ufffc\uffa0")
 ZERO_WIRE_MAX_BRIEFINGS = 200
 ZERO_WIRE_MAX_CVES = 100
 
 
 def hides_characters(text):
-    return any(unicodedata.category(c) in HIDDEN_CATEGORIES or c in INVISIBLE_LETTERS
+    return any(unicodedata.category(c) in HIDDEN_CATEGORIES or c in INVISIBLE_CHARACTERS
                or "\ufe00" <= c <= "\ufe0f" or "\U000e0100" <= c <= "\U000e01ef" for c in text)
 
 

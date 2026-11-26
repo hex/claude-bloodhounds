@@ -335,7 +335,8 @@ def worst(a, b):
 
 
 def build_findings(snapshot, kev, scores, previous):
-    kev_ids = {e["cveID"] for e in kev["catalog"]["entries"]} if kev["catalog"] else set()
+    # A left-out entry's id and date passed their checks; only its text is withheld, so its CVE still counts as in KEV.
+    kev_ids = ({e["cveID"] for e in kev["catalog"]["entries"]} | set(kev["catalog"]["left_out"])) if kev["catalog"] else set()
     found = {}
     for item in (os_update_findings(snapshot) + posture_findings(snapshot) + sharing_findings(snapshot)
                  + listener_findings(snapshot) + brew_findings(snapshot, kev_ids, scores)

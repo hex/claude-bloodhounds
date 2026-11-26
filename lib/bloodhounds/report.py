@@ -12,6 +12,7 @@ from .store import home_relative
 
 # A feed's error can quote what its server sent, so the report fences it.
 FEED_NAMES = (("kev", "KEV catalog"), ("epss", "EPSS"), ("zero_wire", "Zero Wire"))
+LEFT_OUT_NAMED = 20
 POSTURE_NAMES = (
     ("filevault", "FileVault"),
     ("sip", "System Integrity Protection"),
@@ -92,9 +93,12 @@ def coverage(doc, snapshot):
              "- " + zero_wire_line(doc["zero_wire"])]
     left_out = doc["kev"]["left_out"]
     if left_out:
+        named = ", ".join(left_out[:LEFT_OUT_NAMED])
+        if len(left_out) > LEFT_OUT_NAMED:
+            named += " and {} more".format(len(left_out) - LEFT_OUT_NAMED)
         lines.append("- The KEV catalog had {} whose vendor, product or name holds a control or invisible character. "
                      "The scan left them out: {}.".format(
-                         "1 entry" if len(left_out) == 1 else "{} entries".format(len(left_out)), ", ".join(left_out)))
+                         "1 entry" if len(left_out) == 1 else "{} entries".format(len(left_out)), named))
     failed = ["{}: {}".format(name, doc[key]["error"]) for key, name in FEED_NAMES if doc[key]["error"]]
     if failed:
         lines += ["- The failed fetches, with their errors:", ""] + fence("\n".join(failed)) + [""]

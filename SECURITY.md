@@ -74,9 +74,12 @@ third-party text. The plugin treats them as data:
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
   only. It never mentions a Zero Wire briefing, and it names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
-- The scan skips an app whose folder name, bundle id or version holds a control, invisible or
-  direction-changing character, and drops an advisory summary that holds one, recording an error for
-  each. App names reach Claude in `snapshot.json` and in possible matches.
+- The scan skips an app whose path below the Applications folder, bundle id or version holds a
+  control, invisible or direction-changing character, and a system extension whose name holds one. It
+  drops an advisory summary that holds one, reads the pending updates as unknown when an update's
+  label, title or version holds one, and records an error for each. Of the formulae `brew vulns` did
+  not check, it keeps only names shaped like a formula's. App names reach Claude in `snapshot.json`
+  and in possible matches.
 - The scan checks package names, package versions and advisory ids against strict patterns as it
   reads them. It drops a name or advisory id that does not match. A version that does not match
   reads as unknown, except in `brew outdated`, where the scan skips that formula. Each case records
@@ -95,8 +98,9 @@ third-party text. The plugin treats them as data:
   (`proc_pidpath`), never from the name or argv[0] it runs under, which it can choose. A process
   whose path the scan cannot read counts as not Apple's.
 - The scan rejects a malformed or empty KEV catalog whole, including one with a date that is not a
-  real calendar date, and keeps the last good one. It leaves out an entry whose vendor, product or
-  name holds a control, invisible or direction-changing character, and the report names it.
+  real calendar date, and keeps the last good one. It leaves out the text of an entry whose
+  vendor, product or name holds a control, invisible or direction-changing character, and the report
+  names the first 20 such entries. The entry's CVE still counts as in KEV.
 - The scan checks the cached KEV catalog, EPSS scores and Zero Wire briefings again as it reads them,
   as it checks a fetch, and treats a malformed cache, or one fetched after the scan's time, as none.
 

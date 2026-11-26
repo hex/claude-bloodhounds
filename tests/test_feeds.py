@@ -44,22 +44,28 @@ class KevOutageTest(ScanCase):
                 self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
 
     def test_an_entry_whose_text_hides_characters_is_left_out_and_named(self):
-        self.feeds.kev([
-            kev_entry("CVE-2099-0301", "Examplesoft", "Examplelib", "2026-11-01"),
-            kev_entry("CVE-2099-0303", "Example\nsoft", "Examplelib", "2026-11-01"),
-            kev_entry("CVE-2099-0304", "Examplesoft", "Example\u061clib", "2026-11-01"),
-            kev_entry("CVE-2099-0305", "Examplesoft", "Examplelib", "2026-11-01", name="Bell\u0007"),
-        ])
+        # A line break, a control, a direction mark, an unassigned, private-use or surrogate code point, a line or
+        # paragraph separator, a variation selector, a Hangul filler and the other characters that draw nothing.
+        hidden = ["Example\nsoft", "Bell\u0007", "Example\u061clib", "Un\u0378assigned", "Private\ue000", "Half\ud800",
+                  "Line\u2028", "Para\u2029", "Selector\ufe00", "Selector\U000e0100", "Selector\U000e01ef",
+                  "Filler\u115f", "Filler\u1160", "Filler\u3164", "Filler\uffa0", "Joiner\u034f", "Khmer\u17b4",
+                  "Khmer\u17b5", "Braille\u2800", "Object\ufffc", "Wide\u3000space"]
+        left_out = ["CVE-2099-{}".format(1000 + n) for n in range(len(hidden))]
+        self.feeds.kev([kev_entry("CVE-2099-0301", "Examplesoft", "Examplelib", "2026-11-01")]
+                       + [kev_entry(cve, "Examplesoft", text, "2026-11-01") for cve, text in zip(left_out, hidden)])
+        self.mac.brew_vulns([formula("examplelib", "1.0.0", [vuln("CVE-2099-0301", "LOW"), vuln("CVE-2099-1000", "LOW")])])
 
         fetched = self.scan()
         cached = self.scan(now=NOW + timedelta(hours=1))
 
         for doc in (fetched, cached):
-            self.assertEqual((doc["kev"]["status"], doc["kev"]["entries"], doc["kev"]["left_out"]),
-                             ("fresh", 1, ["CVE-2099-0303", "CVE-2099-0304", "CVE-2099-0305"]))
+            self.assertEqual((doc["kev"]["status"], doc["kev"]["entries"], doc["kev"]["left_out"]), ("fresh", 1, left_out))
             self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0301")["severity"], "critical")
-            self.assertIn("- The KEV catalog had 3 entries whose vendor, product or name holds a control or invisible "
-                          "character. The scan left them out: CVE-2099-0303, CVE-2099-0304, CVE-2099-0305.\n", self.read("report.md"))
+            left = self.finding(doc, "brew-vuln:examplelib:CVE-2099-1000")
+            self.assertEqual((left["severity"], left["kev"]), ("critical", True))
+            self.assertIn("- The KEV catalog had 21 entries whose vendor, product or name holds a control or invisible "
+                          "character. The scan left them out: {} and 1 more.\n".format(", ".join(left_out[:20])),
+                          self.read("report.md"))
 
     def test_cache_younger_than_20_hours_is_not_refetched(self):
         self.scan()
