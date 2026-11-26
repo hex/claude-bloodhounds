@@ -13,6 +13,8 @@ type Run = {
   suppress: (what: string) => unknown
   upgrade: (formula: string) => unknown
   openSettings: (fingerprint: string) => unknown
+  // Brings back a band Dismiss hid; null while the band is not hidden that way.
+  showBand: (() => unknown) | null
 }
 
 // The badge column of the Fix first table: the widest badge, " CRITICAL ", and a space.
@@ -55,6 +57,7 @@ export function drawPane(ui: Ui, surface: string, view: PaneView, run: Run, body
       <Box flexDirection="row" gap={1} marginTop={1}>
         {actionButton(ui, surface, 'pane-brief', 'Brief', run.brief)}
         {scan}
+        {run.showBand === null ? null : actionButton(ui, surface, 'show-band', 'Show band', run.showBand)}
       </Box>
       {fixFirst(ui, surface, view.brief, columns, run)}
       {homebrew(ui, surface, view.brief, columns, run)}

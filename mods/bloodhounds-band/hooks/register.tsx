@@ -33,6 +33,24 @@ const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null a
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
 
+type ShownReport = Extract<NonNullable<Band>, { kind: 'report' }>
+
+// Quiet unless something needs a look: a stale scan, new findings, a new KEV entry that may match this Mac or an open
+// critical finding. /bloodhounds still shows the rest.
+function needsLook(shown: ShownReport): boolean {
+  return (
+    shown.ageHours >= STALE_HOURS ||
+    shown.newFindings > 0 ||
+    shown.kevMatches > 0 ||
+    shown.open.some(item => item.severity === 'critical')
+  )
+}
+
+// Dismiss hides one scan's report until the next scan; a stale report shows anyway, as no scan came to replace it.
+function isDismissedOut(shown: ShownReport): boolean {
+  return shown.dismissed && shown.ageHours < STALE_HOURS && needsLook(shown)
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
@@ -80,12 +98,7 @@ export const register: Register = on => {
       )
     }
     const isStale = shown.ageHours >= STALE_HOURS
-    // Quiet unless something needs a look: a stale scan, new findings, a new KEV entry that may match this Mac or an open
-    // critical finding. /bloodhounds still shows the rest.
-    const needsLook =
-      isStale || shown.newFindings > 0 || shown.kevMatches > 0 || shown.open.some(item => item.severity === 'critical')
-    // Dismiss hides one scan's report until the next scan; a stale report shows anyway, as no scan came to replace it.
-    if (!needsLook || (shown.dismissed && !isStale)) return next(e)
+    if (!needsLook(shown) || isDismissedOut(shown)) return next(e)
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
     // A stale age leads, so its warning survives the cut.
     return (
@@ -135,11 +148,20 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
+    const shownBand = await read($, band)
     return drawPane($.ui.resolve(e), e.surface, await read($, pane), {
       brief: () => $.command.run({ command: BRIEF_COMMAND }),
       scan: () => $.command.run({ command: SCAN_COMMAND }),
       suppress: (what: string) => $.command.run({ command: SUPPRESS_COMMAND, args: what }),
       upgrade: (formula: string) => $.command.run({ command: UPGRADE_COMMAND, args: formula }),
+      // Clears the dismissal for every session: each reads the store on its next poll.
+      showBand:
+        shownBand?.kind === 'report' && isDismissedOut(shownBand)
+          ? async () => {
+              await $.store.delete(DISMISSED_KEY)
+              await update($, band, (now: Band): Band => (now?.kind === 'report' ? { ...now, dismissed: false } : now))
+            }
+          : null,
       // The address is looked up in the mod's own table at the press, never read from the brief or the pane's state.
       openSettings: async (fingerprint: string) => {
         const link = settingsLink(fingerprint)

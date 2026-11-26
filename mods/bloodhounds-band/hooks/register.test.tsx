@@ -346,6 +346,29 @@ test('a dismissal made in another session hides the same report, and only that r
   expect(await bandNow($)).toEqual([])
 })
 
+test('Show band in the pane brings a dismissed band back, in every session, and is offered only while the band is dismissed', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on, {}, { dismissedScanMs: SCANNED_MS })
+  write(findings())
+  await start($)
+  expect(await bandNow($)).toEqual([])
+
+  let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await pane.findAll({ type: 'Button' })).map(b => b.props.label).slice(0, 3)).toEqual(['Brief', 'Scan', 'Show band'])
+  await pane.press({ key: 'show-band' })
+  await pane.unmount()
+  expect((await bandNow($))[2]?.text).toBe(
+    '16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 1 h ago',
+  )
+
+  // The next poll reads the store again, as another session's does: the band stays only if the dismissal is gone.
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($)).length).toBeGreaterThan(0)
+  pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await pane.findAll({ type: 'Button' })).map(b => b.props.label)).not.toContain('Show band')
+  await pane.unmount()
+})
+
 test('a dismissal of an earlier report leaves a new one showing', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS + HOUR_MS })
   const { write } = world(on, {}, { dismissedScanMs: SCANNED_MS - 24 * HOUR_MS })
