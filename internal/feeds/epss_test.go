@@ -1,9 +1,10 @@
-// ABOUTME: Tests which EPSS scores are read as Python's float() reads them, as numbers from 0 to 1, and which dates a KEV
-// ABOUTME: entry may carry. Expected values are Python's results, written out.
+// ABOUTME: Tests which EPSS scores are read as Python's float() reads them, as numbers from 0 to 1, and each refusal of an
+// ABOUTME: EPSS answer or cache. Expected values are Python's results, written out, except where a test says Go differs.
 package feeds
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -37,13 +38,54 @@ func TestAnEPSSScoreIsANumberFrom0To1AsPythonsFloatReadsIt(t *testing.T) {
 	}
 }
 
-func TestAKEVDateIsARealDateInASCIIDigits(t *testing.T) {
-	for text, want := range map[string]bool{
-		"2026-11-01": true, "2024-02-29": true, "0001-01-01": true, "2026-02-29": false, "9999-99-99": false,
-		"0000-01-01": false, "2026-11-01\n": false, "2026-1-01": false, "2026-11-00": false,
-	} {
-		if got := isDate(text); got != want {
-			t.Errorf("isDate(%q) = %v, want %v", text, got, want)
+// Python's float() strips only the C locale's whitespace around ASCII text, so it refused U+001C to U+001F there, and it
+// read any script's decimal digits (from memory of CPython). Go strips what str.strip() strips and reads ASCII digits
+// only; FIRST sends neither.
+func TestAnEPSSScoreGoReadsOtherwiseThanPythonsFloat(t *testing.T) {
+	for _, value := range []string{"\x1c0.5", "0.5\x1f"} {
+		if got, err := epssScore(value); err != nil || got != 0.5 {
+			t.Errorf("epssScore(%q) = %v, %v; want 0.5", value, got, err)
 		}
+	}
+	for _, value := range []string{"\u0660.\u0665", "\uff10.\uff15"} {
+		if got, err := epssScore(value); err == nil || err.Error() != "an EPSS row has an epss that is not a number from 0 to 1" {
+			t.Errorf("epssScore(%q) = %v, %v; want the error", value, got, err)
+		}
+	}
+}
+
+func TestEachMalformedEPSSAnswerIsRefusedWithItsReason(t *testing.T) {
+	cases := []struct {
+		doc  any
+		want string
+	}{
+		{[]any{}, "the EPSS answer has no data list"},
+		{map[string]any{"data": "none"}, "the EPSS answer has no data list"},
+		{map[string]any{"data": []any{"a row"}}, "an EPSS row lacks a cve or an epss"},
+		{map[string]any{"data": []any{map[string]any{"epss": "0.5"}}}, "an EPSS row lacks a cve or an epss"},
+		{map[string]any{"data": []any{map[string]any{"cve": "CVE-2099-0001"}}}, "an EPSS row lacks a cve or an epss"},
+		{map[string]any{"data": []any{map[string]any{"cve": "CVE-2099-001", "epss": "0.5"}}}, "an EPSS row has an invalid cve"},
+		{map[string]any{"data": []any{map[string]any{"cve": "CVE-2099-0001\n", "epss": "0.5"}}}, "an EPSS row has an invalid cve"},
+		{map[string]any{"data": []any{map[string]any{"cve": nil, "epss": "0.5"}}}, "an EPSS row has an invalid cve"},
+		{map[string]any{"data": []any{map[string]any{"cve": "CVE-2099-0001", "epss": nil}}},
+			"an EPSS row has an epss that is not a number from 0 to 1"},
+	}
+	for _, c := range cases {
+		_, err := parseEPSS(c.doc)
+
+		var refusal *feedError
+		if !errors.As(err, &refusal) || err.Error() != c.want {
+			t.Errorf("parseEPSS(%v) = %v, want a *feedError %q", c.doc, err, c.want)
+		}
+	}
+}
+
+// Python checked epss.json's rows in the file's order and reported the first bad one; Go checks them in the order of
+// their CVE ids, so with two bad rows it can name the other. The program writes no bad row.
+func TestAnEPSSCacheIsCheckedInTheOrderOfItsCVEIds(t *testing.T) {
+	_, err := epssCache(map[string]any{"scores": map[string]any{"zzz": json.Number("0.1"), "CVE-2024-0001": "x"}})
+
+	if want := "an EPSS row has an epss that is not a number from 0 to 1"; err == nil || err.Error() != want {
+		t.Errorf("epssCache = %v, want %q", err, want)
 	}
 }

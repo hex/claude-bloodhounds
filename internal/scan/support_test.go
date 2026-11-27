@@ -277,6 +277,31 @@ func (c *scanCase) snapshot() map[string]any {
 	return doc
 }
 
+// findingsJSON is findings.json parsed as Python's json.load parses it, so tests compare the keys the file holds.
+func (c *scanCase) findingsJSON() map[string]any {
+	c.t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(c.read("findings.json")), &doc); err != nil {
+		c.t.Fatal(err)
+	}
+	return doc
+}
+
+// findingIn is the one finding of a parsed findings.json with the fingerprint.
+func (c *scanCase) findingIn(doc map[string]any, fingerprint string) map[string]any {
+	c.t.Helper()
+	var matches []map[string]any
+	for _, item := range doc["findings"].([]any) {
+		if found := item.(map[string]any); found["fingerprint"] == fingerprint {
+			matches = append(matches, found)
+		}
+	}
+	if len(matches) != 1 {
+		c.t.Fatalf("expected one finding %s in findings.json, got %d", fingerprint, len(matches))
+	}
+	return matches[0]
+}
+
 func (c *scanCase) finding(doc analyze.Doc, fingerprint string) analyze.Finding {
 	c.t.Helper()
 	var matches []analyze.Finding

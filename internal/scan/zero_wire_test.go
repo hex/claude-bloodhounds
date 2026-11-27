@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"claude-bloodhounds/internal/analyze"
 	"claude-bloodhounds/internal/fakemac"
 )
 
@@ -97,6 +96,10 @@ func TestAFeedWithOneBadBriefingIsRejectedAndTheCacheKept(t *testing.T) {
 			t.Errorf("%s: zero_wire = %s, %q, %v; want stale, the error, 1", r.error, doc.ZeroWire.Status,
 				text(doc.ZeroWire.Error), doc.ZeroWire.Entries)
 		}
+		if line := "- Zero Wire: stale. The fetch failed; using the cache from 21.0 h ago.\n"; i == 0 &&
+			!strings.Contains(c.read("report.md"), line) {
+			t.Errorf("report lacks %q:\n%s", line, c.read("report.md"))
+		}
 	}
 	c.fixtures.zeroWire()
 	doc := c.scan(now.Add(40 * time.Hour))
@@ -148,7 +151,16 @@ func TestAZeroWireCacheYoungerThan20HoursIsNotRefetched(t *testing.T) {
 	c := newFeedCase(t)
 	c.scan(now)
 	cached := c.scan(now.Add(19 * time.Hour))
+	cachedReport := c.read("report.md")
 	refetched := c.scan(now.Add(21 * time.Hour))
+
+	// The cache's one briefing shares no CVE id with a finding and names nothing here.
+	if cached.ZeroWire.Entries == nil || *cached.ZeroWire.Entries != 1 {
+		t.Errorf("entries at 19 h = %v, want 1", cached.ZeroWire.Entries)
+	}
+	if want := "## Zero Wire briefings\n\nNone concerns this Mac.\n"; !strings.HasSuffix(cachedReport, want) {
+		t.Errorf("report at 19 h ends %q, want %q", cachedReport[max(0, len(cachedReport)-200):], want)
+	}
 
 	// Two fetches alone would also come from a limit under 19 h, refetching at 19 h and reading that cache at 21 h.
 	if got := [2]string{text(cached.ZeroWire.FetchedAt), text(refetched.ZeroWire.FetchedAt)}; got !=
@@ -218,29 +230,32 @@ func TestBriefingsJoinFindingsByCVEAndFlagAppsAndFormulaeTheirTagsName(t *testin
 	t.Parallel()
 	c := newZeroWireStudyCase(t)
 
-	doc := c.scan(now)
+	c.scan(now)
 
-	for fingerprint, want := range map[string][]string{
+	// The keys are compared as findings.json holds them.
+	doc := c.findingsJSON()
+	for fingerprint, want := range map[string][]any{
 		"brew-vuln:examplelib:CVE-2099-0711": {"examplelib-flaw"},
 		"brew-vuln:examplelib:CVE-2099-0712": {},
 	} {
-		if got := c.finding(doc, fingerprint).ZeroWire; !reflect.DeepEqual(got, want) {
+		if got := c.findingIn(doc, fingerprint)["zero_wire"]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s zero_wire = %q, want %q", fingerprint, got, want)
 		}
 	}
-	if doc.ZeroWire.Entries == nil || *doc.ZeroWire.Entries != 4 {
-		t.Errorf("entries = %v, want 4", doc.ZeroWire.Entries)
+	zeroWire := doc["zero_wire"].(map[string]any)
+	if got := zeroWire["entries"]; got != 4.0 {
+		t.Errorf("entries = %v, want 4", got)
 	}
-	want := []analyze.Briefing{
-		{Slug: "examplelib-flaw", Title: "Examplelib flaw", LastReviewed: "2026-11-19", CVEs: []string{"CVE-2099-0711"},
-			Findings: []string{"brew-vuln:examplelib:CVE-2099-0711"}, MatchedOn: []string{}},
-		{Slug: "widget-flaw", Title: "Widget flaw", LastReviewed: "2026-11-19", CVEs: []string{},
-			Findings: []string{}, MatchedOn: []string{"app:Widget Viewer"}},
-		{Slug: "php-flaw", Title: "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712", LastReviewed: "2026-11-19",
-			CVEs: []string{"CVE-2099-0798"}, Findings: []string{}, MatchedOn: []string{"formula:php"}},
+	want := []any{
+		map[string]any{"slug": "examplelib-flaw", "title": "Examplelib flaw", "last_reviewed": "2026-11-19",
+			"cves": []any{"CVE-2099-0711"}, "findings": []any{"brew-vuln:examplelib:CVE-2099-0711"}, "matched_on": []any{}},
+		map[string]any{"slug": "widget-flaw", "title": "Widget flaw", "last_reviewed": "2026-11-19", "cves": []any{},
+			"findings": []any{}, "matched_on": []any{"app:Widget Viewer"}},
+		map[string]any{"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712",
+			"last_reviewed": "2026-11-19", "cves": []any{"CVE-2099-0798"}, "findings": []any{}, "matched_on": []any{"formula:php"}},
 	}
-	if !reflect.DeepEqual(doc.ZeroWire.Briefings, want) {
-		t.Errorf("briefings = %+v, want %+v", doc.ZeroWire.Briefings, want)
+	if !reflect.DeepEqual(zeroWire["briefings"], want) {
+		t.Errorf("briefings = %v, want %v", zeroWire["briefings"], want)
 	}
 	report := c.read("report.md")
 	for _, want := range []string{
@@ -301,5 +316,38 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("(slug, matched_on) = %q, want %q", got, want)
+	}
+}
+
+func TestAFindingNamesEachBriefingSharingItsCVEOnceEvenWhenCarried(t *testing.T) {
+	t.Parallel()
+	c := newZeroWireStudyCase(t)
+	c.fixtures.zeroWire(
+		briefing("examplelib-flaw", "Examplelib flaw", []string{"CVE-2099-0711"}, []string{"RCE"}, ""),
+		briefing("examplelib-exploited", "Examplelib exploited", []string{"CVE-2099-0711", "CVE-2099-0797"}, []string{"RCE"}, ""),
+	)
+	fingerprint := "brew-vuln:examplelib:CVE-2099-0711"
+	pages := "Zero Wire: https://radar.cloudflare.com/zero-wire/examplelib-flaw, " +
+		"https://radar.cloudflare.com/zero-wire/examplelib-exploited\n"
+	c.scan(now)
+	first, firstReport := c.findingIn(c.findingsJSON(), fingerprint), c.read("report.md")
+
+	// brew vulns skips examplelib, so its advisories are carried, with the slugs the last scan gave them.
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{fakemac.Formula("php", "8.4.0")},
+		Skipped: []string{"examplelib"}})
+	c.scan(now.Add(time.Hour))
+	carried, carriedReport := c.findingIn(c.findingsJSON(), fingerprint), c.read("report.md")
+
+	want := []any{"examplelib-flaw", "examplelib-exploited"}
+	if !reflect.DeepEqual(first["zero_wire"], want) || !reflect.DeepEqual(carried["zero_wire"], want) {
+		t.Errorf("zero_wire = %q, then carried %q; want %q both times", first["zero_wire"], carried["zero_wire"], want)
+	}
+	if carried["carried_from"] != "2026-11-20T09:00:00Z" {
+		t.Errorf("carried_from = %v, want 2026-11-20T09:00:00Z", carried["carried_from"])
+	}
+	for _, report := range []string{firstReport, carriedReport} {
+		if !strings.Contains(report, "Fingerprint: "+fingerprint+"\n"+pages) {
+			t.Errorf("report lacks %q after the fingerprint:\n%s", pages, report)
+		}
 	}
 }

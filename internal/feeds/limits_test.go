@@ -1,9 +1,13 @@
-// ABOUTME: Tests what a feed request may cost: the client gives up after 30 s, each feed refuses a body over its limit
-// ABOUTME: (32 MiB for KEV, 4 MiB for EPSS and Zero Wire), and EPSS asks for at most 100 CVE ids a request.
+// ABOUTME: Tests what a feed request may cost: 30 s for each read or write but no limit on a slow download, a body limit
+// ABOUTME: per feed (32 MiB for KEV, 4 MiB for EPSS and Zero Wire), and at most 100 CVE ids an EPSS request.
 package feeds
 
 import (
+	"bufio"
+	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -15,9 +19,116 @@ import (
 
 var scanTime = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 
-func TestTheFeedClientGivesUpAfter30Seconds(t *testing.T) {
-	if got := DefaultEndpoints().Client.Timeout; got != 30*time.Second {
-		t.Errorf("timeout = %v, want 30s", got)
+// pipeServer is a dial function whose connection is one end of an in-memory pipe, served by a feed server that reads
+// one request and writes the parts, pausing for the given time before each. After the last part it keeps the connection
+// open and silent for 30 s, or until the test ends, so a client with no limit fails on the close instead of waiting.
+func pipeServer(t *testing.T, parts []string, pause time.Duration) func(context.Context, string, string) (net.Conn, error) {
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	return func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			if _, err := http.ReadRequest(bufio.NewReader(server)); err != nil {
+				t.Errorf("the feed server could not read the request: %v", err)
+				return
+			}
+			for _, part := range parts {
+				time.Sleep(pause)
+				if _, err := server.Write([]byte(part)); err != nil {
+					return
+				}
+			}
+			select {
+			case <-done:
+			case <-time.After(30 * time.Second):
+			}
+		}()
+		return client, nil
+	}
+}
+
+// deadlineConn records how far ahead of the moment of the call each read and write deadline is set.
+type deadlineConn struct {
+	net.Conn
+	mu        sync.Mutex
+	deadlines []time.Duration
+}
+
+func (c *deadlineConn) record(deadline time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deadlines = append(c.deadlines, time.Until(deadline))
+}
+
+func (c *deadlineConn) SetReadDeadline(deadline time.Time) error {
+	c.record(deadline)
+	return c.Conn.SetReadDeadline(deadline)
+}
+
+func (c *deadlineConn) SetWriteDeadline(deadline time.Time) error {
+	c.record(deadline)
+	return c.Conn.SetWriteDeadline(deadline)
+}
+
+func TestTheFeedClientGivesEachReadAndWrite30Seconds(t *testing.T) {
+	body := `{"ok": 1}`
+	serve := pipeServer(t, []string{fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(body), body)}, 0)
+	var conn *deadlineConn
+	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+		pipe, err := serve(ctx, network, address)
+		conn = &deadlineConn{Conn: pipe}
+		return conn, err
+	}
+
+	if _, err := fetchJSON(feedClient(dial, timeout), "http://feeds.example/kev", 100); err != nil {
+		t.Fatal(err)
+	}
+
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if len(conn.deadlines) == 0 {
+		t.Fatal("the client set no deadline")
+	}
+	for _, ahead := range conn.deadlines {
+		if ahead <= 29*time.Second || ahead > 30*time.Second {
+			t.Errorf("deadlines set %v ahead, want each 30 s", conn.deadlines)
+			break
+		}
+	}
+}
+
+func TestAReadThatWaitsTooLongFailsWhileASlowDownloadSucceeds(t *testing.T) {
+	// The parts come 100 ms apart and take longer in all than the 1 s idle limit, which only a wait of 1 s reaches.
+	const idle, pause = time.Second, 100 * time.Millisecond
+	body := `{"items": [` + strings.Repeat(`"aaaaaaaa", `, 13) + `"aaaaaaaa"]}`
+	parts := []string{fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", len(body))}
+	for i := 0; i < len(body); i += 10 {
+		parts = append(parts, body[i:min(i+10, len(body))])
+	}
+	if total := time.Duration(len(parts)) * pause; total < idle+idle/2 {
+		t.Fatalf("the response's %d parts take %v, want at least 1.5 s", len(parts), total)
+	}
+
+	doc, err := fetchJSON(feedClient(pipeServer(t, parts, pause), idle), "http://feeds.example/kev", 1000)
+
+	fields, _ := doc.(map[string]any)
+	if items, _ := fields["items"].([]any); err != nil || len(items) != 14 {
+		t.Errorf("slow download = %v, %v; want 14 items", doc, err)
+	}
+	for _, c := range []struct {
+		parts []string
+		want  string
+	}{
+		{[]string{}, "could not fetch http://feeds.example/kev: read pipe: i/o timeout"},
+		{parts[:3], "could not fetch http://feeds.example/kev: read pipe: i/o timeout"},
+	} {
+		_, err := fetchJSON(feedClient(pipeServer(t, c.parts, 0), idle), "http://feeds.example/kev", 1000)
+
+		var failed *feedError
+		if !errors.As(err, &failed) || err.Error() != c.want {
+			t.Errorf("a server that stops after %d parts: %v, want a *feedError %q", len(c.parts), err, c.want)
+		}
 	}
 }
 

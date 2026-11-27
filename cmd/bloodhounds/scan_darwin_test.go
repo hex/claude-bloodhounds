@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -39,27 +38,6 @@ func downFeeds() feeds.Endpoints {
 		ZeroWire: "https://feeds.example/zero-wire",
 		Client:   &http.Client{Transport: unreachable{}},
 	}
-}
-
-// lockIsHeld reports whether some descriptor holds an exclusive flock on path, by trying one of its own.
-func lockIsHeld(t *testing.T, path string) bool {
-	t.Helper()
-	handle, err := os.OpenFile(path, os.O_RDWR, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return false
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer handle.Close()
-	err = syscall.Flock(int(handle.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return true
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return false
 }
 
 func TestTheScanPrintsTheSummaryLineWithTheReportUnderHomeAsTilde(t *testing.T) {
@@ -100,36 +78,46 @@ func TestASecondScanExits3WhileTheFirstRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	mac := fakemac.New(t)
-	mac.RespondFixed("softwareupdate", fakemac.Response{Err: "No new software available.\n", Sleep: "4"})
+	// The first scan holds the lock until the test releases its update check, so no sleep races a loaded machine. The
+	// test learns the scan holds the lock from the check having run, which happens under the lock: a probe taking the
+	// flock itself could take it between the scan's open and its flock, and make the first scan the busy one.
+	release := mac.HoldFixed("softwareupdate")
 	first := make(chan error, 1)
 	go func() {
 		_, err := scan.Run(data, mac.Sources, scanTime, downFeeds())
 		first <- err
 	}()
+	deadline := time.Now().Add(2 * time.Minute)
+	for !mac.Called("softwareupdate") {
+		if time.Now().After(deadline) {
+			t.Fatal("the first scan had not run softwareupdate 2 minutes later")
+		}
+		select {
+		case err := <-first:
+			t.Fatalf("the first scan ended before it ran softwareupdate: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	lock := filepath.Join(data, "scan.lock")
-	deadline := time.Now().Add(5 * time.Second)
-	for !lockIsHeld(t, lock) && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !lockIsHeld(t, lock) {
-		t.Fatal("the first scan never took the lock")
-	}
+	// The second scan has a Mac of its own that holds nothing, so a lock that let it in ends it with a code, not a wait.
+	second := fakemac.New(t)
 	var stdout, stderr bytes.Buffer
 
 	code := scanCommand(nil, map[string]string{"PATH": "/usr/bin:/bin", "BLOODHOUNDS_DATA_DIR": data,
-		"HOME": filepath.Join(root, "home")}, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+		"HOME": filepath.Join(root, "home")}, &stdout, &stderr, second.Sources, scanTime, downFeeds())
 
 	want := "bloodhounds: another scan is already running (it holds " + lock + "). Wait for it to finish.\n"
 	if code != 3 || stdout.String() != "" || stderr.String() != want {
 		t.Errorf("second scan = %d, stdout %q, stderr %q; want 3, \"\", %q", code, stdout.String(), stderr.String(), want)
 	}
+	release()
 	select {
 	case err := <-first:
 		if err != nil {
 			t.Fatalf("first scan: %v", err)
 		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the first scan had not ended 30 s later")
+	case <-time.After(2 * time.Minute):
+		t.Fatal("the first scan had not ended 2 minutes after its update check was released")
 	}
 	if _, err := os.Stat(filepath.Join(data, "findings.json")); err != nil {
 		t.Errorf("findings.json after the first scan: %v", err)

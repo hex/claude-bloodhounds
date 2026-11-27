@@ -53,11 +53,24 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)
 	c.mac.Sources.SoftwareUpdate.Timeout = time.Second
-	c.mac.RespondFixed("softwareupdate", fakemac.Response{Err: "No new software available.\n", Sleep: "30"})
+	c.mac.RespondFixed("softwareupdate", fakemac.Response{Err: "No new software available.\n"})
+	// The check never answers while it is held, so only its timeout can end it. A deadline on the whole scan would race
+	// the time a loaded machine takes for the other collectors.
+	c.mac.HoldFixed("softwareupdate")
 
-	started := time.Now()
-	c.scan(now)
-	elapsed := time.Since(started)
+	scanned := make(chan error, 1)
+	go func() {
+		_, err := Run(c.data, c.mac.Sources, now, c.feeds)
+		scanned <- err
+	}()
+	select {
+	case err := <-scanned:
+		if err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+	case <-time.After(2 * time.Minute):
+		t.Fatal("the scan was still waiting for the held update check 2 minutes later")
+	}
 
 	snapshot := c.snapshot()
 	if snapshot["pending_updates"] != nil {
@@ -72,9 +85,6 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	}
 	if !strings.Contains(c.read("report.md"), "| Pending Apple updates | unknown |") {
 		t.Errorf("report.md has no row \"| Pending Apple updates | unknown |\":\n%s", c.read("report.md"))
-	}
-	if elapsed >= 15*time.Second {
-		t.Errorf("the scan took %v", elapsed)
 	}
 }
 

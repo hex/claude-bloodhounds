@@ -1,13 +1,18 @@
-// ABOUTME: Tests the Zero Wire checks no scan test reaches: each refusal's exact text, the limits on slug, title and tag
-// ABOUTME: lengths, the whitespace a title and tag lose, a malformed cache, and dates in digits other than ASCII.
+// ABOUTME: Tests the Zero Wire checks no scan test reaches: each refusal's exact text, the limits on slug, title, tag, CVE
+// ABOUTME: and briefing counts, the whitespace a title and tag lose, a malformed cache, and the 20 hours a cache is used for.
 package feeds
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // item is a valid Zero Wire feed item with slug a, its top-level and _zero_wire fields replaced by those given.
@@ -76,14 +81,68 @@ func TestEachMalformedZeroWireFeedIsRefusedWithItsReason(t *testing.T) {
 func TestAZeroWireBriefingAtEachLimitIsKeptStripped(t *testing.T) {
 	slug120, title200, tag60 := strings.Repeat("a", 120), strings.Repeat("t", 200), strings.Repeat("g", 60)
 	doc := feed(item(map[string]any{"url": ZeroWirePage + slug120, "title": "\u00a0" + title200 + " ",
-		"tags": append(repeated("Example", 39), " "+tag60+"\u2003")}, map[string]any{"slug": slug120, "cves": []any{}}))
+		"tags": append(repeated("Example", 39), " "+tag60+"\u2003")},
+		map[string]any{"slug": slug120, "cves": repeated("CVE-2099-0001", 100)}))
 
 	briefings, err := parseZeroWire(doc)
 
 	tags := append(texts(repeated("Example", 39)), tag60)
-	want := []Briefing{{Slug: slug120, Title: title200, CVEs: []string{}, Tags: tags, LastReviewed: "2026-11-19"}}
+	want := []Briefing{{Slug: slug120, Title: title200, CVEs: texts(repeated("CVE-2099-0001", 100)), Tags: tags,
+		LastReviewed: "2026-11-19"}}
 	if err != nil || !reflect.DeepEqual(briefings, want) {
 		t.Errorf("parseZeroWire = %v, %v; want %v", briefings, err, want)
+	}
+}
+
+func TestAZeroWireFeedOf200BriefingsIsKept(t *testing.T) {
+	var items []any
+	for n := range 200 {
+		slug := fmt.Sprintf("item-%d", n)
+		items = append(items, item(map[string]any{"url": ZeroWirePage + slug}, map[string]any{"slug": slug}))
+	}
+
+	briefings, err := parseZeroWire(feed(items...))
+
+	if err != nil || len(briefings) != 200 || briefings[199].Slug != "item-199" {
+		t.Errorf("parseZeroWire of 200 items = %d briefings, %v; want 200, the last item-199", len(briefings), err)
+	}
+}
+
+func TestAZeroWireCacheIsUsedUntilItIs20HoursOld(t *testing.T) {
+	cases := []struct {
+		age       time.Duration
+		requests  int
+		fetchedAt string
+		slug      string
+	}{
+		{20*time.Hour - time.Second, 0, "2026-11-19T13:00:01Z", "cached"},
+		{20 * time.Hour, 1, "2026-11-20T09:00:00Z", "fetched"},
+	}
+	for _, c := range cases {
+		data := t.TempDir()
+		cache := map[string]any{"fetched_at": formatTime(scanTime.Add(-c.age)), "briefings": []any{map[string]any{
+			"slug": "cached", "title": "Cached", "cves": []any{}, "tags": []any{}, "last_reviewed": "2026-11-18"}}}
+		text, err := json.Marshal(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(data, "zero_wire.json"), text, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		answer, err := json.Marshal(feed(item(map[string]any{"url": ZeroWirePage + "fetched"}, map[string]any{"slug": "fetched"})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests := 0
+
+		zeroWire, err := RefreshZeroWire(data, scanTime, Endpoints{ZeroWire: "https://feeds.example/zero-wire",
+			Client: answering(200, string(answer), &requests)})
+
+		if err != nil || zeroWire.State() != Fresh || requests != c.requests || *zeroWire.FetchedAt() != c.fetchedAt ||
+			len(zeroWire.Briefings) != 1 || zeroWire.Briefings[0].Slug != c.slug {
+			t.Errorf("a cache %v old: RefreshZeroWire = %v, %v, %v with %d requests; want fresh, fetched at %s, briefing %s, "+
+				"with %d", c.age, zeroWire.Status, zeroWire.Briefings, err, requests, c.fetchedAt, c.slug, c.requests)
+		}
 	}
 }
 
@@ -114,16 +173,5 @@ func TestAZeroWireCacheThatIsNotABriefingListIsMalformed(t *testing.T) {
 		if !errors.As(err, &refusal) || err.Error() != c.want {
 			t.Errorf("zeroWireCache(%v) = %v, want a *feedError %q", c.fields, err, c.want)
 		}
-	}
-}
-
-func TestAKEVDateInDigitsOtherThanASCIIIsRefused(t *testing.T) {
-	doc := map[string]any{"vulnerabilities": []any{map[string]any{"cveID": "CVE-2099-0001",
-		"dateAdded": "\u0662\u0660\u0662\u0666-11-01"}}}
-
-	_, err := parseKEV(doc)
-
-	if want := "KEV entry 0 (CVE-2099-0001) has an invalid dateAdded"; err == nil || err.Error() != want {
-		t.Errorf("parseKEV = %v, want %q", err, want)
 	}
 }

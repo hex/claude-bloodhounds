@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +24,8 @@ import (
 )
 
 // dispatch answers from <responses>/<key>.out, .err and .code, where the key is the arguments with every character
-// outside A-Z a-z 0-9 made "_", after sleeping the seconds in <key>.sleep if that file exists. Asked something it has
-// no answer for, it exits 99. Each call appends its tool and arguments to the call log and saves its HOMEBREW_*
+// outside A-Z a-z 0-9 made "_", after sleeping the seconds in <key>.sleep if that file exists and waiting for as long as
+// <key>.hold exists. Asked something it has no answer for, it exits 99. Each call appends its tool and arguments to the call log and saves its HOMEBREW_*
 // environment variables in <key>.env; it saves no other variable, since the environment can hold credentials.
 const dispatch = `#!/bin/bash
 dir='%s'
@@ -34,6 +35,7 @@ printf '%%s\n' "%s $*" >> '%s'
 env | grep '^HOMEBREW_' > "$dir/$key.env" || true
 emit() { while IFS= read -r line || [ -n "$line" ]; do printf '%%s\n' "$line"; done < "$1"; }
 if [ -f "$dir/$key.sleep" ]; then read -r pause < "$dir/$key.sleep"; sleep "$pause"; fi
+while [ -f "$dir/$key.hold" ]; do sleep 0.05; done
 if [ ! -f "$dir/$key.code" ]; then echo "fake %s: no response for: $*" >&2; exit 99; fi
 [ -f "$dir/$key.out" ] && emit "$dir/$key.out"
 [ -f "$dir/$key.err" ] && emit "$dir/$key.err" >&2
@@ -169,6 +171,29 @@ func (m *Mac) Respond(name, args string, response Response) {
 // RespondFixed sets what the named command answers when called with its fixed arguments alone.
 func (m *Mac) RespondFixed(name string, response Response) {
 	m.Respond(name, m.ArgsOf(name), response)
+}
+
+// HoldFixed makes the named command, called with its fixed arguments alone, wait before it answers until release is
+// called, so a test decides when it ends instead of racing a sleep. The end of the test releases it too.
+func (m *Mac) HoldFixed(name string) (release func()) {
+	m.t.Helper()
+	hold := filepath.Join(m.Root, "responses", name, key(m.ArgsOf(name))+".hold")
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		m.t.Fatal(err)
+	}
+	release = func() {
+		if err := os.Remove(hold); err != nil && !errors.Is(err, os.ErrNotExist) {
+			m.t.Errorf("cannot release %s: %v", hold, err)
+		}
+	}
+	m.t.Cleanup(release)
+	return release
+}
+
+// Called reports whether the named command has run with its fixed arguments alone: it may still be running.
+func (m *Mac) Called(name string) bool {
+	m.t.Helper()
+	return slices.Contains(m.Calls(), strings.TrimSpace(name+" "+m.ArgsOf(name)))
 }
 
 // Clean answers as a patched Mac: every setting on, nothing shared, no updates, one process outside Apple's folders

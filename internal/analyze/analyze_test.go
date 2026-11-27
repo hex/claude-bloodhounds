@@ -125,6 +125,21 @@ func TestBrewVulnsCoverageIsIncompleteWhenAnyFormulaWentUnchecked(t *testing.T) 
 	}
 }
 
+// analyze.py's brew_vuln_finding gives an advisory the highest EPSS score of its CVE ids that has one.
+func TestAnAdvisoryTakesTheHighestEPSSScoreOfItsCVEIds(t *testing.T) {
+	advisory := snapshot.Advisory{ID: "OSV-2099-1", Severity: "HIGH", Summary: "Synthetic advisory.",
+		CVEs: []string{"CVE-2099-0001", "CVE-2099-0002", "CVE-2099-0003"}, FixedVersions: []string{}, FixCommits: []string{}}
+	vulns := snapshot.Vulns{Complete: true, Findings: []snapshot.VulnFormula{
+		{Formula: "examplelib", Version: "1.0.0", Vulnerabilities: []snapshot.Advisory{advisory}}}}
+	scores := map[string]float64{"CVE-2099-0001": 0.1, "CVE-2099-0002": 0.4, "CVE-2099-0003": 0.2}
+
+	found := brewFindings(snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{}, Vulns: &vulns}}, nil, scores)
+
+	if len(found) != 1 || found[0].EPSS == nil || *found[0].EPSS != 0.4 {
+		t.Errorf("brewFindings = %+v, want one finding with EPSS 0.4", found)
+	}
+}
+
 // analyze.py's brew_vuln_finding rates an advisory by brew vulns' rating when a fix is published, and low when none is.
 func TestAnAdvisorysSeverityFollowsItsRatingOnlyWhenAFixIsPublished(t *testing.T) {
 	cases := []struct {
