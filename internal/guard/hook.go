@@ -7,7 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
+
+	"claude-bloodhounds/internal/pytruth"
 )
 
 type decision struct {
@@ -44,7 +45,7 @@ func Hook(stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	toolInput := fields["tool_input"]
-	if toolInput == nil || !truthy(toolInput) {
+	if toolInput == nil || !pytruth.Of(decoded(toolInput)) {
 		return 0
 	}
 	inputFields, ok := objectFields(toolInput)
@@ -120,23 +121,13 @@ func stringValue(value json.RawMessage) (text string, ok bool) {
 	return text, true
 }
 
-// truthy gives Python's bool() of a valid JSON value: false for null, false, zero, the empty string, the empty array
-// and the empty object.
-func truthy(value json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(value)
-	switch kind(trimmed) {
-	case "null":
-		return false
-	case "boolean":
-		return string(trimmed) == "true"
-	case "string":
-		return string(trimmed) != `""`
-	case "array", "object":
-		inner := bytes.TrimSpace(trimmed[1 : len(trimmed)-1])
-		return len(inner) > 0
+// decoded is a valid JSON value as Python's json gives it, with each number kept as its text.
+func decoded(value json.RawMessage) any {
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder.UseNumber()
+	var result any
+	if err := decoder.Decode(&result); err != nil {
+		panic(fmt.Sprintf("decode a JSON value already checked as valid: %v", err))
 	}
-	// A valid JSON number always parses; one too large for a float64 comes back as an infinity with a range error,
-	// and one too small comes back as zero, which are the values Python's float() gives it.
-	number, _ := strconv.ParseFloat(string(trimmed), 64)
-	return number != 0
+	return result
 }

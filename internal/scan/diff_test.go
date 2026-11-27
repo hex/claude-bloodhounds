@@ -83,6 +83,19 @@ func TestAnAppleProcessOnAnyInterfaceIsNotAFinding(t *testing.T) {
 	}
 }
 
+// analyze.py's listener_findings returns no finding while the firewall is on, which the fake Mac reports by default.
+func TestAListenerOnAnyInterfaceIsNotAFindingWhileTheFirewallIsOn(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Listeners(fakemac.Listener{Name: "exampled", Address: "*:5000", Kind: fakemac.OtherProcess})
+
+	doc := c.scan(now)
+
+	if got, want := fingerprints(doc), []string{"coverage:kev-unavailable"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fingerprints = %q, want %q", got, want)
+	}
+}
+
 func TestWhetherAListenerIsApplesComesFromItsExecutableNotItsArgv0(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)

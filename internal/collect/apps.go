@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/big"
 	"os"
-	"strconv"
 	"strings"
 
 	"claude-bloodhounds/internal/feeds"
+	"claude-bloodhounds/internal/pytruth"
 	"claude-bloodhounds/internal/snapshot"
 	"claude-bloodhounds/internal/store"
 )
@@ -18,74 +19,36 @@ import (
 // unreadableShown is how many bundles the unreadable Info.plist error names.
 const unreadableShown = 20
 
-type valueKind int
-
-const (
-	valueMissing valueKind = iota
-	valueText
-	valueInteger
-	valueReal
-	valueBoolean
-	valueOther
-)
-
-// infoValue is one value of an Info.plist dictionary. A value of another kind (data, a date, an array, a dictionary)
-// keeps its type's name and whether it is empty, which is all Python's truth test reads of it.
-type infoValue struct {
-	kind     valueKind
-	text     string
-	integer  int64
-	real     float64
-	boolean  bool
-	typeName string
-	empty    bool
-}
-
-// truthy is Python's truth test of the value: false for a missing value, "", 0, 0.0, false and an empty container.
-func (v infoValue) truthy() bool {
-	switch v.kind {
-	case valueMissing:
-		return false
-	case valueText:
-		return v.text != ""
-	case valueInteger:
-		return v.integer != 0
-	case valueReal:
-		return v.real != 0
-	case valueBoolean:
-		return v.boolean
-	case valueOther:
-		return !v.empty
-	}
-	panic(fmt.Sprintf("unknown Info.plist value kind %d", v.kind))
+// bundleInfo are the values of an Info.plist the apps collector reads, each as Python's plistlib gives it: nil when it is
+// missing, a string, a bool, a *big.Int, a float64, or a pytruth.Container or pytruth.Object for data, a date, an array,
+// a dictionary or another kind.
+type bundleInfo struct {
+	bundleID     any
+	shortVersion any
+	version      any
 }
 
 // pythonText is the value as Python's str() writes it. A value of another kind, whose Python text this scan does not
 // write, is an error, so its bundle counts as unreadable.
-func (v infoValue) pythonText() (string, error) {
-	switch v.kind {
-	case valueText:
-		return v.text, nil
-	case valueInteger:
-		return strconv.FormatInt(v.integer, 10), nil
-	case valueReal:
-		return pythonFloat(v.real), nil
-	case valueBoolean:
-		if v.boolean {
+func pythonText(value any) (string, error) {
+	switch v := value.(type) {
+	case string:
+		return v, nil
+	case *big.Int:
+		return v.String(), nil
+	case float64:
+		return pythonFloat(v), nil
+	case bool:
+		if v {
 			return "True", nil
 		}
 		return "False", nil
-	case valueOther:
-		return "", fmt.Errorf("holds %s, not text, a number or a boolean", v.typeName)
+	case pytruth.Container:
+		return "", fmt.Errorf("holds %s, not text, a number or a boolean", v.Type)
+	case pytruth.Object:
+		return "", fmt.Errorf("holds %s, not text, a number or a boolean", v.Type)
 	}
-	panic(fmt.Sprintf("no text for the Info.plist value kind %d", v.kind))
-}
-
-// bundleInfo are the values of an Info.plist the apps collector reads.
-type bundleInfo struct {
-	bundleID     infoValue
-	shortVersion infoValue
-	version      infoValue
+	panic(fmt.Sprintf("no text for the Info.plist value %#v", value))
 }
 
 // readBundle reads the bundle's Contents/Info.plist, or its WrappedBundle/Info.plist when the first does not exist.
@@ -210,17 +173,17 @@ func appOf(path string) (app snapshot.App, found bool, err error) {
 		return snapshot.App{}, found, err
 	}
 	app = snapshot.App{Name: strings.TrimSuffix(baseName(path), ".app"), Path: path}
-	if info.bundleID.truthy() {
-		if app.BundleID, err = info.bundleID.pythonText(); err != nil {
+	if pytruth.Of(info.bundleID) {
+		if app.BundleID, err = pythonText(info.bundleID); err != nil {
 			return snapshot.App{}, false, fmt.Errorf("CFBundleIdentifier %w", err)
 		}
 	}
 	version := info.shortVersion
-	if !version.truthy() {
+	if !pytruth.Of(version) {
 		version = info.version
 	}
-	if version.kind != valueMissing {
-		text, err := version.pythonText()
+	if version != nil {
+		text, err := pythonText(version)
 		if err != nil {
 			return snapshot.App{}, false, fmt.Errorf("the version %w", err)
 		}

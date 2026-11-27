@@ -140,10 +140,10 @@ func listenerFindings(snap snapshot.Snapshot) []Finding {
 		if listener.Apple != nil {
 			origin = ""
 		}
-		found = append(found, newFinding(fmt.Sprintf("listener:any:%d:%s", listener.Port, listener.Process), "listener",
+		found = append(found, newFinding(fmt.Sprintf("listener:any:%s:%s", listener.Port, listener.Process), "listener",
 			"listeners", "medium",
-			fmt.Sprintf("%s accepts connections on port %d from any network", listener.Process, listener.Port),
-			fmt.Sprintf("%s%s listens on %s:%d and %s.", listener.Process, origin, listener.Address, listener.Port,
+			fmt.Sprintf("%s accepts connections on port %s from any network", listener.Process, listener.Port),
+			fmt.Sprintf("%s%s listens on %s:%s and %s.", listener.Process, origin, listener.Address, listener.Port,
 				firewallWords(snap)),
 			fmt.Sprintf("Quit %s or make it listen on 127.0.0.1 only, or turn on the firewall.", listener.Process)))
 	}

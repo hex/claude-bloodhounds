@@ -1,5 +1,5 @@
-// ABOUTME: Tests Python's bool(), str() and int() of JSON values, which collect.py applies to brew vulns' complete,
-// ABOUTME: checked, advisory summaries and unscanned reasons. Expected values are Python's results, written out.
+// ABOUTME: Tests Python's str() and int() of JSON values, which collect.py applies to brew vulns' checked, advisory
+// ABOUTME: summaries and unscanned reasons. Expected values are Python's results, written out.
 package collect
 
 import (
@@ -7,22 +7,7 @@ import (
 	"testing"
 )
 
-func TestJSONValuesReadAsPythonsBoolStrAndIntReadThem(t *testing.T) {
-	truth := []struct {
-		value any
-		want  bool
-	}{
-		{nil, false}, {false, false}, {true, true}, {"", false}, {"0", true}, {json.Number("0"), false},
-		{json.Number("-0"), false}, {json.Number("0.0"), false}, {json.Number("1e-400"), false}, {json.Number("0.5"), true},
-		{json.Number("1e400"), true}, {json.Number("-3"), true}, {[]any{}, false}, {[]any{nil}, true},
-		{map[string]any{}, false}, {map[string]any{"a": nil}, true},
-	}
-	for _, c := range truth {
-		if got := pythonTruth(c.value); got != c.want {
-			t.Errorf("bool(%s) = %v, want %v", jsonText(c.value), got, c.want)
-		}
-	}
-
+func TestJSONValuesReadAsPythonsStrAndIntReadThem(t *testing.T) {
 	str := []struct {
 		value any
 		want  string

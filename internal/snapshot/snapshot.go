@@ -3,6 +3,7 @@
 package snapshot
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -97,9 +98,52 @@ type Management struct {
 	SystemExtensions []string `json:"system_extensions"`
 }
 
+// Port is a TCP port number in decimal digits without leading zeros. The Python read lsof's port with int(), which has
+// no bound, so a port of any size is kept whole and written to JSON as a bare number.
+type Port struct {
+	digits string
+}
+
+// ParsePort reads ASCII decimal digits as a port, dropping leading zeros. Text of anything else is an error.
+func ParsePort(text string) (Port, error) {
+	if text == "" || strings.Trim(text, "0123456789") != "" {
+		return Port{}, fmt.Errorf("the port %q is not decimal digits", text)
+	}
+	if digits := strings.TrimLeft(text, "0"); digits != "" {
+		return Port{digits}, nil
+	}
+	return Port{"0"}, nil
+}
+
+// String is the port's decimal digits. A Port not made by ParsePort or read from JSON holds none, which is a bug.
+func (p Port) String() string {
+	if p.digits == "" {
+		panic("a Port made without ParsePort")
+	}
+	return p.digits
+}
+
+// Compare orders two ports by their value: the one with fewer digits is smaller, and of equal length the digits decide.
+func (p Port) Compare(q Port) int {
+	return cmp.Or(cmp.Compare(len(p.String()), len(q.String())), strings.Compare(p.String(), q.String()))
+}
+
+func (p Port) MarshalJSON() ([]byte, error) {
+	return []byte(p.String()), nil
+}
+
+func (p *Port) UnmarshalJSON(data []byte) error {
+	port, err := ParsePort(string(data))
+	if err != nil {
+		return fmt.Errorf("a listener's port is %s, not a whole number", data)
+	}
+	*p = port
+	return nil
+}
+
 // Listener is a TCP port a process listens on. Apple is nil when an executable path could not be read.
 type Listener struct {
-	Port    int    `json:"port"`
+	Port    Port   `json:"port"`
 	Address string `json:"address"`
 	Scope   string `json:"scope"`
 	Process string `json:"process"`

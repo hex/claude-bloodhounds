@@ -16,13 +16,20 @@ static CFTypeRef dictionaryValue(CFDictionaryRef dictionary, const char *key) {
 	CFRelease(name);
 	return value;
 }
+
+static CFStringRef numberText(CFNumberRef number) {
+	return CFStringCreateWithFormat(NULL, NULL, CFSTR("%@"), number);
+}
 */
 import "C"
 
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"unsafe"
+
+	"claude-bloodhounds/internal/pytruth"
 )
 
 // parseInfoPlist reads the keys the apps collector needs from an Info.plist's bytes. Bytes that are not an XML or binary
@@ -49,7 +56,11 @@ func parseInfoPlist(data []byte) (bundleInfo, error) {
 		why := "no reason given"
 		if cfErr != 0 {
 			description := C.CFErrorCopyDescription(cfErr)
-			why, _ = goString(C.CFStringRef(description))
+			text, err := goString(C.CFStringRef(description))
+			if err != nil {
+				text = fmt.Sprintf("a reason whose text %v", err)
+			}
+			why = text
 			C.CFRelease(C.CFTypeRef(description))
 			C.CFRelease(C.CFTypeRef(cfErr))
 		}
@@ -57,7 +68,7 @@ func parseInfoPlist(data []byte) (bundleInfo, error) {
 	}
 	defer C.CFRelease(root)
 	if format != wanted {
-		return bundleInfo{}, fmt.Errorf("it starts as %s but CoreFoundation read it in format %d", formatName(wanted), format)
+		return bundleInfo{}, fmt.Errorf("it starts as %s but CoreFoundation read it as %s", formatName(wanted), formatName(format))
 	}
 	if C.CFGetTypeID(root) != C.CFDictionaryGetTypeID() {
 		return bundleInfo{}, fmt.Errorf("it holds a %s, not a dictionary", typeName(root))
@@ -66,7 +77,7 @@ func parseInfoPlist(data []byte) (bundleInfo, error) {
 	var info bundleInfo
 	for _, field := range []struct {
 		key   string
-		value *infoValue
+		value *any
 	}{
 		{"CFBundleIdentifier", &info.bundleID},
 		{"CFBundleShortVersionString", &info.shortVersion},
@@ -104,48 +115,62 @@ func plistFormat(data []byte) (C.CFPropertyListFormat, error) {
 	return 0, errors.New("it is neither an XML nor a binary property list")
 }
 
+// formatName names one of the three formats CoreFoundation reads.
 func formatName(format C.CFPropertyListFormat) string {
-	if format == C.kCFPropertyListXMLFormat_v1_0 {
+	switch format {
+	case C.kCFPropertyListXMLFormat_v1_0:
 		return "an XML property list"
+	case C.kCFPropertyListBinaryFormat_v1_0:
+		return "a binary property list"
+	case C.kCFPropertyListOpenStepFormat:
+		return "an OpenStep property list"
 	}
-	return "a binary property list"
+	panic(fmt.Sprintf("CoreFoundation returned the unknown property list format %d", format))
 }
 
-// readValue reads one value of the dictionary as plistlib gives it; a null pointer and a null value read as missing.
-func readValue(value C.CFTypeRef) (infoValue, error) {
+// readValue reads one value of the dictionary as plistlib gives it, in the Go types bundleInfo names; a null pointer
+// and a null value read as missing, which is nil.
+func readValue(value C.CFTypeRef) (any, error) {
 	if value == 0 {
-		return infoValue{kind: valueMissing}, nil
+		return nil, nil
 	}
 	switch kind := C.CFGetTypeID(value); kind {
 	case C.CFNullGetTypeID():
-		return infoValue{kind: valueMissing}, nil
+		return nil, nil
 	case C.CFStringGetTypeID():
-		text, err := goString(C.CFStringRef(value))
-		return infoValue{kind: valueText, text: text}, err
+		return goString(C.CFStringRef(value))
 	case C.CFBooleanGetTypeID():
-		return infoValue{kind: valueBoolean, boolean: C.CFBooleanGetValue(C.CFBooleanRef(value)) != 0}, nil
+		return C.CFBooleanGetValue(C.CFBooleanRef(value)) != 0, nil
 	case C.CFNumberGetTypeID():
 		number := C.CFNumberRef(value)
 		if C.CFNumberIsFloatType(number) != 0 {
 			var real C.double
 			if C.CFNumberGetValue(number, C.kCFNumberDoubleType, unsafe.Pointer(&real)) == 0 {
-				return infoValue{}, errors.New("holds a real number that is not a double")
+				return nil, errors.New("holds a real number that is not a double")
 			}
-			return infoValue{kind: valueReal, real: float64(real)}, nil
+			return float64(real), nil
 		}
-		var integer C.SInt64
-		if C.CFNumberGetValue(number, C.kCFNumberSInt64Type, unsafe.Pointer(&integer)) == 0 {
-			return infoValue{}, errors.New("holds an integer outside 64 bits")
+		// CoreFoundation holds an integer from 2^63 to 2^64-1 in 128 bits, which it converts to a negative SInt64 and
+		// calls that exact, so the integer is read from its decimal text.
+		description := C.numberText(number)
+		defer C.CFRelease(C.CFTypeRef(description))
+		text, err := goString(description)
+		if err != nil {
+			return nil, fmt.Errorf("holds an integer whose text %w", err)
 		}
-		return infoValue{kind: valueInteger, integer: int64(integer)}, nil
+		integer, ok := new(big.Int).SetString(text, 10)
+		if !ok {
+			return nil, fmt.Errorf("holds an integer whose text %q is not decimal digits", text)
+		}
+		return integer, nil
 	case C.CFDataGetTypeID():
-		return infoValue{kind: valueOther, typeName: "data", empty: C.CFDataGetLength(C.CFDataRef(value)) == 0}, nil
+		return pytruth.Container{Type: "data", Length: int(C.CFDataGetLength(C.CFDataRef(value)))}, nil
 	case C.CFArrayGetTypeID():
-		return infoValue{kind: valueOther, typeName: "array", empty: C.CFArrayGetCount(C.CFArrayRef(value)) == 0}, nil
+		return pytruth.Container{Type: "array", Length: int(C.CFArrayGetCount(C.CFArrayRef(value)))}, nil
 	case C.CFDictionaryGetTypeID():
-		return infoValue{kind: valueOther, typeName: "dictionary", empty: C.CFDictionaryGetCount(C.CFDictionaryRef(value)) == 0}, nil
+		return pytruth.Container{Type: "dictionary", Length: int(C.CFDictionaryGetCount(C.CFDictionaryRef(value)))}, nil
 	default:
-		return infoValue{kind: valueOther, typeName: typeName(value)}, nil
+		return pytruth.Object{Type: typeName(value)}, nil
 	}
 }
 

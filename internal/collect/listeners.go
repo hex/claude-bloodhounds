@@ -42,14 +42,15 @@ func addressScope(address string) string {
 }
 
 type listenerKey struct {
-	port    int
+	port    snapshot.Port
 	address string
 	process string
 }
 
 // collectListeners reads every TCP port in the LISTEN state, one row per port, address and process name, with the pids
 // behind it. lsof exits 1 with no output at all when nothing listens; output on either stream with that exit means it
-// failed. A line lsof would never print, a pid or port that is not a number, stops the scan, as it stopped the Python's.
+// failed. A pid line whose pid is not a number stops the scan, as it stopped the Python's; an address line whose port is
+// not decimal digits is passed over, and a port of any size is read whole, as Python's int() reads it.
 func collectListeners(sources Sources, errs *errorList) ([]snapshot.Listener, error) {
 	const collector = "listeners"
 	result, ok, err := command(sources.Lsof, collector, errs)
@@ -85,12 +86,10 @@ func collectListeners(sources Sources, errs *errorList) ([]snapshot.Listener, er
 			if colon >= 0 {
 				address, port = value[:colon], value[colon+1:]
 			}
-			if port == "" || strings.Trim(port, "0123456789") != "" {
-				continue
-			}
-			number, err := strconv.Atoi(port)
+			number, err := snapshot.ParsePort(port)
 			if err != nil {
-				return nil, fmt.Errorf("lsof printed the address line %q, whose port is out of range: %w", line, err)
+				// collect.py passes over an address whose port is not digits.
+				continue
 			}
 			key := listenerKey{number, address, process}
 			if !slices.Contains(rows[key], pid) {
@@ -107,7 +106,7 @@ func collectListeners(sources Sources, errs *errorList) ([]snapshot.Listener, er
 		}
 	}
 	keys := slices.SortedFunc(maps.Keys(rows), func(a, b listenerKey) int {
-		return cmp.Or(cmp.Compare(a.port, b.port), cmp.Compare(a.address, b.address), cmp.Compare(a.process, b.process))
+		return cmp.Or(a.port.Compare(b.port), cmp.Compare(a.address, b.address), cmp.Compare(a.process, b.process))
 	})
 	listeners := []snapshot.Listener{}
 	for _, key := range keys {

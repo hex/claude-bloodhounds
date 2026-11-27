@@ -1,4 +1,4 @@
-// ABOUTME: Python's bool(), str() and int() of a decoded JSON value, for the brew fields collect.py passes through them.
+// ABOUTME: Python's str() and int() of a decoded JSON value, for the brew fields collect.py passes through them.
 // ABOUTME: Numbers arrive as json.Number text: an integer literal is Python's int, any other number Python's float.
 package collect
 
@@ -77,28 +77,6 @@ func floatOf(number json.Number) float64 {
 	return value
 }
 
-// pythonTruth is Python's bool() of the value: false for null, false, zero, the empty string, array and object.
-func pythonTruth(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case json.Number:
-		if isInteger(v) {
-			return strings.Trim(string(v), "-0") != ""
-		}
-		return floatOf(v) != 0
-	case string:
-		return v != ""
-	case []any:
-		return len(v) > 0
-	case map[string]any:
-		return len(v) > 0
-	}
-	panic(fmt.Sprintf("a decoded JSON value of Go type %T", value))
-}
-
 // pythonStr is Python's str() of a value that is not an array or an object; for those, whose Python text this scan
 // does not write, it is an error.
 func pythonStr(value any) (string, error) {
@@ -118,14 +96,7 @@ func pythonStr(value any) (string, error) {
 			}
 			return integer.String(), nil
 		}
-		switch f := floatOf(v); {
-		case math.IsInf(f, 1):
-			return "inf", nil
-		case math.IsInf(f, -1):
-			return "-inf", nil
-		default:
-			return pythonFloat(f), nil
-		}
+		return pythonFloat(floatOf(v)), nil
 	case string:
 		return v, nil
 	}

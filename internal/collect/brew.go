@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"claude-bloodhounds/internal/feeds"
+	"claude-bloodhounds/internal/pytruth"
 	"claude-bloodhounds/internal/run"
 	"claude-bloodhounds/internal/snapshot"
 )
@@ -293,7 +294,7 @@ func parseVulns(doc map[string]any, errs *errorList) (*snapshot.Vulns, error) {
 		return nil, fmt.Errorf("checked %v", err)
 	}
 	return &snapshot.Vulns{
-		Complete:            pythonTruth(completeValue),
+		Complete:            pytruth.Of(completeValue),
 		Checked:             json.Number(checked),
 		Findings:            findings,
 		Skipped:             validNames(skipped, collector, errs),
@@ -323,7 +324,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 		return advisory, false, err
 	}
 	summary := ""
-	if value := fields["summary"]; pythonTruth(value) {
+	if value := fields["summary"]; pytruth.Of(value) {
 		if summary, err = pythonStr(value); err != nil {
 			return advisory, false, fmt.Errorf("the summary of %s %v", id, err)
 		}
@@ -357,7 +358,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 		errs.add(collector, fmt.Sprintf("dropped %d %s of %s that %s neither a version nor a 40-hex commit", dropped, versions, id, verb))
 	}
 	advisory.Severity = "UNKNOWN"
-	if value := fields["severity"]; pythonTruth(value) {
+	if value := fields["severity"]; pytruth.Of(value) {
 		text, isText := value.(string)
 		if upper := strings.ToUpper(text); isText && slices.Contains(advisorySeverities, upper) {
 			advisory.Severity = upper
@@ -439,7 +440,7 @@ func arrayField(object map[string]any, name, where string) ([]any, error) {
 // listOrNone reads a value collect.py reads as "value or []": a false value is no items, and any other value must be an
 // array.
 func listOrNone(value any, what string) ([]any, error) {
-	if !pythonTruth(value) {
+	if !pytruth.Of(value) {
 		return nil, nil
 	}
 	items, isArray := value.([]any)

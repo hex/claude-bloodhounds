@@ -81,9 +81,17 @@ func pythonPattern(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(replacer.Replace(pattern))
 }
 
-// pythonFloat writes x as Python's repr does: the shortest digits that read back as x, with ".0" on a whole number, and
-// exponent form below 1e-4 or from 1e16 up.
+// pythonFloat writes x as Python's repr does: the shortest digits that read back as x, with ".0" on a whole number,
+// exponent form below 1e-4 or from 1e16 up, and nan, inf and -inf for the values that are not finite.
 func pythonFloat(x float64) string {
+	switch {
+	case math.IsNaN(x):
+		return "nan"
+	case math.IsInf(x, 1):
+		return "inf"
+	case math.IsInf(x, -1):
+		return "-inf"
+	}
 	if magnitude := math.Abs(x); magnitude != 0 && (magnitude < 1e-4 || magnitude >= 1e16) {
 		return strconv.FormatFloat(x, 'e', -1, 64)
 	}
