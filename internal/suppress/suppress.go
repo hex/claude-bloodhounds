@@ -1,5 +1,5 @@
-// ABOUTME: Suppressions: findings the person chose to hide until a date, read from suppressions.json.
-// ABOUTME: A malformed file stops the command that reads it, with an error naming the file and the bad entry.
+// ABOUTME: Suppressions: findings the person chose to hide until a date, in suppressions.json, which the suppress command
+// ABOUTME: alone writes. A malformed file stops the command that reads it, with an error naming the file and the bad entry.
 package suppress
 
 import (
@@ -8,12 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
+	"strconv"
 	"time"
+
+	"claude-bloodhounds/internal/pyvalue"
 
 	"claude-bloodhounds/internal/snapshot"
 	"claude-bloodhounds/internal/store"
 )
+
+// MaxDays is the longest a rule may hide its finding.
+const MaxDays = 365
 
 // Rule hides one finding until a moment, for a reason the person gave.
 type Rule struct {
@@ -34,38 +41,45 @@ func (r Rule) Ends() time.Time {
 // not JSON, not an object, or holds an entry without a reason in text and an until of the form 2026-11-20T09:00:00Z is
 // a *store.DataError naming the file and the first bad entry.
 func Load(dataDir string) (map[string]Rule, error) {
+	rules, _, err := load(dataDir)
+	return rules, err
+}
+
+// load reads the rules as Load does, and beside them each fingerprint's entry as the file holds it, numbers kept as
+// their JSON text, so a rewrite keeps what the file held.
+func load(dataDir string) (map[string]Rule, map[string]any, error) {
 	path := store.Join(dataDir, "suppressions.json")
 	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return map[string]Rule{}, nil
+		return map[string]Rule{}, map[string]any{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	notJSON := func(err error) error {
 		return &store.DataError{Message: fmt.Sprintf("bloodhounds: %s is not valid JSON: %v", path, err)}
 	}
 	var whole any
 	if err := json.Unmarshal(text, &whole); err != nil {
-		return nil, notJSON(err)
+		return nil, nil, notJSON(err)
 	}
 	if _, ok := whole.(map[string]any); !ok {
-		return nil, &store.DataError{Message: fmt.Sprintf(
+		return nil, nil, &store.DataError{Message: fmt.Sprintf(
 			"bloodhounds: %s must hold an object of fingerprint: {reason, until}", path)}
 	}
 	fingerprints, entries, err := objectInOrder(text)
 	if err != nil {
-		return nil, notJSON(err)
+		return nil, nil, notJSON(err)
 	}
 	rules := map[string]Rule{}
 	for _, fingerprint := range fingerprints {
 		rule, problem := parseRule(entries[fingerprint])
 		if problem != "" {
-			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s has a bad entry for %s: %s", path, fingerprint, problem)}
+			return nil, nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s has a bad entry for %s: %s", path, fingerprint, problem)}
 		}
 		rules[fingerprint] = rule
 	}
-	return rules, nil
+	return rules, entries, nil
 }
 
 // parseRule checks one entry as the Python scan did, until first and then reason, and says what is wrong, or "".
@@ -97,9 +111,10 @@ func parseRule(entry any) (Rule, string) {
 }
 
 // objectInOrder returns the keys of the JSON object in text in the order they first appear, which is the order Python
-// read them in, and each key's last value, which is the value Python kept.
+// read them in, and each key's last value, which is the value Python kept, with numbers as their JSON text.
 func objectInOrder(text []byte) ([]string, map[string]any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
 	if _, err := decoder.Token(); err != nil {
 		return nil, nil, err
 	}
@@ -127,4 +142,81 @@ func objectInOrder(text []byte) ([]string, map[string]any, error) {
 		return nil, nil, fmt.Errorf("more than one value")
 	}
 	return keys, values, nil
+}
+
+// Add hides the finding fingerprint names for days from now, for reason, and returns the moment the rule ends. The last
+// scan's findings.json must hold that finding, the reason must say something and days must be from 1 to MaxDays; each
+// is a *store.UsageError otherwise, checked in that order. It reads and rewrites suppressions.json under the suppress
+// lock, waiting for another suppress to finish, so two at once both keep their rules. A rule already there for the
+// fingerprint is replaced; the other entries are written back as the file held them.
+func Add(dataDir, fingerprint, reason string, days *big.Int, now time.Time) (string, error) {
+	known, err := lastScanFingerprints(store.Join(dataDir, "findings.json"))
+	if err != nil {
+		return "", err
+	}
+	if !known[fingerprint] {
+		return "", &store.UsageError{Message: fmt.Sprintf(
+			"bloodhounds: the last scan has no finding %s; copy the fingerprint from report.md", quoted(fingerprint))}
+	}
+	reason = pyvalue.Strip(reason)
+	if reason == "" {
+		return "", &store.UsageError{Message: "bloodhounds: --reason must say why"}
+	}
+	if days.Cmp(big.NewInt(1)) < 0 || days.Cmp(big.NewInt(MaxDays)) > 0 {
+		return "", &store.UsageError{Message: fmt.Sprintf("bloodhounds: --days must be between 1 and %d", MaxDays)}
+	}
+	until := now.Add(time.Duration(days.Int64()) * 24 * time.Hour).UTC().Format(snapshot.TimeFormat)
+	err = store.SuppressLock(dataDir, func() error {
+		_, entries, err := load(dataDir)
+		if err != nil {
+			return err
+		}
+		entries[fingerprint] = map[string]any{"reason": reason, "until": until}
+		return store.WriteJSON(store.Join(dataDir, "suppressions.json"), entries)
+	})
+	if err != nil {
+		return "", err
+	}
+	return until, nil
+}
+
+// lastScanFingerprints are the fingerprints of the findings in findings.json, none when there is no file. A file of
+// another schema is a *store.SchemaError. Findings that are not a list, or a finding that is not an object with a
+// fingerprint, are a *store.DataError; a fingerprint that is not text names no finding.
+func lastScanFingerprints(path string) (map[string]bool, error) {
+	known := map[string]bool{}
+	state, err := store.ReadState(path)
+	if state == nil || err != nil {
+		return known, err
+	}
+	findings, isList := state.Fields["findings"].([]any)
+	if !isList {
+		return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds no list of findings", path)}
+	}
+	for i, item := range findings {
+		fields, isObject := item.(map[string]any)
+		value, present := fields["fingerprint"]
+		if !isObject || !present {
+			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s has no findings[%d].fingerprint", path, i)}
+		}
+		switch fingerprint := value.(type) {
+		case string:
+			known[fingerprint] = true
+		case []any, map[string]any:
+			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s has findings[%d].fingerprint that is "+
+				"a list or an object", path, i)}
+		}
+	}
+	return known, nil
+}
+
+// quoted writes a fingerprint in a message as Python's repr does for printable ASCII without a quote or a backslash, in
+// single quotes; any other fingerprint in Go's double-quoted form.
+func quoted(text string) string {
+	for _, r := range text {
+		if r < 0x20 || r > 0x7e || r == '\'' || r == '"' || r == '\\' {
+			return strconv.Quote(text)
+		}
+	}
+	return "'" + text + "'"
 }

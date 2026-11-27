@@ -1,9 +1,10 @@
-// ABOUTME: Tests reading suppressions.json: no file means no rules, an until reads as strptime reads it, and a bad entry
-// ABOUTME: stops the reader with an error that names the file and the first bad entry in the file's order.
+// ABOUTME: Tests reading suppressions.json, where a bad entry stops the reader naming the file and the first bad entry,
+// ABOUTME: and Add's refusal of a findings.json whose fingerprints it cannot read.
 package suppress
 
 import (
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -98,5 +99,45 @@ func TestTheFirstBadEntryInTheFilesOrderIsNamed(t *testing.T) {
 		if !errors.As(err, &dataErr) || err.Error() != want {
 			t.Errorf("Load(%s) error = %v, want a *store.DataError %q", c.text, err, want)
 		}
+	}
+}
+
+// suppress.py reads {f["fingerprint"] for f in findings["findings"]}: findings that are not a list, or a finding that is
+// not an object with a fingerprint, ended it in a traceback, where Add refuses the file in one line. A fingerprint
+// that is a number names no finding, as in Python.
+func TestAddRefusesFindingsWhoseFingerprintsItCannotRead(t *testing.T) {
+	cases := []struct{ findings, want string }{
+		{`{"schema": 3}`, "holds no list of findings"},
+		{`{"schema": 3, "findings": {"fingerprint": "sharing:remote_login"}}`, "holds no list of findings"},
+		{`{"schema": 3, "findings": [{"title": "Remote Login (ssh) is on"}]}`, "has no findings[0].fingerprint"},
+		{`{"schema": 3, "findings": [{"fingerprint": "a"}, "sharing:remote_login"]}`, "has no findings[1].fingerprint"},
+		{`{"schema": 3, "findings": [{"fingerprint": ["sharing:remote_login"]}]}`,
+			"has findings[0].fingerprint that is a list or an object"},
+	}
+	for _, c := range cases {
+		data := t.TempDir()
+		path := filepath.Join(data, "findings.json")
+		if err := os.WriteFile(path, []byte(c.findings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		until, err := Add(data, "sharing:remote_login", "accepted", big.NewInt(2), time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC))
+
+		var dataErr *store.DataError
+		want := "bloodhounds: " + path + " " + c.want
+		if until != "" || !errors.As(err, &dataErr) || err.Error() != want {
+			t.Errorf("Add with %s = %q, %v; want a *store.DataError %q", c.findings, until, err, want)
+		}
+	}
+	data := t.TempDir()
+	if err := os.WriteFile(filepath.Join(data, "findings.json"), []byte(`{"schema": 3, "findings": [{"fingerprint": 5}]}`),
+		0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Add(data, "5", "accepted", big.NewInt(2), time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC))
+	var usageErr *store.UsageError
+	want := "bloodhounds: the last scan has no finding '5'; copy the fingerprint from report.md"
+	if !errors.As(err, &usageErr) || err.Error() != want {
+		t.Errorf("Add of the fingerprint 5 = %v, want a *store.UsageError %q", err, want)
 	}
 }

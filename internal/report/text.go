@@ -1,5 +1,5 @@
-// ABOUTME: How the report writes numbers and quoted text: Python's float repr, fences no quoted text can close, table
-// ABOUTME: cells, and paths with the home folder as ~.
+// ABOUTME: How the report writes quoted text: fences no quoted text can close, table cells, and the part of a
+// ABOUTME: fingerprint after its prefix.
 package report
 
 import (
@@ -22,15 +22,6 @@ func fence(text string) []string {
 
 func cell(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "|", "\\|"), "\n", " ")
-}
-
-// homeRelative writes path with the home folder as ~, so text sent to Claude does not carry the user name.
-func homeRelative(path, home string) string {
-	home = strings.TrimRight(home, "/")
-	if home != "" && strings.HasPrefix(path, home+"/") {
-		return "~" + path[len(home):]
-	}
-	return path
 }
 
 // after is text without its first len(prefix) characters, as Python's text[len(prefix):] gives it: by characters, and

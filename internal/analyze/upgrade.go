@@ -24,6 +24,24 @@ var UpgradeLabels = []struct{ Key, Label string }{
 	{fixUnverified, "fix unverified"},
 }
 
+// UpgradeCounts says how many of a formula's advisories each upgrade label covers, as "2 fixed by the upgrade, 1 fix
+// unverified".
+func UpgradeCounts(group []Finding) string {
+	var parts []string
+	for _, label := range UpgradeLabels {
+		count := 0
+		for _, item := range group {
+			if item.Formula.Upgrade != nil && *item.Formula.Upgrade == label.Key {
+				count++
+			}
+		}
+		if count > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", count, label.Label))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 func upgradeLabel(key string) string {
 	for _, label := range UpgradeLabels {
 		if label.Key == key {

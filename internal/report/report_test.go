@@ -1,5 +1,5 @@
-// ABOUTME: Tests the summary line the scan skill reads, with a stale catalog's age as Python writes a float, and paths
-// ABOUTME: under the home folder. The expected strings are written out, not computed.
+// ABOUTME: Tests the summary line the scan skill reads, with a stale catalog's age as Python writes a float.
+// ABOUTME: The expected strings are written out, not computed.
 package report
 
 import (
@@ -23,19 +23,5 @@ func TestTheSummaryLineGivesAStaleCatalogsAgeAsPythonWritesAFloat(t *testing.T) 
 		"KEV stale (20.0 h old), 2 new KEV entries. Report: /var/data/report.md"
 	if got != want {
 		t.Errorf("SummaryLine =\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestAPathUnderHomeIsWrittenWithATilde(t *testing.T) {
-	cases := []struct{ path, home, want string }{
-		{"/Users/alice/data/report.md", "/Users/alice", "~/data/report.md"},
-		{"/Users/alice/data/report.md", "/Users/alice/", "~/data/report.md"},
-		{"/Users/alicia/data/report.md", "/Users/alice", "/Users/alicia/data/report.md"},
-		{"/data/report.md", "/", "/data/report.md"},
-	}
-	for _, c := range cases {
-		if got := homeRelative(c.path, c.home); got != c.want {
-			t.Errorf("homeRelative(%q, %q) = %q, want %q", c.path, c.home, got, c.want)
-		}
 	}
 }

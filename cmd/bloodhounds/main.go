@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"strings"
+	"time"
 
 	"claude-bloodhounds/internal/guard"
+	"claude-bloodhounds/internal/status"
 	"claude-bloodhounds/internal/store"
 )
 
@@ -47,9 +50,38 @@ func run(args []string, env map[string]string, stdin io.Reader, stdout, stderr i
 		return guard.Hook(stdin, stdout, stderr)
 	case "scan":
 		return scanThisMac(args[1:], env, stdout, stderr)
+	case "status":
+		return statusCommand(args[1:], env, stdout, stderr, utcNow())
+	case "suppress":
+		return suppressCommand(args[1:], env, stdout, stderr, utcNow())
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
+}
+
+// utcNow is the moment a command runs, in UTC to the second, as every state file writes it.
+func utcNow() time.Time {
+	return time.Now().UTC().Truncate(time.Second)
+}
+
+// statusCommand prints the SessionStart note for the last scan at now, or nothing when there is nothing to say. It
+// never scans.
+func statusCommand(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time) int {
+	if len(args) > 0 {
+		return failure(&store.UsageError{Message: usage}, stderr)
+	}
+	dataDir, err := store.DataDir(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	home, err := homeFolder(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	if err := status.Print(dataDir, now, home, stdout); err != nil {
+		return failure(err, stderr)
+	}
+	return 0
 }
 
 // failure writes a command's error to stderr and returns its exit code: 2 for bad usage or a refused data folder, 1 for
@@ -72,4 +104,21 @@ func failure(err error, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "bloodhounds: %v\n", err)
 	return 1
+}
+
+// homeFolder is the home folder as Python's os.path.expanduser("~") finds it: HOME when it is set, even empty, else the
+// user database's entry, without a trailing slash, or "/" when nothing is left.
+func homeFolder(env map[string]string) (string, error) {
+	home, set := env["HOME"]
+	if !set {
+		account, err := user.Current()
+		if err != nil {
+			return "", fmt.Errorf("cannot find the home folder: HOME is not set and the user database gave: %w", err)
+		}
+		home = account.HomeDir
+	}
+	if home = strings.TrimRight(home, "/"); home == "" {
+		return "/", nil
+	}
+	return home, nil
 }

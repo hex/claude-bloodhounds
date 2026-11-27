@@ -8,8 +8,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os/user"
-	"strings"
 	"time"
 
 	"claude-bloodhounds/internal/collect"
@@ -20,7 +18,7 @@ import (
 )
 
 func scanThisMac(args []string, env map[string]string, stdout, stderr io.Writer) int {
-	now := time.Now().UTC().Truncate(time.Second)
+	now := utcNow()
 	// The Applications folder in the home folder is one of the sources.
 	home, err := homeFolder(env)
 	if err != nil {
@@ -49,21 +47,4 @@ func scanCommand(args []string, env map[string]string, stdout, stderr io.Writer,
 	}
 	fmt.Fprintln(stdout, report.SummaryLine(doc, home))
 	return 0
-}
-
-// homeFolder is the home folder as Python's os.path.expanduser("~") finds it: HOME when it is set, even empty, else the
-// user database's entry, without a trailing slash, or "/" when nothing is left.
-func homeFolder(env map[string]string) (string, error) {
-	home, set := env["HOME"]
-	if !set {
-		account, err := user.Current()
-		if err != nil {
-			return "", fmt.Errorf("cannot find the home folder: HOME is not set and the user database gave: %w", err)
-		}
-		home = account.HomeDir
-	}
-	if home = strings.TrimRight(home, "/"); home == "" {
-		return "/", nil
-	}
-	return home, nil
 }

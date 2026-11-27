@@ -46,24 +46,6 @@ func severityCounts(group []analyze.Finding) string {
 	return strings.Join(parts, ", ")
 }
 
-// upgradeCounts says how many of a formula's advisories each upgrade label covers, as "2 fixed by the upgrade, 1 fix
-// unverified".
-func upgradeCounts(group []analyze.Finding) string {
-	var parts []string
-	for _, label := range analyze.UpgradeLabels {
-		count := 0
-		for _, item := range group {
-			if item.Formula.Upgrade != nil && *item.Formula.Upgrade == label.Key {
-				count++
-			}
-		}
-		if count > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", count, label.Label))
-		}
-	}
-	return strings.Join(parts, ", ")
-}
-
 func epssText(epss *float64) string {
 	if epss == nil {
 		return "unknown"
@@ -115,7 +97,7 @@ func formulaFix(group []analyze.Finding) string {
 	if upgradeTo == nil {
 		return group[0].Fix
 	}
-	return fmt.Sprintf("brew upgrade %s to %s: %s", group[0].Formula.Name, *upgradeTo, upgradeCounts(group))
+	return fmt.Sprintf("brew upgrade %s to %s: %s", group[0].Formula.Name, *upgradeTo, analyze.UpgradeCounts(group))
 }
 
 func homebrewAdvisories(findings []analyze.Finding) []string {

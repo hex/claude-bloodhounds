@@ -1,13 +1,11 @@
-// ABOUTME: Ported from tests/test_diff.py: the diff against the previous scan, with suppressions that expire and
-// ABOUTME: findings that resolve. suppressions.json is written by hand, since the suppress command comes later.
+// ABOUTME: Ported from tests/test_diff.py: the diff against the previous scan, with stable fingerprints and findings that
+// ABOUTME: resolve. Its suppression cases drive the suppress command, so they live with it in cmd/bloodhounds.
 
 //go:build darwin
 
 package scan
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,40 +117,6 @@ func TestWhetherAListenerIsApplesComesFromItsExecutableNotItsArgv0(t *testing.T)
 	if got, want := c.finding(doc, "listener:any:5001:sleep").Evidence,
 		"sleep (its executable could not be read) listens on *:5001 and the firewall is off."; got != want {
 		t.Errorf("evidence = %q, want %q", got, want)
-	}
-}
-
-func TestASuppressedFindingIsNotNewUntilTheSuppressionExpires(t *testing.T) {
-	t.Parallel()
-	c := newScanCase(t)
-	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Out: sshLoaded})
-	c.scan(now)
-	rules := `{"sharing:remote_login": {"reason": "used for backups", "until": "2026-11-22T09:00:00Z"}}`
-	if err := os.WriteFile(filepath.Join(c.data, "suppressions.json"), []byte(rules), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	expiry := time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)
-
-	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Code: 113})
-	c.scan(now.Add(time.Hour))
-	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Out: sshLoaded})
-	during := c.scan(now.Add(2 * time.Hour))
-	after := c.scan(expiry.Add(time.Second))
-	later := c.scan(expiry.Add(time.Hour))
-
-	if got := c.finding(during, "sharing:remote_login").Status; got != "suppressed" {
-		t.Errorf("status during the suppression = %s, want suppressed", got)
-	}
-	// The finding is medium here, as the firewall is on; a suppressed finding counts in no severity.
-	counts := during.Counts
-	if counts.New != 0 || counts.Suppressed != 1 || counts.High != 0 || counts.Medium != 0 {
-		t.Errorf("counts during the suppression = %+v, want new 0, suppressed 1, high 0, medium 0", counts)
-	}
-	if got := c.finding(after, "sharing:remote_login").Status; got != "new" {
-		t.Errorf("status a second after it expired = %s, want new", got)
-	}
-	if got := c.finding(later, "sharing:remote_login").Status; got != "unchanged" {
-		t.Errorf("status an hour after it expired = %s, want unchanged", got)
 	}
 }
 

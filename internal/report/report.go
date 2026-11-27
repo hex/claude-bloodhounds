@@ -12,6 +12,7 @@ import (
 	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
+	"claude-bloodhounds/internal/store"
 )
 
 // leftOutNamed is how many left-out KEV entries the report names.
@@ -41,7 +42,7 @@ func SummaryLine(doc analyze.Doc, home string) string {
 		kev = fmt.Sprintf("stale (%s h old)", pyvalue.Float(*doc.KEV.AgeHours))
 	}
 	return fmt.Sprintf("bloodhounds: open findings %s. KEV %s, %d new KEV entries. Report: %s", countsLine(doc.Counts), kev,
-		len(doc.NewKEV), homeRelative(doc.ReportPath, home))
+		len(doc.NewKEV), store.HomeRelative(doc.ReportPath, home))
 }
 
 func kevLine(kev analyze.KEVState) string {

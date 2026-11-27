@@ -7,9 +7,7 @@ package scan
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"time"
 
@@ -17,7 +15,6 @@ import (
 	"claude-bloodhounds/internal/collect"
 	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/report"
-	"claude-bloodhounds/internal/snapshot"
 	"claude-bloodhounds/internal/store"
 	"claude-bloodhounds/internal/suppress"
 )
@@ -66,33 +63,18 @@ func Run(dataDir string, sources collect.Sources, now time.Time, endpoints feeds
 	return doc, err
 }
 
-func schemaRefusal(path string) error {
-	return &store.DataError{Message: fmt.Sprintf("bloodhounds: %s is not a schema %d file, the only kind this version of "+
-		"claude-bloodhounds reads. Delete it and scan again.", path, snapshot.Schema)}
-}
-
 // loadPrevious reads the last scan's findings.json, or nil when there is none. A file that is not JSON, is of another
 // schema, has no snapshot_taken_at, or holds findings this scan cannot read (a field of the wrong type, an unknown
 // severity, an advisory finding with no formula, no status) is a *store.DataError, before the scan collects anything.
 func loadPrevious(path string) (*analyze.Previous, error) {
-	text, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	state, err := store.ReadState(path)
+	if state == nil || err != nil {
 		return nil, err
 	}
-	var whole any
-	if err := json.Unmarshal(text, &whole); err != nil {
-		return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s is not valid JSON: %v", path, err)}
-	}
-	fields, isObject := whole.(map[string]any)
-	if !isObject || fields["schema"] != float64(snapshot.Schema) {
-		return nil, schemaRefusal(path)
-	}
+	text, fields := state.Text, state.Fields
 	rawFindings, isList := fields["findings"].([]any)
 	if !isList {
-		return nil, schemaRefusal(path)
+		return nil, &store.SchemaError{Path: path}
 	}
 	var previous analyze.Previous
 	if err := json.Unmarshal(text, &previous); err != nil {

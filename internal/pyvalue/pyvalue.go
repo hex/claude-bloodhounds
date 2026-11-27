@@ -1,5 +1,5 @@
 // ABOUTME: Python's rules for text and numbers that several packages follow: str.isspace and str.strip, a float's repr,
-// ABOUTME: and str() of a decoded JSON value that is not an array or an object.
+// ABOUTME: int() of text, and str() of a decoded JSON value that is not an array or an object.
 package pyvalue
 
 import (
@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // IsSpace reports whether Python's str.isspace() holds for r, which is where str.strip() strips and str.split() splits:
@@ -95,4 +96,46 @@ func Str(value any) (string, error) {
 		return "", errors.New("is an object, not text, a number, a boolean or null")
 	}
 	panic(fmt.Sprintf("a decoded JSON value of Go type %T", value))
+}
+
+// IntText reads text as Python's int() does in base 10: whitespace around it, a sign, and decimal digits of any script
+// with single underscores between them.
+func IntText(text string) (string, error) {
+	refused := fmt.Errorf("is the text %q, not an integer", text)
+	digits := Strip(text)
+	sign := ""
+	if strings.HasPrefix(digits, "-") || strings.HasPrefix(digits, "+") {
+		sign, digits = digits[:1], digits[1:]
+	}
+	var ascii strings.Builder
+	afterDigit := false
+	for _, r := range digits {
+		switch {
+		case unicode.IsDigit(r):
+			ascii.WriteByte(byte('0' + digitValue(r)))
+			afterDigit = true
+		case r == '_' && afterDigit:
+			afterDigit = false
+		default:
+			return "", refused
+		}
+	}
+	if !afterDigit {
+		return "", refused
+	}
+	var integer big.Int
+	if _, ok := integer.SetString(sign+ascii.String(), 10); !ok {
+		panic(fmt.Sprintf("the digits %s%s do not parse", sign, ascii.String()))
+	}
+	return integer.String(), nil
+}
+
+// digitValue is a decimal digit's value. Unicode keeps each script's digits 0 to 9 in one contiguous run, so a digit's
+// value is its distance from the start of the runs it sits in, modulo 10.
+func digitValue(r rune) int {
+	start := r
+	for unicode.IsDigit(start - 1) {
+		start--
+	}
+	return int(r-start) % 10
 }
