@@ -146,7 +146,7 @@ func RankOrder(a, b Finding) int {
 		return 1
 	}
 	return cmp.Or(
-		cmp.Compare(severityRank(a.Severity), severityRank(b.Severity)),
+		cmp.Compare(SeverityRank(a.Severity), SeverityRank(b.Severity)),
 		cmp.Compare(kev(a), kev(b)),
 		cmp.Compare(epss(b), epss(a)),
 		cmp.Compare(a.Fingerprint, b.Fingerprint),

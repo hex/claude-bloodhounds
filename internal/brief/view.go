@@ -169,7 +169,7 @@ func briefingRow(briefing analyze.Briefing, byFingerprint map[string]analyze.Fin
 	}
 	return BriefingRow{Slug: briefing.Slug, Title: briefing.Title, URL: feeds.ZeroWirePage + briefing.Slug,
 		LastReviewed: briefing.LastReviewed, FoundCVEs: foundCVEs, Formulae: orEmpty(formulae),
-		MatchedOn: orEmpty(briefing.MatchedOn)}
+		MatchedOn: briefing.MatchedOn}
 }
 
 // Of is the brief of a scan's findings at now, the report path written with home as ~. doc must have passed Load's
@@ -177,6 +177,9 @@ func briefingRow(briefing analyze.Briefing, byFingerprint map[string]analyze.Fin
 func Of(doc analyze.Doc, now time.Time, home string) Brief {
 	var open []analyze.Finding
 	for _, item := range doc.Findings {
+		if !slices.Contains(analyze.Severities, item.Severity) {
+			panic("the finding " + item.Fingerprint + " has the severity " + item.Severity + ", which no scan writes")
+		}
 		if item.Status != "suppressed" {
 			open = append(open, item)
 		}
@@ -202,7 +205,7 @@ func Of(doc analyze.Doc, now time.Time, home string) Brief {
 	}
 	slices.SortStableFunc(actionable, func(a, b analyze.Finding) int {
 		return cmp.Or(compareFalseFirst(!a.KEV, !b.KEV),
-			cmp.Compare(slices.Index(analyze.Severities, a.Severity), slices.Index(analyze.Severities, b.Severity)),
+			cmp.Compare(analyze.SeverityRank(a.Severity), analyze.SeverityRank(b.Severity)),
 			compareFalseFirst(!networkKind(a.Kind), !networkKind(b.Kind)),
 			analyze.RankOrder(a, b))
 	})
@@ -231,14 +234,15 @@ func Of(doc analyze.Doc, now time.Time, home string) Brief {
 	for _, entry := range doc.NewKEV {
 		if entry.PossibleMatch {
 			matches = append(matches, KEVMatch{CVE: entry.CVEID, URL: kevURL(entry.CVEID), Vendor: entry.VendorProject,
-				Product: entry.Product, MatchedOn: orEmpty(entry.MatchedOn)})
+				Product: entry.Product, MatchedOn: entry.MatchedOn})
 		}
 	}
 	generated, err := snapshot.ParseTime(doc.GeneratedAt)
 	if err != nil {
 		panic(fmt.Sprintf("the findings' generated_at %q passed its checks but does not parse: %v", doc.GeneratedAt, err))
 	}
-	age := pyvalue.FloorDivide(int64(now.Sub(generated)/time.Second), 3600)
+	// Whole seconds apart, as Unix times: now.Sub saturates at about 292 years, where Python's timedelta keeps the true age.
+	age := pyvalue.FloorDivide(now.Unix()-generated.Unix(), 3600)
 	return Brief{
 		Version:     Version,
 		GeneratedAt: doc.GeneratedAt,

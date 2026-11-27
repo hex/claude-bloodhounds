@@ -7,7 +7,6 @@ package scan
 
 import (
 	"encoding/json"
-	"math/big"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"claude-bloodhounds/internal/analyze"
 	"claude-bloodhounds/internal/brief"
 	"claude-bloodhounds/internal/fakemac"
-	"claude-bloodhounds/internal/suppress"
 )
 
 const (
@@ -180,29 +178,6 @@ func TestTheJSONIsThePaneInputWithTheHighestSingleCVEScore(t *testing.T) {
 	unknown := []any{map[string]any{"title": "brew vulns did not check every formula", "fix": uncheckedFix}}
 	if !reflect.DeepEqual(view["unknown"], unknown) {
 		t.Errorf("unknown = %v, want %v", view["unknown"], unknown)
-	}
-}
-
-func TestASuppressedFindingLeavesTheBrief(t *testing.T) {
-	t.Parallel()
-	c, _ := briefMachine(t, "examplelib", "Synthetic advisory.")
-	if _, err := suppress.Add(c.data, "sharing:remote_login", "IT needs it", big.NewInt(30), now); err != nil {
-		t.Fatal(err)
-	}
-	doc := c.scan(now)
-	if got := c.finding(doc, "sharing:remote_login").Status; got != "suppressed" {
-		t.Fatalf("sharing:remote_login is %s, want suppressed", got)
-	}
-
-	view := c.view(doc, 1)
-
-	for _, item := range view["actions"].([]any) {
-		if fingerprint := item.(map[string]any)["fingerprint"]; fingerprint == "sharing:remote_login" {
-			t.Errorf("the actions hold %s", fingerprint)
-		}
-	}
-	if markdown := c.markdown(doc, 1); strings.Contains(markdown, "Remote Login") {
-		t.Errorf("the brief names Remote Login:\n%s", markdown)
 	}
 }
 

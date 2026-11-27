@@ -52,12 +52,23 @@ func TestAFindingsFileTheBriefCannotReadIsRefused(t *testing.T) {
 		want   string
 	}{
 		{"a null title", func(doc map[string]any) { finding(doc)["title"] = nil }, "has no findings[0].title"},
+		{"a null fix", func(doc map[string]any) { finding(doc)["fix"] = nil }, "has no findings[0].fix"},
+		{"a null KEV status", func(doc map[string]any) { doc["kev"].(map[string]any)["status"] = nil }, "has no kev.status"},
+		{"no EPSS status", func(doc map[string]any) { delete(doc["epss"].(map[string]any), "status") }, "has no epss.status"},
+		{"a null Zero Wire status", func(doc map[string]any) { doc["zero_wire"].(map[string]any)["status"] = nil },
+			"has no zero_wire.status"},
 		{"no epss", func(doc map[string]any) { delete(finding(doc), "epss") }, "has no findings[0].epss"},
 		{"no counts.suppressed", func(doc map[string]any) { delete(doc["counts"].(map[string]any), "suppressed") },
 			"has no counts.suppressed"},
 		{"a null report path", func(doc map[string]any) { doc["report_path"] = nil }, "has no report_path"},
 		{"a match with a null id", func(doc map[string]any) { doc["new_kev"].([]any)[0].(map[string]any)["cveID"] = nil },
 			"has no new_kev[0].cveID"},
+		{"a match with no vendor", func(doc map[string]any) { delete(doc["new_kev"].([]any)[0].(map[string]any), "vendorProject") },
+			"has no new_kev[0].vendorProject"},
+		{"a match with a null product", func(doc map[string]any) { doc["new_kev"].([]any)[0].(map[string]any)["product"] = nil },
+			"has no new_kev[0].product"},
+		{"a match with no matched_on", func(doc map[string]any) { delete(doc["new_kev"].([]any)[0].(map[string]any), "matched_on") },
+			"has no new_kev[0].matched_on"},
 		{"a briefing with no title", func(doc map[string]any) {
 			delete(doc["zero_wire"].(map[string]any)["briefings"].([]any)[0].(map[string]any), "title")
 		}, "has no zero_wire.briefings[0].title"},

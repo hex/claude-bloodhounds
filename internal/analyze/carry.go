@@ -73,7 +73,8 @@ func notRechecked(old Finding, unknown map[string]bool, snap snapshot.Snapshot) 
 	return unknown[old.Source] || (old.Kind == "brew-vuln" && uncheckedFormula(snap, old.Formula.Name))
 }
 
-func severityRank(severity string) int {
+// SeverityRank is a severity's place in Severities, worst first; it panics on a severity no scan writes.
+func SeverityRank(severity string) int {
 	rank := slices.Index(Severities, severity)
 	if rank < 0 {
 		panic("unknown severity " + severity)
@@ -92,7 +93,7 @@ func buildFindings(snap snapshot.Snapshot, fresh []Finding, previous *Previous) 
 		case !seen:
 			at[item.Fingerprint] = len(found)
 			found = append(found, item)
-		case severityRank(item.Severity) < severityRank(found[held].Severity):
+		case SeverityRank(item.Severity) < SeverityRank(found[held].Severity):
 			found[held] = item
 		}
 	}

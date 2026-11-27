@@ -1,9 +1,10 @@
 // ABOUTME: Tests Hook's exit code and output for the hook inputs the command-line tests in cmd/bloodhounds do not reach:
-// ABOUTME: a tool_input of true, the exact bytes of a decision, and a decision that cannot be written.
+// ABOUTME: a tool_input of true, input that is not UTF-8, the exact bytes of a decision, and one that cannot be written.
 package guard
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -47,12 +48,29 @@ func TestADecisionIsOneLineOfJSON(t *testing.T) {
 	}
 }
 
-// Python reads the hook's stdin as text in the locale's encoding, UTF-8 where Claude Code runs, and refuses a byte that
-// is not UTF-8 there, as input that is not JSON; Go's decoder would read it as U+FFFD and judge the command.
-func TestHookInputThatIsNotUTF8IsRefused(t *testing.T) {
-	want := outcome{1, "", "bloodhounds guard: the hook input is not JSON: cannot decode byte 0xff in position 65 as UTF-8\n"}
-	if got := hook(`{"tool_name": "Bash", "tool_input": {"command": "csrutil disable ` + "\xff\"}}"); got != want {
-		t.Errorf("got %+v, want %+v", got, want)
+// Python refused such input with exit 1, a hook error that lets the command run; the guard denies it, whatever the
+// command, so a stray byte cannot carry a guarded command past it.
+func TestHookInputThatIsNotUTF8IsDenied(t *testing.T) {
+	denial := func(position int) outcome {
+		return outcome{0, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",` +
+			`"permissionDecisionReason":"claude-bloodhounds blocked this command because its hook input is not UTF-8 ` +
+			fmt.Sprintf("(cannot decode byte 0xff in position %d as UTF-8), so the guard cannot read the command. ", position) +
+			`If the user intends it, they can run the command themselves in a terminal."}}` + "\n", ""}
+	}
+	// The command starts at position 49 of the input.
+	cases := []struct {
+		name, command string
+		want          outcome
+	}{
+		{"a guarded command", "csrutil disable \xff", denial(65)},
+		{"any other command", "ls \xff", denial(52)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := hook(`{"tool_name": "Bash", "tool_input": {"command": "` + c.command + `"}}`); got != c.want {
+				t.Errorf("got %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 

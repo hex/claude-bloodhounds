@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"claude-bloodhounds/internal/analyze"
@@ -51,20 +50,8 @@ func TestTheReportRendersAsThePythonRenderedIt(t *testing.T) {
 
 	got := Render(doc, snap)
 
-	if got == want {
-		return
-	}
-	gotLines, wantLines := strings.Split(got, "\n"), strings.Split(want, "\n")
-	for i := range max(len(gotLines), len(wantLines)) {
-		line := func(lines []string) string {
-			if i < len(lines) {
-				return lines[i]
-			}
-			return "<no line>"
-		}
-		if line(gotLines) != line(wantLines) {
-			t.Fatalf("report.md differs first at line %d (of %d rendered, %d written by the Python):\nrendered: %q\nPython:   %q",
-				i+1, len(gotLines), len(wantLines), line(gotLines), line(wantLines))
-		}
+	if d := firstDifference(got, want); d != nil {
+		t.Fatalf("report.md differs first at line %d (of %d rendered, %d written by the Python):\nrendered: %s\nPython:   %s",
+			d.line, d.renderedLines, d.pythonLines, d.rendered, d.python)
 	}
 }

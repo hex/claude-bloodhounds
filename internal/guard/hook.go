@@ -23,20 +23,19 @@ type hookOutput struct {
 }
 
 // Hook reads one hook event from stdin and writes a deny decision to stdout when the event is a Bash call whose command
-// the guard denies. It returns the exit code: 0 whether it denies or not, and 1 when stdin cannot be read, when the
-// input is not UTF-8, not JSON or not a JSON object, when a Bash call's tool_input is true in Python's sense but not an
-// object, or when the decision cannot be written to stdout.
+// the guard denies, or input that is not UTF-8. It returns the exit code: 0 whether it denies or not, and 1 when stdin
+// cannot be read, when the input is not JSON or not a JSON object, when a Bash call's tool_input is true in Python's sense
+// but not an object, or when the decision cannot be written to stdout.
 func Hook(stdin io.Reader, stdout, stderr io.Writer) int {
 	input, err := io.ReadAll(stdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "bloodhounds guard: cannot read the hook input: %v\n", err)
 		return 1
 	}
-	// Python read stdin as UTF-8 text, strictly, and its json module called a byte it could not decode input that is not
-	// JSON; Go's decoder would read the byte as U+FFFD and go on.
+	// Exit 1 is a hook error, which lets the command run, and Go's decoder would read the byte as U+FFFD and judge text
+	// the shell does not run; so the guard denies what it cannot read. The hook matches only Bash calls.
 	if err := store.UndecodableByte(input); err != nil {
-		fmt.Fprintf(stderr, "bloodhounds guard: the hook input is not JSON: %v\n", err)
-		return 1
+		return deny("its hook input is not UTF-8 ("+err.Error()+"), so the guard cannot read the command", stdout, stderr)
 	}
 	var event json.RawMessage
 	if err := json.Unmarshal(input, &event); err != nil {
@@ -64,18 +63,24 @@ func Hook(stdin io.Reader, stdout, stderr io.Writer) int {
 	if !ok {
 		return 0
 	}
-	what, deny := Verdict(command)
-	if !deny {
+	what, denied := Verdict(command)
+	if !denied {
 		return 0
 	}
+	return deny("it names an action that "+what, stdout, stderr)
+}
+
+// deny writes the decision that denies the command because of why, and returns the exit code: 0, or 1 when the decision
+// cannot be written to stdout.
+func deny(why string, stdout, stderr io.Writer) int {
 	out, err := json.Marshal(decision{hookOutput{
 		HookEventName:      "PreToolUse",
 		PermissionDecision: "deny",
-		PermissionDecisionReason: "claude-bloodhounds blocked this command because it names an action that " + what +
+		PermissionDecisionReason: "claude-bloodhounds blocked this command because " + why +
 			". If the user intends it, they can run the command themselves in a terminal.",
 	}})
 	if err != nil {
-		panic(fmt.Sprintf("marshal the deny decision for reason %q: %v", what, err))
+		panic(fmt.Sprintf("marshal the deny decision for reason %q: %v", why, err))
 	}
 	if _, err := stdout.Write(append(out, '\n')); err != nil {
 		fmt.Fprintf(stderr, "bloodhounds guard: cannot write the decision: %v\n", err)
