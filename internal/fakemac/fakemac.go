@@ -202,7 +202,8 @@ func Formula(name, version string, vulns ...map[string]any) map[string]any {
 		"vulnerabilities": vulns, "patched": []any{}}
 }
 
-// Vuln is an advisory as brew vulns lists it, with support.py's summary; a test sets another summary on the map.
+// Vuln is an advisory as brew vulns lists it, with support.py's summary and no aliases; a test sets another summary or
+// aliases on the map.
 func Vuln(id, severity string, fixed ...string) map[string]any {
 	if fixed == nil {
 		fixed = []string{}

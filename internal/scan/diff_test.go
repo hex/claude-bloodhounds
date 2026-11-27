@@ -37,10 +37,12 @@ func TestTheSameStateTwiceHasNothingNewTheSecondTime(t *testing.T) {
 	if second.Counts.New != 0 {
 		t.Errorf("counts.new on the second scan = %d, want 0", second.Counts.New)
 	}
+	statuses := map[string]bool{}
 	for _, item := range second.Findings {
-		if item.Status != "unchanged" {
-			t.Errorf("%s status on the second scan = %s, want unchanged", item.Fingerprint, item.Status)
-		}
+		statuses[item.Status] = true
+	}
+	if want := map[string]bool{"unchanged": true}; !reflect.DeepEqual(statuses, want) {
+		t.Errorf("statuses on the second scan = %v, want %v", statuses, want)
 	}
 	if len(second.Resolved) != 0 {
 		t.Errorf("resolved = %+v, want none", second.Resolved)

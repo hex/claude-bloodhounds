@@ -1,9 +1,10 @@
 // ABOUTME: Tests Python's str() and int() of JSON values, which collect.py applies to brew vulns' checked, advisory
-// ABOUTME: summaries and unscanned reasons. Expected values are Python's results, written out.
+// ABOUTME: summaries and unscanned reasons. Expected values are Python's results, written out, bar integers past 4300 digits.
 package collect
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +46,17 @@ func TestJSONValuesReadAsPythonsStrAndIntReadThem(t *testing.T) {
 	for _, value := range []any{nil, []any{}, map[string]any{}, "", "1.5", "1__0", "_1", "1_", "- 1", "0x10", json.Number("1e400")} {
 		if got, err := pythonInt(value); err == nil {
 			t.Errorf("int(%s) = %q, want an error", jsonText(value), got)
+		}
+	}
+}
+
+// Python 3.11 and later refuse int() of text past 4300 digits, and their json module refuses such an integer literal; Go
+// reads both, an intended difference brew vulns' checked count never reaches.
+func TestAnIntegerPast4300DigitsIsRead(t *testing.T) {
+	digits := strings.Repeat("7", 4301)
+	for _, value := range []any{digits, json.Number(digits)} {
+		if got, err := pythonInt(value); err != nil || got != digits {
+			t.Errorf("int() of a %s of 4301 digits = %d digits, %v; want the same 4301 digits", jsonKind(value), len(got), err)
 		}
 	}
 }

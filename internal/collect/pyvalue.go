@@ -1,5 +1,5 @@
-// ABOUTME: Python's str() and int() of a decoded JSON value, for the brew fields collect.py passes through them.
-// ABOUTME: Numbers arrive as json.Number text: an integer literal is Python's int, any other number Python's float.
+// ABOUTME: Python's int() of a decoded JSON value and its str() of one that is not an array or an object, for the brew
+// ABOUTME: fields collect.py passes through them. A JSON integer literal is Python's int, any other number Python's float.
 package collect
 
 import (
@@ -104,7 +104,8 @@ func pythonStr(value any) (string, error) {
 }
 
 // pythonInt is Python's int() of the value as decimal digits: a boolean is 0 or 1, a float is cut toward zero, and text
-// reads as int() reads it. A value int() refuses, and an infinity, which it cannot convert, are errors.
+// reads as int() reads it. A value int() refuses, and an infinity, which it cannot convert, are errors. Digits past the
+// 4300 that Python 3.11 refuses are read.
 func pythonInt(value any) (string, error) {
 	switch v := value.(type) {
 	case bool:

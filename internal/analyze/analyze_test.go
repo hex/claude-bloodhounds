@@ -1,8 +1,9 @@
-// ABOUTME: Tests analysis rules on their own, with cases the scan tests do not drive: how far a Homebrew upgrade goes for an
-// ABOUTME: advisory, the fix each finding offers, and feed ages rounded as Python's round does. Expected values come from the spec.
+// ABOUTME: Tests analysis rules on their own, with cases the scan tests do not drive: how far a Homebrew upgrade goes, an
+// ABOUTME: advisory's fix and severity, brew vulns' coverage, and feed ages rounded as Python's round does. Values are the spec's.
 package analyze
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -92,5 +93,68 @@ func TestAFeedsAgeIsRoundedToOneDecimalOnTheFloatsBinaryValue(t *testing.T) {
 	}
 	if got := hoursSince(now, nil); got != nil {
 		t.Errorf("hoursSince(nil) = %v, want nil", *got)
+	}
+}
+
+// analyze.py's brew_findings adds the coverage finding when brew vulns says it is incomplete or names any formula it did
+// not check.
+func TestBrewVulnsCoverageIsIncompleteWhenAnyFormulaWentUnchecked(t *testing.T) {
+	cases := []struct {
+		vulns snapshot.Vulns
+		want  string
+	}{
+		{snapshot.Vulns{Complete: true}, "no finding"},
+		{snapshot.Vulns{Complete: false}, "complete=false; 0 not checked: none listed."},
+		{snapshot.Vulns{Complete: true, Skipped: []string{"skipped-one"}}, "complete=true; 1 not checked: skipped-one (skipped)."},
+		{snapshot.Vulns{Complete: true, Unscanned: map[string]string{"tap-formula": "untrusted_tap"}},
+			"complete=true; 1 not checked: tap-formula (untrusted_tap)."},
+		{snapshot.Vulns{Complete: true, OutdatedWithoutSBOM: []string{"stalelib"}},
+			"complete=true; 1 not checked: stalelib (installed version unknown)."},
+	}
+	for _, c := range cases {
+		snap := snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{}, Vulns: &c.vulns}}
+		got := "no finding"
+		for _, found := range brewFindings(snap, nil, nil) {
+			if found.Fingerprint == "coverage:brew-vulns-incomplete" {
+				got = found.Evidence
+			}
+		}
+		if got != c.want {
+			t.Errorf("coverage for %+v = %q, want %q", c.vulns, got, c.want)
+		}
+	}
+}
+
+// analyze.py's brew_vuln_finding rates an advisory by brew vulns' rating when a fix is published, and low when none is.
+func TestAnAdvisorysSeverityFollowsItsRatingOnlyWhenAFixIsPublished(t *testing.T) {
+	cases := []struct {
+		rating    string
+		fixed     []string
+		published bool
+		severity  string
+		evidence  string
+	}{
+		{"CRITICAL", []string{"1.0.1"}, true, "high", "brew vulns rates it CRITICAL; fixed in 1.0.1."},
+		{"HIGH", []string{"1.0.1"}, true, "high", "brew vulns rates it HIGH; fixed in 1.0.1."},
+		{"MEDIUM", []string{"1.0.1"}, true, "medium", "brew vulns rates it MEDIUM; fixed in 1.0.1."},
+		{"MODERATE", []string{"1.0.1"}, true, "medium", "brew vulns rates it MODERATE; fixed in 1.0.1."},
+		{"LOW", []string{"1.0.1"}, true, "low", "brew vulns rates it LOW; fixed in 1.0.1."},
+		{"UNKNOWN", []string{"1.0.1"}, true, "medium", "brew vulns rates it UNKNOWN; fixed in 1.0.1."},
+		{"CRITICAL", []string{}, false, "low", "brew vulns rates it CRITICAL; no fixed version is published."},
+		{"HIGH", []string{}, true, "high", "brew vulns rates it HIGH; a fix is published, in a form this report does not show."},
+	}
+	for _, c := range cases {
+		advisory := snapshot.Advisory{ID: "CVE-2099-0601", Severity: c.rating, Summary: "Synthetic advisory.",
+			CVEs: []string{"CVE-2099-0601"}, FixedVersions: c.fixed, FixCommits: []string{}, FixPublished: c.published}
+		vulns := snapshot.Vulns{Complete: true, Findings: []snapshot.VulnFormula{
+			{Formula: "examplelib", Version: "1.0.0", Vulnerabilities: []snapshot.Advisory{advisory}}}}
+		found := brewFindings(snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{}, Vulns: &vulns}}, nil, nil)
+		if len(found) != 1 {
+			t.Fatalf("%s with fixes %q: %d findings, want 1", c.rating, c.fixed, len(found))
+		}
+		if found[0].Severity != c.severity || found[0].Evidence != c.evidence || !slices.Equal(found[0].CVEs, []string{"CVE-2099-0601"}) {
+			t.Errorf("%s with fixes %q, published %t = %s, %q, cves %q; want %s, %q, [CVE-2099-0601]", c.rating, c.fixed, c.published,
+				found[0].Severity, found[0].Evidence, found[0].CVEs, c.severity, c.evidence)
+		}
 	}
 }

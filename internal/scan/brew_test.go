@@ -1,5 +1,5 @@
-// ABOUTME: Ported from the Homebrew cases of tests/test_collectors.py and tests/test_status.py: what brew list, brew
-// ABOUTME: outdated and brew vulns print becomes in the snapshot, the advisory findings with their upgrades, and the report.
+// ABOUTME: The Homebrew cases of tests/test_collectors.py and tests/test_status.py, then cases no Python test reaches: what
+// ABOUTME: brew list, brew outdated and brew vulns print becomes in the snapshot, the advisory findings and the report.
 
 //go:build darwin
 
@@ -441,5 +441,220 @@ func TestBrewJSONOfAnotherShapeLeavesItsPartUnknownWithAnError(t *testing.T) {
 			"unscanned_formulae an object")
 	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+// No Python test reaches the cases from here to the end of the file. Their expected values are what collect.py and
+// analyze.py give, read from the source, apart from the intended differences "Output contract" lists.
+
+func TestOutdatedCasksAreListedAsCasks(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [], "casks": [{"name": "example-cask", ` +
+		`"installed_versions": ["4.0"], "current_version": "4.1", "pinned": false, "pinned_version": null}]}`})
+
+	doc := c.scan(now)
+
+	brew := c.snapshot()["brew"].(map[string]any)
+	installed := []any{
+		map[string]any{"name": "examplelib", "version": "1.0.0", "cask": false},
+		map[string]any{"name": "otherlib", "version": "2.0.0", "cask": false},
+		map[string]any{"name": "example-cask", "version": "4.0", "cask": true},
+	}
+	if !reflect.DeepEqual(brew["installed"], installed) {
+		t.Errorf("installed = %v, want %v", brew["installed"], installed)
+	}
+	outdated := []any{map[string]any{"name": "example-cask", "installed": "4.0", "current": "4.1", "cask": true, "pinned": false}}
+	if !reflect.DeepEqual(brew["outdated"], outdated) {
+		t.Errorf("outdated = %v, want %v", brew["outdated"], outdated)
+	}
+	found := c.finding(doc, "brew-outdated")
+	if found.Title != "0 Homebrew formulae and 1 casks are outdated" || found.Evidence != "Formulae: none. Casks: example-cask." {
+		t.Errorf("brew-outdated = %q, %q; want %q, %q", found.Title, found.Evidence, "0 Homebrew formulae and 1 casks are outdated",
+			"Formulae: none. Casks: example-cask.")
+	}
+}
+
+func TestAnInstalledNameOrVersionOutsideItsCharactersIsSkippedOrReadUnknown(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "examplelib 1.0.0\nbad;lib 1.0\nbadver 1.0;x\nheadonly\n"})
+
+	c.scan(now)
+
+	snapshot := c.snapshot()
+	installed := []any{
+		map[string]any{"name": "examplelib", "version": "1.0.0", "cask": false},
+		map[string]any{"name": "badver", "version": nil, "cask": false},
+		map[string]any{"name": "headonly", "version": nil, "cask": false},
+		map[string]any{"name": "example-cask", "version": "4.0", "cask": true},
+	}
+	if got := snapshot["brew"].(map[string]any)["installed"]; !reflect.DeepEqual(got, installed) {
+		t.Errorf("installed = %v, want %v", got, installed)
+	}
+	want := collectorErrors(
+		"brew.installed", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+		"brew.installed", "read the version of badver as unknown: it holds characters outside A-Z a-z 0-9 . _ + ~ : , -")
+	if got := snapshot["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+func TestAFormulaListFailureLeavesInstalledUnknownWithoutListingCasks(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Err: "Error: the formula list failed", Code: 1})
+
+	c.scan(now)
+
+	snapshot := c.snapshot()
+	if got := snapshot["brew"].(map[string]any)["installed"]; got != nil {
+		t.Errorf("installed = %v, want null", got)
+	}
+	want := collectorErrors("brew.installed", "brew exited 1: Error: the formula list failed")
+	if got := snapshot["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	for _, call := range c.mac.Calls() {
+		if call == "brew list --cask --versions" {
+			t.Errorf("the scan ran %q after the formula list failed", call)
+		}
+	}
+}
+
+func TestNamesAndAdvisoryIDsOutsideTheirCharactersAreSkippedWithAnError(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: outdatedJSON(t,
+		outdatedFormula("bad lib", "1.0.0", "1.0.3", false))})
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
+		fakemac.Formula("bad lib", "1.0.0", fakemac.Vuln("CVE-2099-0301", "HIGH", "1.0.1")),
+		fakemac.Formula("examplelib", "1.0.0", fakemac.Vuln("cve-2099-0302", "HIGH", "1.0.1"),
+			fakemac.Vuln("CVE-2099-0303", "HIGH", "1.0.1"))}})
+
+	c.scan(now)
+
+	brew := c.snapshot()["brew"].(map[string]any)
+	if got := brew["outdated"]; !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("outdated = %v, want none", got)
+	}
+	var kept []string
+	for _, item := range brew["vulns"].(map[string]any)["findings"].([]any) {
+		for _, advisory := range item.(map[string]any)["vulnerabilities"].([]any) {
+			kept = append(kept, item.(map[string]any)["formula"].(string)+" "+advisory.(map[string]any)["id"].(string))
+		}
+	}
+	if want := []string{"examplelib CVE-2099-0303"}; !reflect.DeepEqual(kept, want) {
+		t.Errorf("advisories = %q, want %q", kept, want)
+	}
+	want := collectorErrors(
+		"brew.outdated", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+		"brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+// Python's $ also matches before a final newline, so collect.py kept these; this is an intended difference.
+func TestNamesVersionsIDsAndFixesEndingInANewlineAreRefused(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: outdatedJSON(t,
+		outdatedFormula("examplelib\n", "1.0.0", "1.0.3", false))})
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{fakemac.Formula("otherlib", "2.0.0\n",
+		fakemac.Vuln("CVE-2099-0304\n", "HIGH", "2.0.1"),
+		fakemac.Vuln("CVE-2099-0305", "HIGH", "2.0.1\n", "0123456789abcdef0123456789abcdef01234567\n"))}})
+
+	c.scan(now)
+
+	brew := c.snapshot()["brew"].(map[string]any)
+	if got := brew["outdated"]; !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("outdated = %v, want none", got)
+	}
+	findings := brew["vulns"].(map[string]any)["findings"].([]any)
+	if len(findings) != 1 || findings[0].(map[string]any)["version"] != "unknown" {
+		t.Fatalf("vulns findings = %v, want otherlib at version unknown", findings)
+	}
+	advisories := findings[0].(map[string]any)["vulnerabilities"].([]any)
+	if len(advisories) != 1 {
+		t.Fatalf("advisories = %v, want CVE-2099-0305 alone", advisories)
+	}
+	kept := advisories[0].(map[string]any)
+	if kept["id"] != "CVE-2099-0305" || !reflect.DeepEqual(kept["fixed_versions"], []any{}) ||
+		!reflect.DeepEqual(kept["fix_commits"], []any{}) || kept["fix_published"] != true {
+		t.Errorf("advisory = %v, want CVE-2099-0305 with no fixed version or commit and a fix published", kept)
+	}
+	want := collectorErrors(
+		"brew.outdated", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+		"brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -",
+		"brew.vulns", "dropped 2 fixed versions of CVE-2099-0305 that are neither a version nor a 40-hex commit",
+		"brew.vulns", "read the version of otherlib as unknown: it holds characters outside A-Z a-z 0-9 . _ + ~ : , -")
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+// collect.py cuts a summary to its first 2000 characters after stripping it, and a reason to its first 200.
+func TestSummariesAndReasonsKeepTheirFirstCharactersNotBytes(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	long := fakemac.Vuln("CVE-2099-0501", "HIGH", "1.0.1")
+	long["summary"] = " " + strings.Repeat("é", 1999) + "ñü"
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{fakemac.Formula("examplelib", "1.0.0", long)},
+		Unscanned: map[string]string{"tap-formula": strings.Repeat("é", 199) + "ñü"}})
+
+	doc := c.scan(now)
+
+	vulns := c.snapshot()["brew"].(map[string]any)["vulns"].(map[string]any)
+	summary := vulns["findings"].([]any)[0].(map[string]any)["vulnerabilities"].([]any)[0].(map[string]any)["summary"]
+	if want := strings.Repeat("é", 1999) + "ñ"; summary != want {
+		t.Errorf("summary = %q, want 1999 é and ñ", summary)
+	}
+	if got, want := text(c.finding(doc, "brew-vuln:examplelib:CVE-2099-0501").Advisory), strings.Repeat("é", 1999)+"ñ"; got != want {
+		t.Errorf("advisory = %q, want 1999 é and ñ", got)
+	}
+	if got, want := vulns["unscanned"], map[string]any{"tap-formula": strings.Repeat("é", 199) + "ñ"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("unscanned = %q, want tap-formula: 199 é and ñ", got)
+	}
+}
+
+func TestSkippedNamesAndCVEsAreSortedAndAliasesAddCVEs(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	ghsa := fakemac.Vuln("GHSA-2099-abcd-efgh", "HIGH", "1.0.1")
+	ghsa["aliases"] = []any{"CVE-2099-0402", "PYSEC-2099-1", "CVE-2099-0401", "CVE-2099-0402", 7}
+	cve := fakemac.Vuln("CVE-2099-0404", "LOW", "1.0.1")
+	cve["aliases"] = []any{"CVE-2099-0403"}
+	c.mac.BrewVulns(fakemac.VulnsReport{Skipped: []string{"zeta-lib", "alpha-lib"}, OutdatedWithoutSBOM: []string{"stale-z", "stale-a"},
+		Findings: []map[string]any{fakemac.Formula("examplelib", "1.0.0", ghsa, cve)}})
+
+	doc := c.scan(now)
+
+	vulns := c.snapshot()["brew"].(map[string]any)["vulns"].(map[string]any)
+	if got, want := vulns["skipped"], []any{"alpha-lib", "zeta-lib"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("skipped = %q, want %q", got, want)
+	}
+	if got, want := vulns["outdated_without_sbom"], []any{"stale-a", "stale-z"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("outdated_without_sbom = %q, want %q", got, want)
+	}
+	var cves []any
+	for _, advisory := range vulns["findings"].([]any)[0].(map[string]any)["vulnerabilities"].([]any) {
+		cves = append(cves, advisory.(map[string]any)["cves"])
+	}
+	if want := []any{[]any{"CVE-2099-0401", "CVE-2099-0402"}, []any{"CVE-2099-0403", "CVE-2099-0404"}}; !reflect.DeepEqual(cves, want) {
+		t.Errorf("cves = %q, want %q", cves, want)
+	}
+	for fingerprint, want := range map[string][]string{
+		"brew-vuln:examplelib:GHSA-2099-abcd-efgh": {"CVE-2099-0401", "CVE-2099-0402"},
+		"brew-vuln:examplelib:CVE-2099-0404":       {"CVE-2099-0403", "CVE-2099-0404"},
+	} {
+		if got := c.finding(doc, fingerprint).CVEs; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s cves = %q, want %q", fingerprint, got, want)
+		}
+	}
+	if got, want := c.finding(doc, "coverage:brew-vulns-incomplete").Evidence, "complete=true; 4 not checked: alpha-lib (skipped), "+
+		"zeta-lib (skipped), stale-a (installed version unknown), stale-z (installed version unknown)."; got != want {
+		t.Errorf("evidence = %q, want %q", got, want)
 	}
 }
