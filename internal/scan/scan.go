@@ -1,5 +1,5 @@
-// ABOUTME: One scan, under the scan lock: read the last findings and the suppressions, refuse a Zero Wire cache, collect,
-// ABOUTME: refresh the feeds, analyze, then write snapshot.json, report.md and findings.json last, which the mod watches.
+// ABOUTME: One scan, under the scan lock: read the last findings and the suppressions, collect, refresh the feeds,
+// ABOUTME: analyze, then write snapshot.json, report.md and findings.json last, which the mod watches.
 
 //go:build darwin
 
@@ -23,7 +23,7 @@ import (
 )
 
 // Run scans this Mac through sources at now and fetches the feeds at endpoints, writing into the data folder. A file it
-// cannot read stops it before it collects. Apart from the KEV and EPSS caches, which a refresh writes as it fetches, it
+// cannot read stops it before it collects. Apart from the feed caches, which a refresh writes as it fetches, it
 // writes nothing until the analysis is done, so a scan that stops leaves the last scan's snapshot, report and findings as
 // they were. Another scan holding the lock is a *store.ScanBusyError.
 func Run(dataDir string, sources collect.Sources, now time.Time, endpoints feeds.Endpoints) (analyze.Doc, error) {
@@ -38,9 +38,6 @@ func Run(dataDir string, sources collect.Sources, now time.Time, endpoints feeds
 		if err != nil {
 			return err
 		}
-		if err := feeds.RefuseZeroWireCache(dataDir); err != nil {
-			return err
-		}
 		snap, err := collect.Take(sources, now)
 		if err != nil {
 			return err
@@ -53,7 +50,7 @@ func Run(dataDir string, sources collect.Sources, now time.Time, endpoints feeds
 		if err != nil {
 			return err
 		}
-		zeroWire, err := feeds.RefreshZeroWire(endpoints)
+		zeroWire, err := feeds.RefreshZeroWire(dataDir, now, endpoints)
 		if err != nil {
 			return err
 		}

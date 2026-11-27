@@ -37,7 +37,10 @@ func TestEachFeedRefusesABodyOverItsLimit(t *testing.T) {
 			epss, err := RefreshEPSS(t.TempDir(), []string{"CVE-2099-0001"}, scanTime, e)
 			return epss.Status, err
 		},
-		"zero-wire": RefreshZeroWire,
+		"zero-wire": func(e Endpoints) (Status, error) {
+			zeroWire, err := RefreshZeroWire(t.TempDir(), scanTime, e)
+			return zeroWire.Status, err
+		},
 	}
 	cases := []struct {
 		feed string
@@ -49,6 +52,7 @@ func TestEachFeedRefusesABodyOverItsLimit(t *testing.T) {
 		{"epss", smallLimit + 1, "https://feeds.example/epss?cve=CVE-2099-0001 sent more than 4194304 bytes"},
 		{"epss", smallLimit, "the EPSS answer has no data list"},
 		{"zero-wire", smallLimit + 1, "https://feeds.example/zero-wire sent more than 4194304 bytes"},
+		{"zero-wire", smallLimit, "the Zero Wire feed has no items list"},
 	}
 	for _, c := range cases {
 		endpoints := Endpoints{KEV: "https://feeds.example/kev", EPSS: "https://feeds.example/epss",
@@ -59,14 +63,6 @@ func TestEachFeedRefusesABodyOverItsLimit(t *testing.T) {
 		if err != nil || status.State() != Unavailable || status.FetchError() == nil || *status.FetchError() != c.want {
 			t.Errorf("%s with %d bytes = %v, %v; want unavailable with %q", c.feed, c.size, status, err, c.want)
 		}
-	}
-
-	endpoints := Endpoints{ZeroWire: "https://feeds.example/zero-wire",
-		Client: &http.Client{Transport: respond(200, jsonText(smallLimit))}}
-	_, err := RefreshZeroWire(endpoints)
-	want := "this build cannot read the Zero Wire feed that https://feeds.example/zero-wire sent yet, so the scan stops"
-	if err == nil || err.Error() != want {
-		t.Errorf("zero-wire with %d bytes = %v, want %q", smallLimit, err, want)
 	}
 }
 

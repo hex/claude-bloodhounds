@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"claude-bloodhounds/internal/analyze"
+	"claude-bloodhounds/internal/feeds"
 )
 
 // byFormula groups brew advisory findings by formula. Findings arrive ranked, so each group starts with its worst and
@@ -97,7 +98,7 @@ func advisoryText(item analyze.Finding) string {
 	if len(item.ZeroWire) > 0 {
 		var pages []string
 		for _, slug := range item.ZeroWire {
-			pages = append(pages, zeroWirePage+slug)
+			pages = append(pages, feeds.ZeroWirePage+slug)
 		}
 		lines = append(lines, "Zero Wire: "+strings.Join(pages, ", "))
 	}

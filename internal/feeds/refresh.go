@@ -126,32 +126,3 @@ func failure(fetchErr, cacheErr string) string {
 func formatTime(moment time.Time) string {
 	return moment.UTC().Format(snapshot.TimeFormat)
 }
-
-// RefuseZeroWireCache returns an error naming the Zero Wire cache when it exists in the data folder, since this build
-// cannot read it. A scan calls it before it collects, so the refresh that follows has no cache to fall back on.
-func RefuseZeroWireCache(dataDir string) error {
-	path := store.Join(dataDir, "zero_wire.json")
-	_, err := os.Stat(path)
-	switch {
-	case err == nil:
-		return fmt.Errorf("this build cannot read the feed cache %s yet, so the scan stops", path)
-	case !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("cannot read %s: %w", path, err)
-	}
-	return nil
-}
-
-// RefreshZeroWire fetches the Zero Wire feed with no cache to fall back on: a failed fetch makes it unavailable, and an
-// answer, which this build cannot read, stops the scan rather than calling the feed unavailable when it is not.
-func RefreshZeroWire(endpoints Endpoints) (Status, error) {
-	_, err := fetchJSON(endpoints.Client, endpoints.ZeroWire, zeroWireLimit)
-	var failed *feedError
-	if errors.As(err, &failed) {
-		return unavailable(failed.message), nil
-	}
-	if err != nil {
-		return Status{}, err
-	}
-	return Status{}, fmt.Errorf("this build cannot read the Zero Wire feed that %s sent yet, so the scan stops",
-		endpoints.ZeroWire)
-}

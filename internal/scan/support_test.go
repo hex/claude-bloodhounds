@@ -69,13 +69,12 @@ func newFixtureFeeds(t *testing.T) *fixtureFeeds {
 	return &fixtureFeeds{t: t, folder: t.TempDir()}
 }
 
-// endpoints are KEV and EPSS answered by the fixtures. Zero Wire refuses every request: a Zero Wire answer stops a scan
-// until Zero Wire's slice reads it.
+// endpoints are the three feeds answered by the fixtures.
 func (f *fixtureFeeds) endpoints() feeds.Endpoints {
 	return feeds.Endpoints{
 		KEV:      "https://" + feedHost + "/kev",
 		EPSS:     "https://" + feedHost + "/epss",
-		ZeroWire: "https://down.example/zero-wire",
+		ZeroWire: "https://" + feedHost + "/zero-wire",
 		Client:   &http.Client{Transport: f},
 	}
 }
@@ -171,6 +170,20 @@ func (f *fixtureFeeds) epss(scores map[string]float64) {
 	f.write("epss.scores", string(text))
 }
 
+// zeroWire makes the Zero Wire feed answer the items, shaped as Cloudflare Radar sends its JSON feed.
+func (f *fixtureFeeds) zeroWire(items ...map[string]any) {
+	f.t.Helper()
+	if items == nil {
+		items = []map[string]any{}
+	}
+	text, err := json.Marshal(map[string]any{"version": "https://jsonfeed.org/version/1.1",
+		"title": "Zero Wire | Cloudflare Radar", "home_page_url": "https://radar.cloudflare.com/zero-wire", "items": items})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.respond("/zero-wire", string(text))
+}
+
 // requested are the paths of the requests the fixtures answered, in order.
 func (f *fixtureFeeds) requested() []string {
 	f.mu.Lock()
@@ -184,6 +197,21 @@ func kevEntry(cve, vendor, product, added string) map[string]any {
 		"vulnerabilityName": "Synthetic vulnerability", "dateAdded": added, "shortDescription": "Synthetic description.",
 		"requiredAction": "Apply updates.", "dueDate": "2026-12-31", "knownRansomwareCampaignUse": "Unknown", "notes": "",
 		"cwes": []any{}}
+}
+
+// briefing is a Zero Wire feed item shaped as Cloudflare Radar sends it, with tests/support.py's briefing's fields,
+// among them the prose the scan must not keep. reviewed is its review date, 2026-11-19 when empty.
+func briefing(slug, title string, cves, tags []string, reviewed string) map[string]any {
+	if reviewed == "" {
+		reviewed = "2026-11-19"
+	}
+	url := "https://radar.cloudflare.com/zero-wire/" + slug
+	return map[string]any{"id": url, "url": url, "title": title, "summary": "Synthetic summary.",
+		"content_text": "Synthetic body.", "date_published": reviewed + "T00:00:00Z", "date_modified": reviewed + "T00:00:00Z",
+		"tags": tags, "_zero_wire": map[string]any{"about": "https://radar.cloudflare.com/zero-wire/feed/schema.json",
+			"slug": slug, "main_action": "patch", "last_reviewed": reviewed, "summary": "Synthetic summary.", "cves": cves,
+			"recommended_action_steps": []any{map[string]any{"text": "Synthetic step.", "links": []any{}}},
+			"assessment_prompt":        "Synthetic prompt.", "updates": []any{}, "sources": []any{}}}
 }
 
 type scanCase struct {
@@ -202,14 +230,16 @@ func newScanCase(t *testing.T) *scanCase {
 	return &scanCase{t: t, data: data, mac: fakemac.New(t), feeds: downFeeds()}
 }
 
-// newFeedCase is a scan case whose KEV and EPSS feeds answer from fixtures, with tests/support.py's ScanCase's catalog of
-// one entry and no EPSS scores.
+// newFeedCase is a scan case whose feeds answer from fixtures, with tests/support.py's ScanCase's KEV catalog of one
+// entry, no EPSS scores and one Zero Wire briefing.
 func newFeedCase(t *testing.T) *scanCase {
 	c := newScanCase(t)
 	c.fixtures = newFixtureFeeds(t)
 	c.feeds = c.fixtures.endpoints()
 	c.fixtures.kev(kevEntry("CVE-2099-9999", "Nobody", "Nothing Here", "2026-01-01"))
 	c.fixtures.epss(map[string]float64{})
+	c.fixtures.zeroWire(briefing("synthetic-briefing", "Synthetic briefing", []string{"CVE-2099-9998"},
+		[]string{"Nothing Here"}, ""))
 	return c
 }
 

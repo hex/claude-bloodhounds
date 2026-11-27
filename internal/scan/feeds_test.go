@@ -32,7 +32,7 @@ func newKEVOutageCase(t *testing.T) *scanCase {
 	return c
 }
 
-// down are the case's feeds with the one named, kev or epss, at a URL that refuses every request.
+// down are the case's feeds with the one named, kev, epss or zero-wire, at a URL that refuses every request.
 func (c *scanCase) down(feed string) feeds.Endpoints {
 	endpoints := c.feeds
 	switch feed {
@@ -40,6 +40,8 @@ func (c *scanCase) down(feed string) feeds.Endpoints {
 		endpoints.KEV = downURL
 	case "epss":
 		endpoints.EPSS = downURL
+	case "zero-wire":
+		endpoints.ZeroWire = downURL
 	default:
 		c.t.Fatalf("no feed %q to take down", feed)
 	}
@@ -65,10 +67,8 @@ func TestAFailedFetchUsesTheCacheAndReportsItsAge(t *testing.T) {
 	if want := "- KEV catalog: stale. The fetch failed; using the cache from 30.0 h ago.\n"; !strings.Contains(report, want) {
 		t.Errorf("report lacks %q:\n%s", want, report)
 	}
-	// Zero Wire is unreachable in these tests, so its failed fetch follows KEV's.
 	want := "- The failed fetches, with their errors:\n\n```text\n" +
-		"KEV catalog: could not fetch https://down.example/unreachable: connection refused\n" +
-		"Zero Wire: could not fetch https://down.example/zero-wire: connection refused\n```\n"
+		"KEV catalog: could not fetch https://down.example/unreachable: connection refused\n```\n"
 	if !strings.Contains(report, want) {
 		t.Errorf("report lacks %q:\n%s", want, report)
 	}
@@ -157,8 +157,8 @@ func TestAnEntryWhoseTextHidesCharactersIsLeftOutAndNamed(t *testing.T) {
 			t.Errorf("%s: report lacks %q:\n%s", name, want, scan.report)
 		}
 	}
-	if got := c.fixtures.requested(); !reflect.DeepEqual(got, []string{"/kev", "/epss", "/epss"}) {
-		t.Errorf("requests = %q, want one for KEV, then the cache, and two for EPSS", got)
+	if got := c.fixtures.requested(); !reflect.DeepEqual(got, []string{"/kev", "/epss", "/zero-wire", "/epss"}) {
+		t.Errorf("requests = %q, want one each for KEV, EPSS and Zero Wire, then the KEV and Zero Wire caches and EPSS again", got)
 	}
 }
 

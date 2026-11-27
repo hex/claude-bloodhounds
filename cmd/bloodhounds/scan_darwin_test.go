@@ -1,5 +1,5 @@
 // ABOUTME: Tests the scan command on a fake Mac with unreachable feeds: its summary line, a second scan refused while one
-// ABOUTME: runs (tests/test_lock.py), and a malformed suppressions.json or a Zero Wire cache that stops it before it collects.
+// ABOUTME: runs (tests/test_lock.py), and a malformed suppressions.json that stops it before it collects.
 
 //go:build darwin
 
@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"syscall"
 	"testing"
 	"time"
@@ -137,56 +136,6 @@ func TestASecondScanExits3WhileTheFirstRuns(t *testing.T) {
 	}
 	if _, err := scan.Run(data, mac.Sources, scanTime, downFeeds()); err != nil {
 		t.Errorf("a scan after the first ended: %v", err)
-	}
-}
-
-// folderState is each file in the folder with its content and modification time.
-func folderState(t *testing.T, folder string) map[string]string {
-	t.Helper()
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	state := map[string]string{}
-	for _, entry := range entries {
-		path := filepath.Join(folder, entry.Name())
-		text, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state[entry.Name()] = info.ModTime().String() + "\n" + string(text)
-	}
-	return state
-}
-
-func TestAZeroWireCacheThisBuildCannotReadStopsTheScanBeforeCollecting(t *testing.T) {
-	data := filepath.Join(t.TempDir(), "data")
-	env := map[string]string{"BLOODHOUNDS_DATA_DIR": data}
-	if code := scanCommand(nil, env, &bytes.Buffer{}, &bytes.Buffer{}, fakemac.New(t).Sources, scanTime, downFeeds()); code != 0 {
-		t.Fatalf("first scan = %d, want 0", code)
-	}
-	if err := os.WriteFile(filepath.Join(data, "zero_wire.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before := folderState(t, data)
-	mac := fakemac.New(t)
-	var stdout, stderr bytes.Buffer
-
-	code := scanCommand(nil, env, &stdout, &stderr, mac.Sources, scanTime.Add(time.Hour), downFeeds())
-
-	want := "bloodhounds: this build cannot read the feed cache " + data + "/zero_wire.json yet, so the scan stops\n"
-	if code != 1 || stdout.String() != "" || stderr.String() != want {
-		t.Errorf("scan = %d, stdout %q, stderr %q; want 1, \"\", %q", code, stdout.String(), stderr.String(), want)
-	}
-	if calls := mac.Calls(); calls != nil {
-		t.Errorf("the fake Mac ran %q", calls)
-	}
-	if after := folderState(t, data); !reflect.DeepEqual(after, before) {
-		t.Errorf("the data folder changed:\n%q\nwas\n%q", after, before)
 	}
 }
 

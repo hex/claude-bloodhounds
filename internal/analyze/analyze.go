@@ -190,7 +190,7 @@ func CVEsIn(snap snapshot.Snapshot) []string {
 
 // Analyze turns the snapshot and the feeds into findings.json, against the last scan's findings and the suppressions
 // in force at now. reportPath is where the scan writes report.md.
-func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire feeds.Status, previous *Previous,
+func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire feeds.ZeroWire, previous *Previous,
 	suppressions map[string]suppress.Rule, now time.Time, reportPath string) Doc {
 	// A left-out entry's id and date passed their checks; only its text is withheld, so its CVE still counts as in KEV.
 	kevIDs := map[string]bool{}
@@ -216,6 +216,13 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 	resolved := markStatus(found, previous, suppressions, now)
 	slices.SortFunc(found, rankOrder)
 	newKEV, watermark := kevStudy(kev, previous, snap, now)
+	zeroWireState := ZeroWireState{Status: zeroWire.State(), FetchedAt: zeroWire.FetchedAt(),
+		AgeHours: hoursSince(now, zeroWire.FetchedAt()), Error: zeroWire.FetchError(),
+		Briefings: zeroWireStudy(zeroWire.Briefings, found, snap)}
+	if zeroWire.Briefings != nil {
+		entries := len(zeroWire.Briefings)
+		zeroWireState.Entries = &entries
+	}
 	var counts Counts
 	for _, item := range found {
 		if item.Status != "suppressed" {
@@ -239,12 +246,11 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 		ReportPath:      reportPath,
 		KEV:             kevState,
 		EPSS:            EPSSState{Status: epss.State(), FetchedAt: epss.FetchedAt(), Error: epss.FetchError()},
-		ZeroWire: ZeroWireState{Status: zeroWire.State(), FetchedAt: zeroWire.FetchedAt(),
-			AgeHours: hoursSince(now, zeroWire.FetchedAt()), Error: zeroWire.FetchError(), Briefings: []Briefing{}},
-		Counts:       counts,
-		Findings:     found,
-		Resolved:     resolved,
-		NewKEV:       newKEV,
-		KEVWatermark: watermark,
+		ZeroWire:        zeroWireState,
+		Counts:          counts,
+		Findings:        found,
+		Resolved:        resolved,
+		NewKEV:          newKEV,
+		KEVWatermark:    watermark,
 	}
 }

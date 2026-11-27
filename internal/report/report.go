@@ -9,12 +9,10 @@ import (
 	"strings"
 
 	"claude-bloodhounds/internal/analyze"
+	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 )
-
-// zeroWirePage is the start of each Zero Wire briefing's page; its slug follows.
-const zeroWirePage = "https://radar.cloudflare.com/zero-wire/"
 
 // leftOutNamed is how many left-out KEV entries the report names.
 const leftOutNamed = 20
@@ -100,7 +98,7 @@ func zeroWireSection(zeroWire analyze.ZeroWireState) []string {
 	var entries []string
 	for _, b := range zeroWire.Briefings {
 		entries = append(entries, fmt.Sprintf("%s\nreviewed: %s\nfindings: %s\npossible match: %s\ntitle: %s",
-			zeroWirePage+b.Slug, b.LastReviewed, orNone(b.Findings), orNone(b.MatchedOn), b.Title))
+			feeds.ZeroWirePage+b.Slug, b.LastReviewed, orNone(b.Findings), orNone(b.MatchedOn), b.Title))
 	}
 	return append(lines, fence(strings.Join(entries, "\n\n"))...)
 }
