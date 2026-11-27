@@ -205,7 +205,8 @@ func TestSuppressKeepsTheOtherRulesAsTheFileHeldThem(t *testing.T) {
 
 // The results are argparse's, read from Lib/argparse.py of Python 3.9, for cli.py's parser: a positional fingerprint and
 // the options --reason and --days, each taking one value, with abbreviations allowed. An option's value never follows
-// "--" (_get_nargs_pattern drops "-" from an option's pattern); the fingerprint may.
+// "--" (_get_nargs_pattern drops "-" from an option's pattern); the fingerprint may. An option's value given as "=--"
+// argparse drops (_get_values), leaving a list that suppress.py fails on with a traceback; Go refuses it.
 func TestSuppressReadsItsArgumentsAsArgparseDid(t *testing.T) {
 	read := []struct {
 		args                []string
@@ -220,6 +221,8 @@ func TestSuppressReadsItsArgumentsAsArgparseDid(t *testing.T) {
 		{[]string{"--reason", "-x y", "--days", "-1", "fp"}, "fp", "-x y", "-1"},
 		{[]string{"--reason", "r", "--days", "\u0663", "--", "-fp"}, "-fp", "r", "3"},
 		{[]string{"--reason=", "--days", "+7", "-"}, "-", "", "7"},
+		{[]string{"fp", "--reason", "-.5", "--days", "2"}, "fp", "-.5", "2"},
+		{[]string{"--reason", "-5\n", "--days", "2", "fp"}, "fp", "-5\n", "2"},
 	}
 	for _, c := range read {
 		fingerprint, reason, days, err := parseSuppress(c.args)
@@ -235,6 +238,7 @@ func TestSuppressReadsItsArgumentsAsArgparseDid(t *testing.T) {
 		{"-x", "--reason", "r", "--days", "2"}, {"fp", "--reason", "--days", "2"}, {"fp", "--=r", "--days", "2"},
 		{"fp", "--reason", "r", "--days", "2", "--verbose"}, {"fp", "--reason", "r", "--days", "2", "-v"},
 		{"--reason", "r", "--days", "2", "--", "fp", "more"}, {"fp", "--days", "3", "--reason", "--", "r"},
+		{"fp", "--reason=--", "--days", "2"}, {"fp", "--rea=--", "--days", "2"}, {"fp", "--reason", "r", "--days=--"},
 	}
 	for _, args := range refused {
 		if fingerprint, reason, days, err := parseSuppress(args); err == nil {

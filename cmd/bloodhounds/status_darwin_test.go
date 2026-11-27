@@ -171,7 +171,7 @@ func TestStatusRunsNoCollector(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	started := time.Now()
-	code := statusCommand(nil, env, &stdout, &stderr, scanTime.Add(31*time.Hour))
+	code := run([]string{"status"}, env, &bytes.Buffer{}, &stdout, &stderr)
 	elapsed := time.Since(started)
 
 	if code != 0 || stderr.String() != "" {

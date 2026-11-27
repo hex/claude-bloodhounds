@@ -38,8 +38,8 @@ func (r Rule) Ends() time.Time {
 }
 
 // Load reads the rules in the data folder's suppressions.json by fingerprint; with no file there are none. A file that is
-// not JSON, not an object, or holds an entry without a reason in text and an until of the form 2026-11-20T09:00:00Z is
-// a *store.DataError naming the file and the first bad entry.
+// not UTF-8, not JSON, holds half of a UTF-16 surrogate pair as a \u escape, is not an object, or holds an entry without
+// a reason in text and an until of the form 2026-11-20T09:00:00Z is a *store.DataError naming the file and what is wrong.
 func Load(dataDir string) (map[string]Rule, error) {
 	rules, _, err := load(dataDir)
 	return rules, err
@@ -59,9 +59,16 @@ func load(dataDir string) (map[string]Rule, map[string]any, error) {
 	notJSON := func(err error) error {
 		return &store.DataError{Message: fmt.Sprintf("bloodhounds: %s is not valid JSON: %v", path, err)}
 	}
+	if err := store.UndecodableByte(text); err != nil {
+		return nil, nil, notJSON(err)
+	}
 	var whole any
 	if err := json.Unmarshal(text, &whole); err != nil {
 		return nil, nil, notJSON(err)
+	}
+	if escape, position, found := halfSurrogate(text); found {
+		return nil, nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds %s at position %d, half of a UTF-16 "+
+			"surrogate pair, which claude-bloodhounds cannot keep", path, escape, position)}
 	}
 	if _, ok := whole.(map[string]any); !ok {
 		return nil, nil, &store.DataError{Message: fmt.Sprintf(
@@ -80,6 +87,43 @@ func load(dataDir string) (map[string]Rule, map[string]any, error) {
 		rules[fingerprint] = rule
 	}
 	return rules, entries, nil
+}
+
+// halfSurrogate finds the first \u escape in a string of the JSON text that is half of a UTF-16 surrogate pair without
+// its other half, and returns it and its position. Python kept such a half and wrote it back; Go's decoder reads it as
+// U+FFFD. The text must be valid JSON.
+func halfSurrogate(text []byte) (string, int, bool) {
+	unit := func(at int) uint64 {
+		value, err := strconv.ParseUint(string(text[at+2:at+6]), 16, 16)
+		if err != nil {
+			panic(fmt.Sprintf("the JSON text has the escape %q, which is not \\u and four hex digits: %v", text[at:at+6], err))
+		}
+		return value
+	}
+	inString := false
+	for i := 0; i < len(text); i++ {
+		switch {
+		case !inString:
+			inString = text[i] == '"'
+		case text[i] == '"':
+			inString = false
+		case text[i] == '\\' && text[i+1] != 'u':
+			i++
+		case text[i] == '\\':
+			first := unit(i)
+			paired := first >= 0xd800 && first < 0xdc00 && i+12 <= len(text) && text[i+6] == '\\' && text[i+7] == 'u' &&
+				unit(i+6) >= 0xdc00 && unit(i+6) < 0xe000
+			switch {
+			case paired:
+				i += 11
+			case first >= 0xd800 && first < 0xe000:
+				return string(text[i : i+6]), i, true
+			default:
+				i += 5
+			}
+		}
+	}
+	return "", 0, false
 }
 
 // parseRule checks one entry as the Python scan did, until first and then reason, and says what is wrong, or "".

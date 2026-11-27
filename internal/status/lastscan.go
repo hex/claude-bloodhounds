@@ -1,5 +1,5 @@
-// ABOUTME: Reads the last scan's findings.json for the note, refusing a field the note reads that is absent, or null
-// ABOUTME: where the note needs a value, instead of reading it as empty or zero.
+// ABOUTME: Reads the last scan's findings.json for the note, refusing a field Python's status read that is absent, or
+// ABOUTME: null where the note needs a value, instead of reading it as empty or zero. kev, which Python never read, may be.
 package status
 
 import (
@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"claude-bloodhounds/internal/analyze"
+	"claude-bloodhounds/internal/pytruth"
 	"claude-bloodhounds/internal/store"
 )
 
@@ -64,18 +65,25 @@ func readScan(path string, state *store.State) (lastScan, error) {
 	return scan, nil
 }
 
-// checkNoteFields checks the fields the note reads once it has something to say: the counts, the new KEV entries' ids,
-// and the fields of each new finding that name it.
+// checkNoteFields checks the fields the note reads once it has something to say: the counts, the ids of the new KEV
+// entries that may match, and the fields of each new finding that name it. Python read the id of every possible match
+// and wrote the first five, so an id past those may be null.
 func (s lastScan) checkNoteFields() error {
 	for _, key := range append(append([]string{}, analyze.Severities...), "suppressed") {
 		if err := s.need("counts", key); err != nil {
 			return err
 		}
 	}
+	matched := 0
 	for i := range s.doc.NewKEV {
-		if err := s.need("new_kev", i, "cveID"); err != nil {
-			return err
+		if !pytruth.Of(s.possibleMatch[i]) {
+			continue
 		}
+		id, present := lookup(s.fields, "new_kev", i, "cveID")
+		if !present || (id == nil && matched < listedKEVMatches) {
+			return s.missing("new_kev", i, "cveID")
+		}
+		matched++
 	}
 	for i, item := range s.doc.Findings {
 		if item.Status != "new" {

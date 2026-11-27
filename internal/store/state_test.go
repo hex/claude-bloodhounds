@@ -39,6 +39,23 @@ func TestAStateFileOfAnotherSchemaIsRefusedAndOneOfSchema3Read(t *testing.T) {
 	}
 }
 
+// Python opened a state file as strict UTF-8, so a byte that is not UTF-8 made it "not valid JSON", exit 1, where Go's
+// decoder would read the byte as U+FFFD. Python named the byte and its position as Go does here.
+func TestAStateFileThatIsNotUTF8IsNotValidJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "findings.json")
+	if err := os.WriteFile(path, []byte("{\"schema\": 3, \"x\": \"\xff\"}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := ReadState(path)
+
+	var dataErr *DataError
+	want := "bloodhounds: " + path + " is not valid JSON: cannot decode byte 0xff in position 20 as UTF-8"
+	if state != nil || !errors.As(err, &dataErr) || err.Error() != want {
+		t.Errorf("ReadState = %v, %v; want a *DataError %q", state, err, want)
+	}
+}
+
 func TestAPathUnderHomeIsWrittenWithATilde(t *testing.T) {
 	cases := []struct{ path, home, want string }{
 		{"/Users/alice/data/report.md", "/Users/alice", "~/data/report.md"},

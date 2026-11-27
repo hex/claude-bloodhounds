@@ -75,8 +75,8 @@ func classify(argument string) (suppressArgument, error) {
 
 // parseSuppress reads the fingerprint, the reason and the days from args as argparse did: options and the fingerprint
 // in any order, an option's value after it or after "=", the last of an option given twice, and "--" before a
-// fingerprint that starts with "-". The days read as Python's int() reads text. Anything else, or a missing argument,
-// is an error.
+// fingerprint that starts with "-". The days read as Python's int() reads text. Anything else, a missing argument, or
+// an option's value given as "=--", is an error.
 func parseSuppress(args []string) (string, string, *big.Int, error) {
 	var classified []suppressArgument
 	for i, argument := range args {
@@ -105,6 +105,10 @@ func parseSuppress(args []string) (string, string, *big.Int, error) {
 			}
 			fingerprint = &argument.value
 		case argument.explicit != nil:
+			// argparse drops a value of "--", which leaves the option an empty list that suppress.py fails on.
+			if *argument.explicit == "--" {
+				return "", "", nil, fmt.Errorf("%s=-- gives %s no value", argument.option, argument.option)
+			}
 			values[argument.option] = *argument.explicit
 		default:
 			// The value is the next argument; argparse does not let an option's value follow "--".

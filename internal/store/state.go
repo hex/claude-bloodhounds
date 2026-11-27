@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
@@ -35,9 +36,9 @@ type State struct {
 	Fields map[string]any
 }
 
-// ReadState reads findings.json or snapshot.json, or returns nil when it does not exist. A file that is not JSON is a
-// *DataError; one that is not an object, or whose schema is not snapshot.Schema (a number equal to it, as Python's ==
-// compares), is a *SchemaError.
+// ReadState reads findings.json or snapshot.json, or returns nil when it does not exist. A file that is not UTF-8 or
+// not JSON is a *DataError; one that is not an object, or whose schema is not snapshot.Schema (a number equal to it,
+// as Python's == compares), is a *SchemaError.
 func ReadState(path string) (*State, error) {
 	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -45,6 +46,9 @@ func ReadState(path string) (*State, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if err := UndecodableByte(text); err != nil {
+		return nil, &DataError{Message: fmt.Sprintf("bloodhounds: %s is not valid JSON: %v", path, err)}
 	}
 	var whole any
 	if err := json.Unmarshal(text, &whole); err != nil {
@@ -64,6 +68,19 @@ func ReadState(path string) (*State, error) {
 		return nil, &SchemaError{Path: path}
 	}
 	return &State{Text: text, Fields: fields}, nil
+}
+
+// UndecodableByte names the first byte of text that is not UTF-8, and its position, or is nil when text is UTF-8. Python
+// read the state files as strict UTF-8 and refused such a byte, where Go's JSON decoder would read it as U+FFFD.
+func UndecodableByte(text []byte) error {
+	for position := 0; position < len(text); {
+		r, size := utf8.DecodeRune(text[position:])
+		if r == utf8.RuneError && size == 1 {
+			return fmt.Errorf("cannot decode byte %#x in position %d as UTF-8", text[position], position)
+		}
+		position += size
+	}
+	return nil
 }
 
 // HomeRelative writes path with the home folder as ~, so text sent to Claude does not carry the user name.

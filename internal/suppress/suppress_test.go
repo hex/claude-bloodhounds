@@ -102,6 +102,89 @@ func TestTheFirstBadEntryInTheFilesOrderIsNamed(t *testing.T) {
 	}
 }
 
+// Python read suppressions.json as strict UTF-8 and refused a byte that is not, as "not valid JSON". It read a \u escape
+// of half a UTF-16 surrogate pair and wrote it back; Go's decoder would read it as U+FFFD, so Load refuses it instead.
+// A whole pair, and an escaped backslash before "ud800", are read.
+func TestASuppressionsFileThatIsNotUTF8OrHoldsHalfASurrogatePairIsRefused(t *testing.T) {
+	cases := []struct{ text, want string }{
+		{"{\"z\": {\"reason\": \"a\xffb\", \"until\": \"2026-12-20T09:00:00Z\"}}",
+			"is not valid JSON: cannot decode byte 0xff in position 19 as UTF-8"},
+		{`{"z": {"reason": "a\ud800b", "until": "2026-12-20T09:00:00Z"}}`,
+			`holds \ud800 at position 19, half of a UTF-16 surrogate pair, which claude-bloodhounds cannot keep`},
+		{`{"z": {"reason": "\ud83d\ud83d\ude00", "until": "2026-12-20T09:00:00Z"}}`,
+			`holds \ud83d at position 18, half of a UTF-16 surrogate pair, which claude-bloodhounds cannot keep`},
+		{`{"z\uDC00": {"reason": "ok", "until": "2026-12-20T09:00:00Z"}}`,
+			`holds \uDC00 at position 3, half of a UTF-16 surrogate pair, which claude-bloodhounds cannot keep`},
+	}
+	for _, c := range cases {
+		data := t.TempDir()
+		path := filepath.Join(data, "suppressions.json")
+		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		rules, err := Load(data)
+
+		var dataErr *store.DataError
+		want := "bloodhounds: " + path + " " + c.want
+		if rules != nil || !errors.As(err, &dataErr) || err.Error() != want {
+			t.Errorf("Load(%q) = %v, %v; want a *store.DataError %q", c.text, rules, err, want)
+		}
+	}
+	data := t.TempDir()
+	text := `{"z": {"reason": "\ud83d\ude00 \\ud800", "until": "2026-12-20T09:00:00Z"}}`
+	if err := os.WriteFile(filepath.Join(data, "suppressions.json"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := Load(data)
+	want := map[string]Rule{"z": {Reason: "\U0001F600 \\ud800", Until: "2026-12-20T09:00:00Z"}}
+	if err != nil || !reflect.DeepEqual(rules, want) {
+		t.Errorf("Load(%s) = %v, %v; want %v, nil", text, rules, err, want)
+	}
+}
+
+// lastScanIn writes findings.json holding the fingerprints given into a new data folder, and returns the folder.
+func lastScanIn(t *testing.T, fingerprints string) string {
+	t.Helper()
+	data := t.TempDir()
+	text := `{"schema": 3, "findings": [{"fingerprint": ` + fingerprints + `}]}`
+	if err := os.WriteFile(filepath.Join(data, "findings.json"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+var addTime = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+
+// A rule may hide its finding for one day at the least.
+func TestADayIsTheShortestSuppression(t *testing.T) {
+	until, err := Add(lastScanIn(t, `"sharing:remote_login"`), "sharing:remote_login", "accepted", big.NewInt(1), addTime)
+
+	if want := "2026-11-21T09:00:00Z"; until != want || err != nil {
+		t.Errorf("Add for 1 day = %q, %v; want %q, nil", until, err, want)
+	}
+}
+
+// Python's repr puts printable ASCII without a quote or a backslash in single quotes, as Go does. It wrote \x7f escaped
+// in single quotes and kept a printable letter beyond ASCII; Go writes both in strconv.Quote's double quotes.
+func TestAnUnknownFingerprintIsNamedInQuotes(t *testing.T) {
+	data := lastScanIn(t, `"sharing:remote_login"`)
+	cases := []struct{ fingerprint, quoted string }{
+		{"a~b", "'a~b'"},
+		{"a\x7fb", `"a\x7fb"`},
+		{"posture:\u00e9", "\"posture:\u00e9\""},
+	}
+	for _, c := range cases {
+		_, err := Add(data, c.fingerprint, "accepted", big.NewInt(2), addTime)
+
+		var usageErr *store.UsageError
+		want := "bloodhounds: the last scan has no finding " + c.quoted + "; copy the fingerprint from report.md"
+		if !errors.As(err, &usageErr) || err.Error() != want {
+			t.Errorf("Add of the fingerprint %q = %v, want a *store.UsageError %q", c.fingerprint, err, want)
+		}
+	}
+}
+
 // suppress.py reads {f["fingerprint"] for f in findings["findings"]}: findings that are not a list, or a finding that is
 // not an object with a fingerprint, ended it in a traceback, where Add refuses the file in one line. A fingerprint
 // that is a number names no finding, as in Python.
