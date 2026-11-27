@@ -21,7 +21,9 @@ type hookOutput struct {
 }
 
 // Hook reads one hook event from stdin and writes a deny decision to stdout when the event is a Bash call whose command
-// the guard denies. It returns the exit code: 0 whether it denies or not, 1 when the input is not a JSON object.
+// the guard denies. It returns the exit code: 0 whether it denies or not, and 1 when stdin cannot be read, when the
+// input is not JSON or not a JSON object, when a Bash call's tool_input is true in Python's sense but not an object, or
+// when the decision cannot be written to stdout.
 func Hook(stdin io.Reader, stdout, stderr io.Writer) int {
 	input, err := io.ReadAll(stdin)
 	if err != nil {
