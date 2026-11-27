@@ -45,6 +45,8 @@ func run(args []string, env map[string]string, stdin io.Reader, stdout, stderr i
 	switch command {
 	case "guard":
 		return guard.Hook(stdin, stdout, stderr)
+	case "scan":
+		return scanThisMac(args[1:], env, stdout, stderr)
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2

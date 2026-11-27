@@ -1,0 +1,81 @@
+// ABOUTME: Takes the snapshot: runs each collector and records why any section it could not read stays unknown.
+// ABOUTME: A collector that fails or times out never reports its section as clean.
+package collect
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"claude-bloodhounds/internal/run"
+	"claude-bloodhounds/internal/snapshot"
+)
+
+// tailLimit is how many characters of a command's output an error quotes.
+const tailLimit = 300
+
+// errorList collects why collectors left their sections unknown, in the order they failed.
+type errorList struct {
+	items []snapshot.CollectorError
+}
+
+func (e *errorList) add(collector, message string) {
+	e.items = append(e.items, snapshot.CollectorError{Collector: collector, Message: message})
+}
+
+// command runs a tool. A command that could not start or timed out is recorded against the collector and gives ok false;
+// any other failure to run it is returned, since it is not about the command.
+func command(tool run.Tool, collector string, errs *errorList, args ...string) (result run.Result, ok bool, err error) {
+	result, err = run.Command(tool, args...)
+	var failed *run.Error
+	if errors.As(err, &failed) {
+		errs.add(collector, failed.Message)
+		return result, false, nil
+	}
+	return result, err == nil, err
+}
+
+// outputOf runs the source's tool and returns its output, or ok false after recording why it gave no usable answer:
+// it could not run, or it exited with a code other than 0.
+func outputOf(tool run.Tool, name, collector string, errs *errorList, args ...string) (result run.Result, ok bool, err error) {
+	result, ok, err = command(tool, collector, errs, args...)
+	if !ok || err != nil {
+		return result, false, err
+	}
+	if result.Code != 0 {
+		errs.add(collector, fmt.Sprintf("%s exited %d: %s", name, result.Code, tail(errOrOut(result.Stderr, result.Stdout), tailLimit)))
+		return result, false, nil
+	}
+	return result, true, nil
+}
+
+// Take reads this Mac through the sources and returns the snapshot taken at now. Listeners stay unknown and apps empty,
+// with no error: their collectors are not part of this build. Homebrew reads as present when the sources name it, with
+// every part unknown.
+func Take(sources Sources, now time.Time) (snapshot.Snapshot, error) {
+	errs := &errorList{items: []snapshot.CollectorError{}}
+	snap := snapshot.Snapshot{
+		Schema:  snapshot.Schema,
+		TakenAt: now.UTC().Format(snapshot.TimeFormat),
+		Apps:    []snapshot.App{},
+		Brew:    snapshot.Brew{Present: sources.Brew != nil},
+	}
+	var err error
+	if snap.OS, err = collectOS(sources, errs); err != nil {
+		return snap, err
+	}
+	if snap.PendingUpdates, err = collectPendingUpdates(sources, errs); err != nil {
+		return snap, err
+	}
+	if snap.Posture, err = collectPosture(sources, errs); err != nil {
+		return snap, err
+	}
+	if snap.Management, err = collectManagement(sources, errs); err != nil {
+		return snap, err
+	}
+	if snap.Sharing, err = collectSharing(sources, errs); err != nil {
+		return snap, err
+	}
+	snap.Errors = errs.items
+	return snap, nil
+}
