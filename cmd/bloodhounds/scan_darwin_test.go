@@ -23,6 +23,10 @@ import (
 
 var scanTime = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 
+func TestMain(m *testing.M) {
+	fakemac.Main(m)
+}
+
 type unreachable struct{}
 
 func (unreachable) RoundTrip(*http.Request) (*http.Response, error) {

@@ -19,6 +19,66 @@ import (
 
 const sshLoaded = "system/com.openssh.sshd = {\n}\n"
 
+func TestAListenerKeepsItsFingerprintWhenItsPidChanges(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.RespondFixed("firewall", fakemac.Response{Out: "Firewall is disabled. (State = 0)\n"})
+	c.mac.Listeners(fakemac.Listener{Name: "exampled", Address: "*:5000", Kind: fakemac.OtherProcess},
+		fakemac.Listener{Name: "exampled", Address: "*:5000", Kind: fakemac.OtherProcess})
+	first := c.scan(now)
+	if got := c.finding(first, "listener:any:5000:exampled").Status; got != "new" {
+		t.Errorf("status on the first scan = %s, want new", got)
+	}
+
+	c.mac.Listeners(fakemac.Listener{Name: "exampled", Address: "*:5000", Kind: fakemac.OtherProcess})
+	second := c.scan(now.Add(time.Hour))
+
+	if got := c.finding(second, "listener:any:5000:exampled").Status; got != "unchanged" {
+		t.Errorf("status on the second scan = %s, want unchanged", got)
+	}
+	if second.Counts.New != 0 {
+		t.Errorf("counts.new on the second scan = %d, want 0", second.Counts.New)
+	}
+}
+
+// The feeds are down in these tests, so coverage:kev-unavailable joins the fingerprints test_diff.py expects.
+func TestAnAppleProcessOnAnyInterfaceIsNotAFinding(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.RespondFixed("firewall", fakemac.Response{Out: "Firewall is disabled. (State = 0)\n"})
+	c.mac.Listeners(fakemac.Listener{Name: "ControlCenter", Address: "*:7000", Kind: fakemac.AppleProcess})
+
+	doc := c.scan(now)
+
+	if got, want := fingerprints(doc), []string{"coverage:kev-unavailable", "posture:firewall:off"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fingerprints = %q, want %q", got, want)
+	}
+}
+
+func TestWhetherAListenerIsApplesComesFromItsExecutableNotItsArgv0(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.RespondFixed("firewall", fakemac.Response{Out: "Firewall is disabled. (State = 0)\n"})
+	c.mac.Listeners(
+		fakemac.Listener{Name: "exampled", Address: "*:5000", Kind: fakemac.OtherProcess, Argv0: "/usr/sbin/exampled"},
+		fakemac.Listener{Name: "sleep", Address: "*:5001", Kind: fakemac.AppleProcess, Argv0: "/opt/example/sleeper"})
+
+	doc := c.scan(now)
+
+	want := []string{"coverage:kev-unavailable", "listener:any:5000:exampled", "posture:firewall:off"}
+	if got := fingerprints(doc); !reflect.DeepEqual(got, want) {
+		t.Errorf("fingerprints = %q, want %q", got, want)
+	}
+
+	c.mac.Stop(c.mac.Processes[len(c.mac.Processes)-1])
+	doc = c.scan(now.Add(time.Hour))
+
+	if got, want := c.finding(doc, "listener:any:5001:sleep").Evidence,
+		"sleep (its executable could not be read) listens on *:5001 and the firewall is off."; got != want {
+		t.Errorf("evidence = %q, want %q", got, want)
+	}
+}
+
 func TestASuppressedFindingIsNotNewUntilTheSuppressionExpires(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)

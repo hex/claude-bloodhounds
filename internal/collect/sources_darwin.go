@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"claude-bloodhounds/internal/run"
+	"claude-bloodhounds/internal/store"
 )
 
 // ardFlag exists while Remote Management is on: launchd keeps its agent alive only while this file exists.
@@ -22,9 +23,9 @@ func tool(timeout time.Duration, argv ...string) run.Tool {
 	return run.Tool{Argv: argv, Timeout: timeout}
 }
 
-// DefaultSources are the commands a scan runs on this Mac. Homebrew is the first brew of /opt/homebrew and /usr/local
-// that this user may run.
-func DefaultSources() Sources {
+// DefaultSources are the commands a scan runs on this Mac and the Applications folders it lists, the system's and the
+// one in home. Homebrew is the first brew of /opt/homebrew and /usr/local that this user may run.
+func DefaultSources(home string) Sources {
 	const usual = 30 * time.Second
 	sources := Sources{
 		SwVers:           tool(usual, "/usr/bin/sw_vers"),
@@ -37,6 +38,8 @@ func DefaultSources() Sources {
 		Profiles:         tool(usual, "/usr/bin/profiles", "status", "-type", "enrollment"),
 		SystemExtensions: tool(usual, "/usr/bin/systemextensionsctl", "list"),
 		Launchctl:        tool(usual, "/bin/launchctl"),
+		Lsof:             tool(usual, "/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn", "+c", "0"),
+		AppDirs:          []string{"/Applications", store.Join(home, "Applications")},
 		ARDFlag:          ardFlag,
 	}
 	for _, path := range []string{"/opt/homebrew/bin/brew", "/usr/local/bin/brew"} {

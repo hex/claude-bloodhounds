@@ -1,5 +1,5 @@
-// ABOUTME: Turns a snapshot into findings: pending updates, security settings that are off, sharing that is on, and
-// ABOUTME: one coverage finding per collector that failed or feed that is unavailable.
+// ABOUTME: Turns a snapshot into findings: pending updates, settings that are off, sharing that is on, listeners on any
+// ABOUTME: network outside Apple's processes, and one coverage finding per collector that failed or feed unavailable.
 package analyze
 
 import (
@@ -122,6 +122,30 @@ func sharingFindings(snap snapshot.Snapshot) []Finding {
 				service.Name+" is on", fmt.Sprintf("%s is on and %s.", service.Name, firewallWords(snap)),
 				"Turn it off in System Settings > General > Sharing if you do not use it."))
 		}
+	}
+	return found
+}
+
+// listenerFindings gives one finding per listener on any network that is not Apple's, while the firewall is not on.
+func listenerFindings(snap snapshot.Snapshot) []Finding {
+	if !firewallOpen(snap) {
+		return nil
+	}
+	var found []Finding
+	for _, listener := range snap.Listeners {
+		if listener.Scope != "any" || (listener.Apple != nil && *listener.Apple) {
+			continue
+		}
+		origin := " (its executable could not be read)"
+		if listener.Apple != nil {
+			origin = ""
+		}
+		found = append(found, newFinding(fmt.Sprintf("listener:any:%d:%s", listener.Port, listener.Process), "listener",
+			"listeners", "medium",
+			fmt.Sprintf("%s accepts connections on port %d from any network", listener.Process, listener.Port),
+			fmt.Sprintf("%s%s listens on %s:%d and %s.", listener.Process, origin, listener.Address, listener.Port,
+				firewallWords(snap)),
+			fmt.Sprintf("Quit %s or make it listen on 127.0.0.1 only, or turn on the firewall.", listener.Process)))
 	}
 	return found
 }

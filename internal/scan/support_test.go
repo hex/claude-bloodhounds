@@ -22,6 +22,10 @@ import (
 
 var now = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 
+func TestMain(m *testing.M) {
+	fakemac.Main(m)
+}
+
 // unreachable is a transport that refuses every request, as a feed server that is down does.
 type unreachable struct{}
 

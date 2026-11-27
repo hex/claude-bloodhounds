@@ -49,15 +49,13 @@ func outputOf(tool run.Tool, name, collector string, errs *errorList, args ...st
 	return result, true, nil
 }
 
-// Take reads this Mac through the sources and returns the snapshot taken at now. Listeners stay unknown and apps empty,
-// with no error: their collectors are not part of this build. Homebrew reads as present when the sources name it, with
-// every part unknown.
+// Take reads this Mac through the sources and returns the snapshot taken at now. Homebrew reads as present when the
+// sources name it, with every part unknown: its collector is not part of this build.
 func Take(sources Sources, now time.Time) (snapshot.Snapshot, error) {
 	errs := &errorList{items: []snapshot.CollectorError{}}
 	snap := snapshot.Snapshot{
 		Schema:  snapshot.Schema,
 		TakenAt: now.UTC().Format(snapshot.TimeFormat),
-		Apps:    []snapshot.App{},
 		Brew:    snapshot.Brew{Present: sources.Brew != nil},
 	}
 	var err error
@@ -76,6 +74,10 @@ func Take(sources Sources, now time.Time) (snapshot.Snapshot, error) {
 	if snap.Sharing, err = collectSharing(sources, errs); err != nil {
 		return snap, err
 	}
+	if snap.Listeners, err = collectListeners(sources, errs); err != nil {
+		return snap, err
+	}
+	snap.Apps = collectApps(sources, errs)
 	snap.Errors = errs.items
 	return snap, nil
 }

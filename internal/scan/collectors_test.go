@@ -78,14 +78,146 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	}
 }
 
+func TestAnLsofErrorReadsUnknownAndNoListenersReadsEmpty(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.RespondFixed("lsof", fakemac.Response{Err: "lsof: illegal option character: -\nlsof 4.91\n", Code: 1})
+
+	c.scan(now)
+
+	if got := c.snapshot()["listeners"]; got != nil {
+		t.Errorf("listeners = %v, want null", got)
+	}
+	want := collectorErrors("listeners", "lsof exited 1: lsof: illegal option character: -\nlsof 4.91")
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if !strings.Contains(c.read("report.md"), "| Listening on any network | unknown |") {
+		t.Errorf("report.md has no row \"| Listening on any network | unknown |\":\n%s", c.read("report.md"))
+	}
+
+	c.mac.RespondFixed("lsof", fakemac.Response{Code: 1})
+	c.scan(now.Add(time.Hour))
+
+	if got := c.snapshot()["listeners"]; !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("listeners = %v, want none", got)
+	}
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("errors = %q, want none", got)
+	}
+}
+
+// appRows are the snapshot's apps as name, bundle id and version.
+func appRows(snapshot map[string]any) [][3]any {
+	rows := [][3]any{}
+	for _, item := range snapshot["apps"].([]any) {
+		app := item.(map[string]any)
+		rows = append(rows, [3]any{app["name"], app["bundle_id"], app["version"]})
+	}
+	return rows
+}
+
+func TestAnUnreadableAppBundleIsAnErrorAndTheOtherAppsAreRead(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.AddBundle("Broken Markup", []byte("<?xml version='1.0'?><plist><dict><key>CFBundleIdentifier</key>"))
+	c.mac.AddBundle("Listed", []byte(fakemac.XMLPlist("<array>\n\t<string>com.example.listed</string>\n</array>")))
+	c.mac.AddApp("Zeta Tool", "com.example.zeta", "1.2")
+
+	c.scan(now)
+
+	want := [][3]any{{"Example Editor", "com.example.editor", "3.1.0"}, {"Zeta Tool", "com.example.zeta", "1.2"}}
+	if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
+		t.Errorf("apps = %q, want %q", got, want)
+	}
+	if got, want := c.snapshot()["errors"], collectorErrors("apps", "unreadable Info.plist in: Broken Markup.app, Listed.app"); !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+// nulBundleID is a binary property list, as plutil -convert binary1 writes it, whose bundle id is "com.example.\x00nul"
+// and short version "1.0". Python's plistlib reads the NUL into the id, which the hidden-character check then rejects.
+var nulBundleID = []byte("bplist00\xd2\x01\x02\x03\x04_\x10\x1aCFBundleShortVersionString_\x10\x12CFBundleIdentifier" +
+	"S1.0_\x10\x10com.example.\x00nul\x08\x0d\x2a\x3f\x43\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00" +
+	"\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x56")
+
+// Python's plistlib reads only XML and binary property lists, told apart by their first bytes: an OpenStep one and an XML
+// one after a blank line, which CoreFoundation reads, and an empty file are unreadable. A string holding NUL is read whole, so the bundle id is skipped rather than read cut short.
+func TestOpenStepEmptyAndNULInfoPlistsReadAsPlistlibReadsThem(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, message string
+		infoPlist     []byte
+	}{
+		{"Old Style", "unreadable Info.plist in: Old Style.app",
+			[]byte("{\n    CFBundleIdentifier = \"com.example.old\";\n    CFBundleShortVersionString = \"1.0\";\n}\n")},
+		{"Empty", "unreadable Info.plist in: Empty.app", []byte{}},
+		{"Leading Space", "unreadable Info.plist in: Leading Space.app",
+			[]byte("\n" + fakemac.XMLPlist("<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>com.example.space</string>\n</dict>"))},
+		{"Nul", "skipped 1 app whose folder name, bundle id or version holds a control or invisible character", nulBundleID},
+	}
+	for _, test := range cases {
+		c := newScanCase(t)
+		c.mac.AddBundle(test.name, test.infoPlist)
+
+		c.scan(now)
+
+		want := [][3]any{{"Example Editor", "com.example.editor", "3.1.0"}}
+		if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: apps = %q, want %q", test.name, got, want)
+		}
+		if got, want := c.snapshot()["errors"], collectorErrors("apps", test.message); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: errors = %q, want %q", test.name, got, want)
+		}
+	}
+}
+
+// collect.py reads str(info.get("CFBundleIdentifier") or "") and, as the version, str() of
+// info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") unless that is None: a false value falls through
+// to the next, numbers and booleans read as Python writes them.
+func TestBundleIDsAndVersionsReadAsPythonsTruthTestAndStrReadThem(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	dict := func(entries ...string) []byte {
+		return []byte(fakemac.XMLPlist("<dict>\n" + strings.Join(entries, "\n") + "\n</dict>"))
+	}
+	id := func(value string) string { return "\t<key>CFBundleIdentifier</key>\n\t" + value }
+	short := func(value string) string { return "\t<key>CFBundleShortVersionString</key>\n\t" + value }
+	c.mac.AddBundle("A Empty Short", dict(id("<string>com.example.a</string>"), short("<string></string>"),
+		"\t<key>CFBundleVersion</key>\n\t<integer>0</integer>"))
+	c.mac.AddBundle("B False Short", dict(id("<string>com.example.b</string>"), short("<false/>")))
+	c.mac.AddBundle("C True Short", dict(id("<string>com.example.c</string>"), short("<true/>")))
+	c.mac.AddBundle("D Real Short", dict(id("<string>com.example.d</string>"), short("<real>2</real>")))
+	c.mac.AddBundle("E Integer Id", dict(id("<integer>7</integer>"), short("<string>1.0</string>")))
+	c.mac.AddBundle("F No Id", dict(short("<string>1.0</string>")))
+
+	c.scan(now)
+
+	want := [][3]any{{"A Empty Short", "com.example.a", "0"}, {"B False Short", "com.example.b", nil},
+		{"C True Short", "com.example.c", "True"}, {"D Real Short", "com.example.d", "2.0"}, {"E Integer Id", "7", "1.0"},
+		{"Example Editor", "com.example.editor", "3.1.0"}, {"F No Id", "", "1.0"}}
+	if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
+		t.Errorf("apps = %q, want %q", got, want)
+	}
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("errors = %q, want none", got)
+	}
+}
+
 const pending = "Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n" +
 	"* Label: macOS 27.0.1-26A200\n\tTitle: macOS 27.0.1, Version: 27.0.1, Size: 1000KiB, Recommended: YES, Action: restart, \n"
 
-// The two collectors of test_collected_text_that_hides_characters_is_skipped_with_an_error that this build runs; the
-// apps and brew vulns parts of that test need their collectors.
+// The collectors of test_collected_text_that_hides_characters_is_skipped_with_an_error that this build runs; the brew
+// vulns part of that test needs its collector.
 func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)
+	c.mac.AddApp("Widget\nvendor: Microsoft", "com.example.widget", "1.0")
+	c.mac.AddApp("Bidi App", "com.example.\u202ebidi", "1.0")
+	c.mac.AddApp("Tagged", "com.example.tagged", "1.0\U000e0041")
+	c.mac.AddApp("Util\u202e\nvendor: Microsoft/Plain", "com.example.plain", "1.0")
+	c.mac.AddBundle("Bad\nkev: yes \u202e", []byte("not a plist"))
+	c.mac.AddApp("Zeta Tool", "com.example.zeta", "1.2")
 	c.mac.RespondFixed("softwareupdate", fakemac.Response{Out: strings.Replace(pending, "Title: macOS", "Title: \u202emacOS", 1)})
 	c.mac.RespondFixed("systemextensionsctl", fakemac.Response{Out: "2 extension(s)\n" +
 		"--- com.apple.system_extension.network_extension\n" +
@@ -96,6 +228,10 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	c.scan(now)
 
 	snapshot := c.snapshot()
+	apps := [][3]any{{"Example Editor", "com.example.editor", "3.1.0"}, {"Zeta Tool", "com.example.zeta", "1.2"}}
+	if got := appRows(snapshot); !reflect.DeepEqual(got, apps) {
+		t.Errorf("apps = %q, want %q", got, apps)
+	}
 	if snapshot["pending_updates"] != nil {
 		t.Errorf("pending_updates = %v, want null", snapshot["pending_updates"])
 	}
@@ -104,7 +240,8 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	}
 	want := collectorErrors(
 		"pending_updates", "softwareupdate listed an update whose label, title or version holds a control or invisible character",
-		"management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character")
+		"management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character",
+		"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character")
 	if !reflect.DeepEqual(snapshot["errors"], want) {
 		t.Errorf("errors = %q, want %q", snapshot["errors"], want)
 	}

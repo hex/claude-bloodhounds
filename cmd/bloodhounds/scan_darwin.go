@@ -21,7 +21,12 @@ import (
 
 func scanThisMac(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	now := time.Now().UTC().Truncate(time.Second)
-	return scanCommand(args, env, stdout, stderr, collect.DefaultSources(), now, feeds.DefaultEndpoints())
+	// The Applications folder in the home folder is one of the sources.
+	home, err := homeFolder(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	return scanCommand(args, env, stdout, stderr, collect.DefaultSources(home), now, feeds.DefaultEndpoints())
 }
 
 // scanCommand scans through sources at now, fetching the feeds at endpoints, and prints the summary line.

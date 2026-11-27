@@ -1,13 +1,16 @@
-// ABOUTME: A fake Mac for tests: every command the collectors run is a bash script that answers from files.
-// ABOUTME: Only each command's path changes; its arguments and timeout stay those of collect.DefaultSources.
+// ABOUTME: A fake Mac for tests: every command the collectors run is a bash script that answers from files, its apps are
+// ABOUTME: bundles in a temporary folder, and each listener lsof names is a real process, so its executable can be read.
 
 //go:build darwin
 
 package fakemac
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -42,12 +45,37 @@ const NotLoaded = "Bad request.\nCould not find service \"%s\" in domain for sys
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9]`)
 
+// listenerVariable is set to 1 in the environment of the test binary started again as a listener process.
+const listenerVariable = "BLOODHOUNDS_FAKE_LISTENER"
+
+// mainRan is whether Main runs this test binary, so the binary started again as a listener process waits instead of
+// running the tests.
+var mainRan bool
+
+// Main runs a test package's tests; every package that builds a fake Mac calls it from TestMain. In the test binary
+// started again as a listener process it runs no test: it waits until its stdin closes, which happens when the test
+// stops it or the test binary that started it exits, then exits.
+func Main(m *testing.M) {
+	if os.Getenv(listenerVariable) == "1" {
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			fmt.Fprintf(os.Stderr, "fake listener: cannot read stdin: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	mainRan = true
+	os.Exit(m.Run())
+}
+
 // Mac is a fake Mac rooted in a test's temporary folder. Sources are collect.DefaultSources with each command's path
-// replaced by its script, Homebrew's always present, and the Remote Management flag inside the root, where it is absent.
+// replaced by its script, Homebrew's always present, one Applications folder inside the root, and the Remote Management
+// flag inside the root, where it is absent. Processes are the listener processes it started, in order; each runs until
+// Stop or the end of the test.
 type Mac struct {
-	Root    string
-	Sources collect.Sources
-	t       testing.TB
+	Root      string
+	Sources   collect.Sources
+	Processes []*exec.Cmd
+	t         testing.TB
 }
 
 // Response is what a fake command prints and exits with; Sleep, when set, is how many seconds it waits first.
@@ -65,12 +93,18 @@ func New(t testing.TB) *Mac {
 	if strings.Contains(root, "'") {
 		t.Fatalf("the fake Mac's root %s holds a single quote, which its scripts cannot quote", root)
 	}
-	mac := &Mac{Root: root, Sources: collect.DefaultSources(), t: t}
+	mac := &Mac{Root: root, Sources: collect.DefaultSources(filepath.Join(root, "home")), t: t}
 	mac.Sources.Brew = &run.Tool{Argv: []string{"/opt/homebrew/bin/brew"}, Timeout: 600 * time.Second}
 	for _, named := range mac.Sources.Tools() {
 		named.Tool.Argv = append([]string{mac.script(named.Name)}, named.Tool.Argv[1:]...)
 	}
+	mac.Sources.AppDirs = []string{filepath.Join(root, "Applications")}
+	if err := os.Mkdir(mac.Sources.AppDirs[0], 0o755); err != nil {
+		t.Fatal(err)
+	}
 	mac.Sources.ARDFlag = filepath.Join(root, "RemoteManagement.launchd")
+	t.Cleanup(mac.stopAll)
+	mac.AddApp("Example Editor", "com.example.editor", "3.1.0")
 	mac.Clean()
 	return mac
 }
@@ -136,8 +170,8 @@ func (m *Mac) RespondFixed(name string, response Response) {
 	m.Respond(name, m.ArgsOf(name), response)
 }
 
-// Clean answers as a patched Mac: every setting on, nothing shared, no updates, and Homebrew with two formulae, one cask,
-// nothing outdated and no advisories.
+// Clean answers as a patched Mac: every setting on, nothing shared, no updates, one process outside Apple's folders
+// listening on 127.0.0.1 only, and Homebrew with two formulae, one cask, nothing outdated and no advisories.
 func (m *Mac) Clean() {
 	m.RespondFixed("sw_vers", Response{Out: "ProductName:\t\tmacOS\nProductVersion:\t\t27.0\nBuildVersion:\t\t26A100\n"})
 	m.RespondFixed("softwareupdate", Response{Err: "Software Update Tool\n\nFinding available software\nNo new software available.\n"})
@@ -151,6 +185,7 @@ func (m *Mac) Clean() {
 	for _, label := range []string{"com.openssh.sshd", "com.apple.screensharing", "com.apple.smbd"} {
 		m.Respond("launchctl", "print system/"+label, Response{Err: fmt.Sprintf(NotLoaded, label), Code: 113})
 	}
+	m.Listeners(Listener{Name: "exampled", Address: "127.0.0.1:8080", Kind: OtherProcess})
 	m.Respond("brew", "list --formula --versions", Response{Out: "examplelib 1.0.0\notherlib 2.0.0\n"})
 	m.Respond("brew", "list --cask --versions", Response{Out: "example-cask 4.0\n"})
 	m.Respond("brew", "outdated --json=v2 --greedy", Response{Out: `{"formulae": [], "casks": []}`})
@@ -183,4 +218,116 @@ func (m *Mac) Environment(name, args string) []string {
 		m.t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSuffix(string(text), "\n"), "\n")
+}
+
+// AddApp puts an app bundle in the Applications folder whose Info.plist names its bundle id and short version, as
+// Python's plistlib.dumps writes them.
+func (m *Mac) AddApp(name, bundleID, version string) {
+	escape := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	m.AddBundle(name, []byte(XMLPlist("<dict>\n"+
+		"\t<key>CFBundleIdentifier</key>\n\t<string>"+escape.Replace(bundleID)+"</string>\n"+
+		"\t<key>CFBundleShortVersionString</key>\n\t<string>"+escape.Replace(version)+"</string>\n"+
+		"</dict>")))
+}
+
+// XMLPlist is an XML property list holding body, with the header and footer Python's plistlib.dumps writes.
+func XMLPlist(body string) string {
+	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+		"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
+		"<plist version=\"1.0\">\n" + body + "\n</plist>\n"
+}
+
+// AddBundle puts <name>.app in the Applications folder with infoPlist as its Contents/Info.plist.
+func (m *Mac) AddBundle(name string, infoPlist []byte) {
+	m.t.Helper()
+	contents := filepath.Join(m.Sources.AppDirs[0], name+".app", "Contents")
+	if err := os.MkdirAll(contents, 0o755); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), infoPlist, 0o644); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// ProcessKind is the kind of process behind a fake listener: Apple's /bin/sleep, or this test binary started again,
+// which lives in Go's build folder, outside Apple's folders.
+type ProcessKind int
+
+const (
+	AppleProcess ProcessKind = iota
+	OtherProcess
+)
+
+// Listener is one listener the fake lsof names: a process of Kind, started with Argv0 as its argv[0] when that is set,
+// which lsof calls Name and which listens on Address.
+type Listener struct {
+	Name    string
+	Address string
+	Kind    ProcessKind
+	Argv0   string
+}
+
+// Listeners starts a real process for each row and makes the fake lsof name it under the row's pid, so the scan reads a
+// real executable path for every pid; no process opens a socket.
+func (m *Mac) Listeners(rows ...Listener) {
+	m.t.Helper()
+	if !mainRan {
+		m.t.Fatal("this test package's TestMain does not call fakemac.Main, so its listener processes would run its tests")
+	}
+	var lines []string
+	for _, row := range rows {
+		process := m.start(row)
+		m.Processes = append(m.Processes, process)
+		lines = append(lines, fmt.Sprintf("p%d", process.Process.Pid), "c"+row.Name, "f5", "n"+row.Address)
+	}
+	m.RespondFixed("lsof", Response{Out: strings.Join(lines, "\n") + "\n"})
+}
+
+func (m *Mac) start(row Listener) *exec.Cmd {
+	m.t.Helper()
+	var process *exec.Cmd
+	switch row.Kind {
+	case AppleProcess:
+		process = &exec.Cmd{Path: "/bin/sleep", Args: []string{"/bin/sleep", "600"}, Env: []string{}}
+	case OtherProcess:
+		binary, err := os.Executable()
+		if err != nil {
+			m.t.Fatalf("cannot find this test binary to start it as a listener process: %v", err)
+		}
+		process = &exec.Cmd{Path: binary, Args: []string{binary}, Env: []string{listenerVariable + "=1"}}
+		// The process waits on this pipe; Wait closes it, and so does the end of this test binary.
+		if _, err := process.StdinPipe(); err != nil {
+			m.t.Fatal(err)
+		}
+	default:
+		m.t.Fatalf("unknown listener process kind %d", row.Kind)
+	}
+	if row.Argv0 != "" {
+		process.Args[0] = row.Argv0
+	}
+	if err := process.Start(); err != nil {
+		m.t.Fatalf("cannot start the listener process %s: %v", process.Path, err)
+	}
+	return process
+}
+
+// Stop kills a listener process and waits for it, so its pid names no process.
+func (m *Mac) Stop(process *exec.Cmd) {
+	m.t.Helper()
+	if err := process.Process.Kill(); err != nil {
+		m.t.Fatalf("cannot kill the listener process %d: %v", process.Process.Pid, err)
+	}
+	// A killed process ends with an *exec.ExitError; Wait reaps it.
+	var killed *exec.ExitError
+	if err := process.Wait(); err != nil && !errors.As(err, &killed) {
+		m.t.Fatalf("cannot wait for the listener process %d: %v", process.Process.Pid, err)
+	}
+}
+
+func (m *Mac) stopAll() {
+	for _, process := range m.Processes {
+		if process.ProcessState == nil {
+			m.Stop(process)
+		}
+	}
 }

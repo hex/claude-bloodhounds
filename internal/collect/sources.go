@@ -8,8 +8,8 @@ import (
 	"claude-bloodhounds/internal/run"
 )
 
-// Sources are the commands the collectors run and the file Remote Management leaves. Brew is nil when Homebrew is not
-// installed.
+// Sources are the commands the collectors run, the folders whose apps they list, and the file Remote Management leaves.
+// Brew is nil when Homebrew is not installed.
 type Sources struct {
 	SwVers           run.Tool
 	SoftwareUpdate   run.Tool
@@ -21,7 +21,9 @@ type Sources struct {
 	Profiles         run.Tool
 	SystemExtensions run.Tool
 	Launchctl        run.Tool
+	Lsof             run.Tool
 	Brew             *run.Tool
+	AppDirs          []string
 	ARDFlag          string
 }
 
@@ -44,6 +46,7 @@ func (s *Sources) Tools() []NamedTool {
 		{"profiles", &s.Profiles},
 		{"systemextensionsctl", &s.SystemExtensions},
 		{"launchctl", &s.Launchctl},
+		{"lsof", &s.Lsof},
 	}
 	if s.Brew != nil {
 		tools = append(tools, NamedTool{"brew", s.Brew})
