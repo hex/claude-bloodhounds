@@ -42,7 +42,7 @@ func TestNewEntriesSinceTheLastScanWithPossibleMatches(t *testing.T) {
 	t.Parallel()
 	c := newFeedCase(t)
 	c.mac.AddApp("Widget Viewer", "com.widgetco.viewer", "9.0")
-	c.fixtures.kev(
+	c.fixtures.KEV(
 		kevEntry("CVE-2099-0401", "WidgetCo", "Widget Viewer", "2026-11-19"),
 		kevEntry("CVE-2099-0402", "Nobody", "Nothing Here", "2026-11-14"),
 		kevEntry("CVE-2099-0403", "Examplelib Project", "examplelib", "2026-11-01"),
@@ -67,7 +67,7 @@ func TestNewEntriesSinceTheLastScanWithPossibleMatches(t *testing.T) {
 		t.Errorf("report lacks %q:\n%s", want, report)
 	}
 
-	c.fixtures.kev(
+	c.fixtures.KEV(
 		kevEntry("CVE-2099-0401", "WidgetCo", "Widget Viewer", "2026-11-19"),
 		kevEntry("CVE-2099-0404", "Othersoft", "examplelib", "2026-11-19"),
 		kevEntry("CVE-2099-0405", "Othersoft", "Other", "2026-11-21"),
@@ -94,7 +94,7 @@ func TestAPossibleMatchNeedsADistinctiveWholeWordAndAnAppleEntrySoftwareForThisM
 	c.mac.AddApp("Pages", "com.apple.iWork.Pages", "14.0")
 	c.mac.AddApp("Numbers Helper", "com.example.numbers", "1.0")
 	appleSoftware := "macOS, Safari, WebKit or Xcode (compare with this Mac's macOS version, its apps and pending updates)"
-	c.fixtures.kev(
+	c.fixtures.KEV(
 		kevEntry("CVE-2099-0421", "Drupal", "Core", "2026-11-19"),
 		kevEntry("CVE-2099-0422", "WidgetCo", "Viewer Server", "2026-11-19"),
 		kevEntry("CVE-2099-0423", "Apple", "Multiple Products", "2026-11-19"),
@@ -132,7 +132,7 @@ func TestAPossibleMatchNeedsADistinctiveWholeWordAndAnAppleEntrySoftwareForThisM
 func TestAnEntryDatedAfterTodayDoesNotHideTheEntriesAddedBeforeIt(t *testing.T) {
 	t.Parallel()
 	c := newFeedCase(t)
-	c.fixtures.kev(
+	c.fixtures.KEV(
 		kevEntry("CVE-2099-0411", "Nobody", "Nothing Here", "2026-11-19"),
 		kevEntry("CVE-2099-0412", "Nobody", "Nothing Here", "2026-12-25"),
 	)
@@ -141,7 +141,7 @@ func TestAnEntryDatedAfterTodayDoesNotHideTheEntriesAddedBeforeIt(t *testing.T) 
 		t.Errorf("first new_kev = %q, want %q", got, want)
 	}
 
-	c.fixtures.kev(
+	c.fixtures.KEV(
 		kevEntry("CVE-2099-0411", "Nobody", "Nothing Here", "2026-11-19"),
 		kevEntry("CVE-2099-0412", "Nobody", "Nothing Here", "2026-12-25"),
 		kevEntry("CVE-2099-0413", "Nobody", "Nothing Here", "2026-11-21"),

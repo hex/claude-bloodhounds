@@ -20,7 +20,8 @@ func fence(text string) []string {
 	return []string{ticks + "text", text, ticks}
 }
 
-func cell(text string) string {
+// Cell is text fit for a Markdown table cell: its pipes escaped and its newlines made spaces.
+func Cell(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "|", "\\|"), "\n", " ")
 }
 

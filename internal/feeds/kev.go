@@ -16,8 +16,8 @@ import (
 // kevMaxAge is how old a cached catalog may be before a scan fetches the catalog again.
 const kevMaxAge = 20 * time.Hour
 
-// cveID is a CVE id in ASCII digits, with nothing after it.
-var cveID = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
+// CVEID is a CVE id in ASCII digits, with nothing after it.
+var CVEID = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 
 // datePattern is a date written as yyyy-mm-dd in ASCII digits. Python's pattern took any script's digits in the year,
 // and in a day's second digit after a 1 or a 2; CISA writes ASCII.
@@ -106,7 +106,7 @@ func parseKEV(doc any) (Catalog, error) {
 			return Catalog{}, refused("KEV entry %d is not an object", index)
 		}
 		cve, isText := entry["cveID"].(string)
-		if !isText || !cveID.MatchString(cve) {
+		if !isText || !CVEID.MatchString(cve) {
 			return Catalog{}, refused("KEV entry %d has an invalid cveID", index)
 		}
 		added, isText := entry["dateAdded"].(string)
@@ -158,7 +158,7 @@ func kevCache(fields map[string]any) (Catalog, error) {
 	}
 	for _, item := range list {
 		cve, isText := item.(string)
-		if !isText || !cveID.MatchString(cve) {
+		if !isText || !CVEID.MatchString(cve) {
 			return Catalog{}, refused("it has an invalid left_out list")
 		}
 		catalog.LeftOut = append(catalog.LeftOut, cve)

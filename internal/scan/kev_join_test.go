@@ -19,11 +19,11 @@ const fence = "```"
 // in KEV by its id, one by an alias, and one in neither.
 func newKEVJoinCase(t *testing.T) *scanCase {
 	c := newFeedCase(t)
-	c.fixtures.kev(
+	c.fixtures.KEV(
 		kevEntry("CVE-2099-0001", "Examplesoft", "Examplelib", "2026-11-01"),
 		kevEntry("CVE-2099-0002", "Othersoft", "Otherlib", "2026-11-01"),
 	)
-	c.fixtures.epss(map[string]float64{"CVE-2099-0001": 0.42, "CVE-2099-0003": 0.07})
+	c.fixtures.EPSS(map[string]float64{"CVE-2099-0001": 0.42, "CVE-2099-0003": 0.07})
 	byAlias := fakemac.Vuln("OSV-2099-7", "MEDIUM")
 	byAlias["aliases"] = []any{"GHSA-aaaa-bbbb-cccc", "CVE-2099-0002"}
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{

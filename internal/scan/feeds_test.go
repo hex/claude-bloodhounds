@@ -25,7 +25,7 @@ import (
 // newKEVOutageCase is KevOutageTest's setUp: one KEV entry, and one formula whose advisory it lists.
 func newKEVOutageCase(t *testing.T) *scanCase {
 	c := newFeedCase(t)
-	c.fixtures.kev(kevEntry("CVE-2099-0301", "Examplesoft", "Examplelib", "2026-11-01"))
+	c.fixtures.KEV(kevEntry("CVE-2099-0301", "Examplesoft", "Examplelib", "2026-11-01"))
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
 		fakemac.Formula("examplelib", "1.0.0", fakemac.Vuln("CVE-2099-0301", "LOW")),
 	}})
@@ -93,7 +93,7 @@ func TestACatalogWithAnImpossibleDateOrNoEntriesIsRejectedAndTheCacheKept(t *tes
 			"every KEV entry holds a control or invisible character"},
 	}
 	for _, r := range rejected {
-		c.fixtures.kev(r.entries...)
+		c.fixtures.KEV(r.entries...)
 
 		doc := c.scan(now.Add(r.hours * time.Hour))
 
@@ -125,7 +125,7 @@ func TestAnEntryWhoseTextHidesCharactersIsLeftOutAndNamed(t *testing.T) {
 		entries = append(entries, entry)
 	}
 	c := newKEVOutageCase(t)
-	c.fixtures.kev(entries...)
+	c.fixtures.KEV(entries...)
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{fakemac.Formula("examplelib", "1.0.0",
 		fakemac.Vuln("CVE-2099-0301", "LOW"), fakemac.Vuln("CVE-2099-1000", "LOW"))}})
 
@@ -157,7 +157,7 @@ func TestAnEntryWhoseTextHidesCharactersIsLeftOutAndNamed(t *testing.T) {
 			t.Errorf("%s: report lacks %q:\n%s", name, want, scan.report)
 		}
 	}
-	if got := c.fixtures.requested(); !reflect.DeepEqual(got, []string{"/kev", "/epss", "/zero-wire", "/epss"}) {
+	if got := c.fixtures.Requested(); !reflect.DeepEqual(got, []string{"/kev", "/epss", "/zero-wire", "/epss"}) {
 		t.Errorf("requests = %q, want one each for KEV, EPSS and Zero Wire, then the KEV and Zero Wire caches and EPSS again", got)
 	}
 }
@@ -170,7 +170,7 @@ func TestACacheYoungerThan20HoursIsNotFetchedAgain(t *testing.T) {
 	c.scan(now.Add(21 * time.Hour))
 
 	var kev []string
-	for _, path := range c.fixtures.requested() {
+	for _, path := range c.fixtures.Requested() {
 		if strings.HasPrefix(path, "/kev") {
 			kev = append(kev, path)
 		}
@@ -225,7 +225,7 @@ func with(fields map[string]any, key string, value any) map[string]any {
 func TestAMalformedCacheCountsAsNone(t *testing.T) {
 	t.Parallel()
 	c := newKEVOutageCase(t)
-	c.fixtures.epss(map[string]float64{"CVE-2099-0301": 0.25})
+	c.fixtures.EPSS(map[string]float64{"CVE-2099-0301": 0.25})
 	c.scan(now)
 	var kev map[string]any
 	if err := json.Unmarshal([]byte(c.read("kev.json")), &kev); err != nil {
@@ -285,9 +285,9 @@ func TestEPSSScoresThatAreNotNumbersFrom0To1FallBackToTheCache(t *testing.T) {
 		t.Run(bad[:min(len(bad), 12)], func(t *testing.T) {
 			t.Parallel()
 			c := newKEVOutageCase(t)
-			c.fixtures.epss(map[string]float64{"CVE-2099-0301": 0.25})
+			c.fixtures.EPSS(map[string]float64{"CVE-2099-0301": 0.25})
 			c.scan(now)
-			c.fixtures.respond("/epss", `{"status": "OK", "data": [{"cve": "CVE-2099-0301", "epss": `+bad+`, "percentile": "0.5"}]}`)
+			c.fixtures.Respond("/epss", `{"status": "OK", "data": [{"cve": "CVE-2099-0301", "epss": `+bad+`, "percentile": "0.5"}]}`)
 
 			doc := c.scan(now.Add(time.Hour))
 

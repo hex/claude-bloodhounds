@@ -78,7 +78,7 @@ func parseEPSS(doc any) (map[string]float64, error) {
 			return nil, refused("an EPSS row lacks a cve or an epss")
 		}
 		id, isText := cve.(string)
-		if !isText || !cveID.MatchString(id) {
+		if !isText || !CVEID.MatchString(id) {
 			return nil, refused("an EPSS row has an invalid cve")
 		}
 		score, err := epssScore(value)

@@ -47,6 +47,15 @@ func TestADecisionIsOneLineOfJSON(t *testing.T) {
 	}
 }
 
+// Python reads the hook's stdin as text in the locale's encoding, UTF-8 where Claude Code runs, and refuses a byte that
+// is not UTF-8 there, as input that is not JSON; Go's decoder would read it as U+FFFD and judge the command.
+func TestHookInputThatIsNotUTF8IsRefused(t *testing.T) {
+	want := outcome{1, "", "bloodhounds guard: the hook input is not JSON: cannot decode byte 0xff in position 65 as UTF-8\n"}
+	if got := hook(`{"tool_name": "Bash", "tool_input": {"command": "csrutil disable ` + "\xff\"}}"); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("stdout is closed") }

@@ -66,7 +66,7 @@ func TestNewFindingsAndKEVEntriesAreCountedWithTheirIDs(t *testing.T) {
 		fakemac.Vuln("CVE-2099-0502", "HIGH", "1.0.1"), fakemac.Vuln("CVE-2099-0503", "LOW"))}})
 	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: outdatedJSON(t,
 		outdatedFormula("examplelib", "1.0.0", "1.0.3", false))})
-	c.fixtures.kev(kevEntry("CVE-2099-0501", "Examplesoft", "examplelib", "2026-11-19"))
+	c.fixtures.KEV(kevEntry("CVE-2099-0501", "Examplesoft", "examplelib", "2026-11-19"))
 	c.scan(now)
 
 	got := c.note(now.Add(time.Hour))
@@ -226,7 +226,7 @@ func TestAdvisoryTextNeverReachesTheStatus(t *testing.T) {
 	c := newFeedCase(t)
 	entry := kevEntry("CVE-2099-0601", "Examplesoft", "examplelib", "2026-11-19")
 	entry["vulnerabilityName"], entry["shortDescription"] = injection, injection
-	c.fixtures.kev(entry)
+	c.fixtures.KEV(entry)
 	advisory := fakemac.Vuln("CVE-2099-0602", "HIGH", "1.0.1")
 	advisory["summary"] = injection
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{fakemac.Formula("examplelib", "1.0.0", advisory)}})

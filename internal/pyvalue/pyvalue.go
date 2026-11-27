@@ -29,6 +29,15 @@ func Strip(text string) string {
 	return strings.TrimFunc(text, IsSpace)
 }
 
+// FloorDivide is a // b rounded toward minus infinity, as Python's // rounds, for b > 0.
+func FloorDivide(a, b int64) int64 {
+	quotient := a / b
+	if a%b < 0 {
+		quotient--
+	}
+	return quotient
+}
+
 // Float writes x as Python's repr does: the shortest digits that read back as x, with ".0" on a whole number, exponent
 // form below 1e-4 or from 1e16 up, and nan, inf and -inf for the values that are not finite.
 func Float(x float64) string {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"claude-bloodhounds/internal/brief"
 	"claude-bloodhounds/internal/guard"
 	"claude-bloodhounds/internal/status"
 	"claude-bloodhounds/internal/store"
@@ -52,6 +53,8 @@ func run(args []string, env map[string]string, stdin io.Reader, stdout, stderr i
 		return scanThisMac(args[1:], env, stdout, stderr)
 	case "status":
 		return statusCommand(args[1:], env, stdout, stderr, utcNow())
+	case "brief":
+		return briefCommand(args[1:], env, stdout, stderr, utcNow())
 	case "suppress":
 		return suppressCommand(args[1:], env, stdout, stderr, utcNow())
 	}
@@ -79,6 +82,26 @@ func statusCommand(args []string, env map[string]string, stdout, stderr io.Write
 		return failure(err, stderr)
 	}
 	if err := status.Print(dataDir, now, home, stdout); err != nil {
+		return failure(err, stderr)
+	}
+	return 0
+}
+
+// briefCommand prints the brief of the last scan at now: Markdown, or with --json the JSON the pane reads. It never
+// scans.
+func briefCommand(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time) int {
+	if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
+		return failure(&store.UsageError{Message: usage}, stderr)
+	}
+	dataDir, err := store.DataDir(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	home, err := homeFolder(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	if err := brief.Print(dataDir, len(args) == 1, now, home, stdout); err != nil {
 		return failure(err, stderr)
 	}
 	return 0

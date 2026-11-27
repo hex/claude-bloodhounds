@@ -21,7 +21,7 @@ import (
 func TestTheCacheKeepsSlugTitleCVEsTagsAndReviewDateAndNoProse(t *testing.T) {
 	t.Parallel()
 	c := newFeedCase(t)
-	c.fixtures.zeroWire(
+	c.fixtures.ZeroWire(
 		briefing("nginx2root", "nginx2root: nginx memory corruption", []string{"CVE-2099-0701", "CVE-2099-0702"},
 			[]string{"nginx", "RCE"}, ""),
 		briefing("emudhra-certificate-compromise", "eMudhra certificate compromise", []string{}, []string{"Certificates"},
@@ -87,7 +87,7 @@ func TestAFeedWithOneBadBriefingIsRejectedAndTheCacheKept(t *testing.T) {
 		{good, "Zero Wire item 1 (good-one) repeats a slug"},
 	}
 	for i, r := range rejected {
-		c.fixtures.zeroWire(r.item, good)
+		c.fixtures.ZeroWire(r.item, good)
 
 		doc := c.scan(now.Add(time.Duration(21+i) * time.Hour))
 
@@ -101,7 +101,7 @@ func TestAFeedWithOneBadBriefingIsRejectedAndTheCacheKept(t *testing.T) {
 			t.Errorf("report lacks %q:\n%s", line, c.read("report.md"))
 		}
 	}
-	c.fixtures.zeroWire()
+	c.fixtures.ZeroWire()
 	doc := c.scan(now.Add(40 * time.Hour))
 	if got, want := text(doc.ZeroWire.Error), "the Zero Wire feed has no briefings"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
@@ -110,12 +110,12 @@ func TestAFeedWithOneBadBriefingIsRejectedAndTheCacheKept(t *testing.T) {
 	for n := range 201 {
 		many = append(many, briefing(fmt.Sprintf("item-%d", n), "Item", []string{}, []string{"Example"}, ""))
 	}
-	c.fixtures.zeroWire(many...)
+	c.fixtures.ZeroWire(many...)
 	doc = c.scan(now.Add(41 * time.Hour))
 	if got, want := text(doc.ZeroWire.Error), "the Zero Wire feed has more than 200 briefings"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
 	}
-	c.fixtures.respond("/zero-wire", strings.Repeat("[", 100000))
+	c.fixtures.Respond("/zero-wire", strings.Repeat("[", 100000))
 	doc = c.scan(now.Add(42 * time.Hour))
 	if prefix := "https://feeds.example/zero-wire sent invalid JSON: "; doc.ZeroWire.Status != "stale" ||
 		!strings.HasPrefix(text(doc.ZeroWire.Error), prefix) {
@@ -126,7 +126,7 @@ func TestAFeedWithOneBadBriefingIsRejectedAndTheCacheKept(t *testing.T) {
 func TestAMalformedZeroWireCacheCountsAsNone(t *testing.T) {
 	t.Parallel()
 	c := newFeedCase(t)
-	c.fixtures.zeroWire(briefing("good-one", "Good one", []string{}, []string{"Example"}, ""))
+	c.fixtures.ZeroWire(briefing("good-one", "Good one", []string{}, []string{"Example"}, ""))
 	c.scan(now)
 	var cache map[string]any
 	if err := json.Unmarshal([]byte(c.read("zero_wire.json")), &cache); err != nil {
@@ -168,7 +168,7 @@ func TestAZeroWireCacheYoungerThan20HoursIsNotRefetched(t *testing.T) {
 		t.Errorf("fetched_at at 19 h and 21 h = %q, want 2026-11-20T09:00:00Z, 2026-11-21T06:00:00Z", got)
 	}
 	var fetched []string
-	for _, path := range c.fixtures.requested() {
+	for _, path := range c.fixtures.Requested() {
 		if strings.HasPrefix(path, "/zero-wire") {
 			fetched = append(fetched, path)
 		}
@@ -216,7 +216,7 @@ func newZeroWireStudyCase(t *testing.T) *scanCase {
 		fakemac.Formula("examplelib", "1.0.0", fakemac.Vuln("CVE-2099-0711", "HIGH", "1.0.1"), fakemac.Vuln("CVE-2099-0712", "LOW")),
 		fakemac.Formula("php", "8.4.0"),
 	}})
-	c.fixtures.zeroWire(
+	c.fixtures.ZeroWire(
 		briefing("examplelib-flaw", "Examplelib flaw", []string{"CVE-2099-0711"}, []string{"RCE"}, ""),
 		briefing("widget-flaw", "Widget flaw", []string{}, []string{"Widget", "Memory corruption"}, ""),
 		briefing("gateway-flaw", "Gateway flaw", []string{"CVE-2099-0799"}, []string{"Gateway", "Session", "Use-after-free"}, ""),
@@ -293,7 +293,7 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 		formulae = append(formulae, fakemac.Formula(name, "1.0.0"))
 	}
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: formulae})
-	c.fixtures.zeroWire(
+	c.fixtures.ZeroWire(
 		briefing("pam-flaw", "PAM flaw", []string{}, []string{"PAM", "SSH"}, ""),
 		briefing("ruby-flaw", "Ruby flaw", []string{}, []string{"Build", "Ruby"}, ""),
 		briefing("openssl-flaw", "OpenSSL flaw", []string{}, []string{"OpenSSL"}, ""),
@@ -322,7 +322,7 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 func TestAFindingNamesEachBriefingSharingItsCVEOnceEvenWhenCarried(t *testing.T) {
 	t.Parallel()
 	c := newZeroWireStudyCase(t)
-	c.fixtures.zeroWire(
+	c.fixtures.ZeroWire(
 		briefing("examplelib-flaw", "Examplelib flaw", []string{"CVE-2099-0711"}, []string{"RCE"}, ""),
 		briefing("examplelib-exploited", "Examplelib exploited", []string{"CVE-2099-0711", "CVE-2099-0797"}, []string{"RCE"}, ""),
 	)

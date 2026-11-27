@@ -24,7 +24,6 @@ var (
 	vulnID         = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]{1,64}$`)
 	fixCommit      = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	fixedVersion   = regexp.MustCompile(`^v?[0-9][0-9A-Za-z]*(?:[._+~-][0-9A-Za-z]+){0,15}$`)
-	cveID          = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
 
 const (
@@ -368,7 +367,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 		}
 	}
 	for _, name := range append([]any{id}, aliases...) {
-		if text, isText := name.(string); isText && cveID.MatchString(text) && !slices.Contains(advisory.CVEs, text) {
+		if text, isText := name.(string); isText && feeds.CVEID.MatchString(text) && !slices.Contains(advisory.CVEs, text) {
 			advisory.CVEs = append(advisory.CVEs, text)
 		}
 	}

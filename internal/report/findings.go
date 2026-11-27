@@ -13,9 +13,9 @@ import (
 	"claude-bloodhounds/internal/feeds"
 )
 
-// byFormula groups brew advisory findings by formula. Findings arrive ranked, so each group starts with its worst and
+// ByFormula groups brew advisory findings by formula. Findings arrive ranked, so each group starts with its worst and
 // the groups come in the order of their worst finding.
-func byFormula(findings []analyze.Finding) [][]analyze.Finding {
+func ByFormula(findings []analyze.Finding) [][]analyze.Finding {
 	var groups [][]analyze.Finding
 	at := map[string]int{}
 	for _, item := range findings {
@@ -101,7 +101,7 @@ func formulaFix(group []analyze.Finding) string {
 }
 
 func homebrewAdvisories(findings []analyze.Finding) []string {
-	groups := byFormula(findings)
+	groups := ByFormula(findings)
 	if len(groups) == 0 {
 		return nil
 	}
@@ -117,8 +117,8 @@ func homebrewAdvisories(findings []analyze.Finding) []string {
 			}
 			inKEV = inKEV || item.KEV
 		}
-		lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s |", group[0].Formula.Name, cell(group[0].Formula.Version),
-			severityCounts(group), epssText(highest), yes(inKEV), cell(formulaFix(group))))
+		lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s |", group[0].Formula.Name, Cell(group[0].Formula.Version),
+			severityCounts(group), epssText(highest), yes(inKEV), Cell(formulaFix(group))))
 	}
 	lines = append(lines, "")
 	for _, group := range groups {
@@ -140,15 +140,15 @@ func newRows(fresh []analyze.Finding) []string {
 			advisories = append(advisories, item)
 			continue
 		}
-		rows = append(rows, fmt.Sprintf("| %s | %s | `%s` |", item.Severity, cell(item.Title), item.Fingerprint))
+		rows = append(rows, fmt.Sprintf("| %s | %s | `%s` |", item.Severity, Cell(item.Title), item.Fingerprint))
 	}
-	for _, group := range byFormula(advisories) {
+	for _, group := range ByFormula(advisories) {
 		count := "1 new advisory"
 		if len(group) > 1 {
 			count = fmt.Sprintf("%d new advisories", len(group))
 		}
 		rows = append(rows, fmt.Sprintf("| %s | %s %s: %s | under Homebrew advisories |", group[0].Severity,
-			group[0].Formula.Name, cell(group[0].Formula.Version), count))
+			group[0].Formula.Name, Cell(group[0].Formula.Version), count))
 	}
 	return rows
 }

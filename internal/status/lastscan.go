@@ -56,7 +56,7 @@ func readScan(path string, state *store.State) (lastScan, error) {
 		return lastScan{}, err
 	}
 	for i := range scan.doc.NewKEV {
-		value, present := lookup(scan.fields, "new_kev", i, "possible_match")
+		value, present := store.Lookup(scan.fields, "new_kev", i, "possible_match")
 		if !present {
 			return lastScan{}, scan.missing("new_kev", i, "possible_match")
 		}
@@ -79,7 +79,7 @@ func (s lastScan) checkNoteFields() error {
 		if !pytruth.Of(s.possibleMatch[i]) {
 			continue
 		}
-		id, present := lookup(s.fields, "new_kev", i, "cveID")
+		id, present := store.Lookup(s.fields, "new_kev", i, "cveID")
 		if !present || (id == nil && matched < listedKEVMatches) {
 			return s.missing("new_kev", i, "cveID")
 		}
@@ -99,7 +99,7 @@ func (s lastScan) checkNoteFields() error {
 			if err := s.need("findings", i, "formula", "name"); err != nil {
 				return err
 			}
-			if _, present := lookup(s.fields, "findings", i, "formula", "upgrade"); !present {
+			if _, present := store.Lookup(s.fields, "findings", i, "formula", "upgrade"); !present {
 				return s.missing("findings", i, "formula", "upgrade")
 			}
 		case "listener":
@@ -121,7 +121,7 @@ func (s lastScan) checkNoteFields() error {
 
 // need refuses a field that is absent or null.
 func (s lastScan) need(steps ...any) error {
-	if value, present := lookup(s.fields, steps...); !present || value == nil {
+	if value, present := store.Lookup(s.fields, steps...); !present || value == nil {
 		return s.missing(steps...)
 	}
 	return nil
@@ -141,32 +141,4 @@ func (s lastScan) missing(steps ...any) error {
 		}
 	}
 	return &store.DataError{Message: fmt.Sprintf("bloodhounds: %s has no %s", s.path, where.String())}
-}
-
-// lookup follows steps, keys of objects and indexes of arrays, from root, and reports whether the last step is there,
-// null included. A step through anything else, null among them, is not there.
-func lookup(root any, steps ...any) (any, bool) {
-	value := root
-	for _, step := range steps {
-		switch key := step.(type) {
-		case string:
-			object, isObject := value.(map[string]any)
-			if !isObject {
-				return nil, false
-			}
-			var present bool
-			if value, present = object[key]; !present {
-				return nil, false
-			}
-		case int:
-			array, isArray := value.([]any)
-			if !isArray || key >= len(array) {
-				return nil, false
-			}
-			value = array[key]
-		default:
-			panic(fmt.Sprintf("a lookup step of Go type %T", step))
-		}
-	}
-	return value, true
 }

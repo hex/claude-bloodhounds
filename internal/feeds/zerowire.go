@@ -108,7 +108,7 @@ func parseZeroWire(doc any) ([]Briefing, error) {
 		cves := []string{}
 		for _, value := range rawCVEs {
 			cve, isText := value.(string)
-			if !isText || !cveID.MatchString(cve) {
+			if !isText || !CVEID.MatchString(cve) {
 				return nil, refused("%s has an invalid CVE id", name)
 			}
 			cves = append(cves, cve)

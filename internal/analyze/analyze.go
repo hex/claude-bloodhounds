@@ -131,8 +131,8 @@ func (c *Counts) add(severity string) {
 	}
 }
 
-// rankOrder orders findings worst first: by severity, then KEV entries first, then higher EPSS, then fingerprint.
-func rankOrder(a, b Finding) int {
+// RankOrder orders findings worst first: by severity, then KEV entries first, then higher EPSS, then fingerprint.
+func RankOrder(a, b Finding) int {
 	epss := func(f Finding) float64 {
 		if f.EPSS == nil {
 			return -1
@@ -214,7 +214,7 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 		found[i].ZeroWire = []string{}
 	}
 	resolved := markStatus(found, previous, suppressions, now)
-	slices.SortFunc(found, rankOrder)
+	slices.SortFunc(found, RankOrder)
 	newKEV, watermark := kevStudy(kev, previous, snap, now)
 	zeroWireState := ZeroWireState{Status: zeroWire.State(), FetchedAt: zeroWire.FetchedAt(),
 		AgeHours: hoursSince(now, zeroWire.FetchedAt()), Error: zeroWire.FetchError(),

@@ -34,8 +34,8 @@ func keyPaths(prefix string, value any, paths map[string]bool) {
 func TestFindingsJSONHoldsTheKeysThePythonWrote(t *testing.T) {
 	t.Parallel()
 	c := newZeroWireStudyCase(t)
-	c.fixtures.kev(kevEntry("CVE-2099-0711", "Examplesoft", "Examplelib", "2026-11-19"))
-	c.fixtures.epss(map[string]float64{"CVE-2099-0711": 0.5})
+	c.fixtures.KEV(kevEntry("CVE-2099-0711", "Examplesoft", "Examplelib", "2026-11-19"))
+	c.fixtures.EPSS(map[string]float64{"CVE-2099-0711": 0.5})
 	paths := map[string]bool{}
 	c.scan(now)
 	keyPaths("", c.findingsJSON(), paths)

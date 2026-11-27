@@ -216,7 +216,7 @@ func machineState(snap snapshot.Snapshot) []string {
 	rows = append(rows, row{"Homebrew", homebrew})
 	lines := []string{"## Machine state", "", "| Check | State |", "| --- | --- |"}
 	for _, r := range rows {
-		lines = append(lines, fmt.Sprintf("| %s | %s |", cell(r.name), cell(r.state)))
+		lines = append(lines, fmt.Sprintf("| %s | %s |", Cell(r.name), Cell(r.state)))
 	}
 	return append(lines, "")
 }
