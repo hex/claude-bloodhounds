@@ -42,6 +42,46 @@ ten times. It checks that:
 It prints counts and the names of failed checks only, never machine data, and removes the temp
 folder. It needs the network and takes two to three minutes. It never installs the schedule.
 
+## Go tests
+
+```bash
+go test ./...
+```
+
+It runs the Go build's tests in under two minutes. They open no sockets: the feeds answer from
+fixture files through the HTTP client's transport, and the collectors run against a fake Mac whose
+commands are scripts that answer from files. The scan and command-line tests build only on macOS.
+Each Python test but `test_schedule.py` and `e2e.sh` has a Go successor, listed below.
+
+| Python test | Go successor |
+| --- | --- |
+| `test_kev_join.py` | `internal/scan/kev_join_test.go` |
+| `test_collectors.py` | `internal/scan/collectors_test.go`, and the Homebrew cases in `internal/scan/brew_test.go` |
+| `test_diff.py` | `internal/scan/diff_test.go`, and the suppression cases in `cmd/bloodhounds/suppress_darwin_test.go` |
+| `test_feeds.py` | The `KevOutageTest` cases in `internal/scan/feeds_test.go`, the `KevStudyTest` cases in `internal/scan/kev_study_test.go` |
+| `test_zero_wire.py` | `internal/scan/zero_wire_test.go`, the brief case in `internal/scan/brief_test.go` and the session-start case in `internal/scan/status_test.go` |
+| `test_lock.py` | `TestASecondScanExits3WhileTheFirstRuns` in `cmd/bloodhounds/scan_darwin_test.go` |
+| `test_status.py` | The session-start notes in `internal/scan/status_test.go`, which adds `TestNewKEVEntriesAreUnknownWhileTheCatalogIsUnavailable`. The command line in `cmd/bloodhounds/status_darwin_test.go` and `commandline_darwin_test.go`, the data folder check in `internal/store/datadir_darwin_test.go`, the scan's schema refusal in `internal/scan/order_test.go`, and package versions in `internal/scan/brew_test.go` |
+| `test_guard.py` | `cmd/bloodhounds/guard_test.go` and `internal/guard/guard_test.go`, and the 256 KB timing case in `internal/guard/processtime_unix_test.go` |
+| `test_brief.py` | `internal/scan/brief_test.go`, and the command-line and suppression cases in `cmd/bloodhounds/brief_darwin_test.go` |
+| `test_band.py` | `internal/brief/band_test.go`, which reads `mods/bloodhounds-band/hooks/report.ts` as the Python test does |
+| `test_schedule.py` | None yet. The Go `schedule` and its tests come in phase 5 of the port. |
+| `e2e.sh` | None yet: deferred to phase 5 of the port. |
+
+## Re-render check
+
+```bash
+BLOODHOUNDS_RERENDER_DIR=<folder> go test -tags rerender ./internal/report/
+```
+
+It renders `report.md` with the Go code from the `snapshot.json` and `findings.json` of one scan the
+Python version ran, and compares the result byte for byte with that scan's `report.md`. `<folder>`
+holds those three files. Copy them from the data folder while no scan runs, and keep them out of the
+repository: they list this Mac's apps, ports and packages. The test fails when the variable is not
+set, when a file is missing, and when `findings.json` is of another scan than `snapshot.json`. On a
+difference it prints the first line that differs, never the whole report. Plain `go test ./...`
+leaves it out. Delete the copies after the check.
+
 ## Plugin validation
 
 `claude plugin validate .` fails on the plugin's name, because Claude Code reserves the `claude-`

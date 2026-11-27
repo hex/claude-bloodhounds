@@ -4,6 +4,34 @@ Notable changes to claude-bloodhounds, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow
 `YYYY.M.BUILD`, and `BUILD` resets each month.
 
+## Unreleased (Go build)
+
+`bloodhounds` rewritten in Go. The hooks and skills still run the Python version until the Go build replaces it. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
+
+### Changed
+- A scan writes `snapshot.json`, then `report.md`, then `findings.json`, only after it has fetched the feeds and analyzed the result. A scan that stops before then leaves the last scan's three files as they were, where the Python version had already replaced `snapshot.json`. The scan reads `suppressions.json` before it runs any command, so a malformed file stops it at once.
+- `suppress` waits while another `suppress` writes `suppressions.json`, so two at once keep both rules. It takes that lock on a new file in the data folder, `suppressions.lock`.
+- The session-start note reads "New KEV entries: unknown", not "none", when the KEV catalog is unavailable.
+- The scan reads an app's Info.plist as macOS does. It now lists an app whose Info.plist holds a control character or a Latin-1 byte in a value the scan does not use, or bytes after `</plist>`. It names in the `unreadable Info.plist in:` error an app whose Info.plist holds text between elements, an integer with spaces around it or one that does not fit in 64 bits, or a date or an array as the bundle id or version.
+- The check for hidden characters follows Unicode 17, so a character added in a recent Unicode version, such as a newer emoji, no longer counts as unassigned. It also rejects `U+FFFD`, the replacement character.
+- A feed fetch gives the DNS lookup and the connection attempts 30 s in all, spread over the host's addresses. The Python version gave each address 30 s to connect and put no limit on the lookup. Each read or write still has 30 s, and a slow download that keeps arriving still finishes.
+- `suppress` and the scan refuse a `suppressions.json` that holds half of a UTF-16 surrogate pair as a `\u` escape, and exit 1. The Python version wrote one when `--reason` came in bytes that are not UTF-8. Delete that rule from the file and suppress the finding again.
+- `suppress` refuses `--reason=--` and `--days=--` with the usage text and exit 2, where the Python version could end in a traceback. A `suppress` command line it cannot parse, such as a missing or unknown argument, prints only the usage text.
+- The usage text leaves out `schedule`, which the Go build does not have yet.
+- An OS error the Python version left uncaught, such as a file it cannot write, prints one `bloodhounds: <error>` line and exits 1, in place of a traceback. Hook input that is JSON but not an object also gets one line and exit 1, such as `bloodhounds guard: the hook input is a JSON array, not an object`.
+- Error text that came from Python now comes from Go. Each message keeps its prefix, such as `could not fetch <url>: `, `<url> sent invalid JSON: ` or `brew outdated printed unexpected JSON: `, and Go's own text follows it: its OS error text, JSON type names (array, not list) and JSON values written as JSON. This text reaches `findings.json` and `report.md` as well as stderr.
+- The Go build is stricter or looser than the Python version on input that only a hand-edited file, an unusual `brew` output, an odd Info.plist or a malformed feed holds:
+  - It refuses a feed body that starts with a byte-order mark or is UTF-16 or UTF-32 text, and `NaN` or `Infinity` in a feed body or a feed cache. It refuses a KEV catalog whose vendor, product or name is a list or an object, and a feed date or EPSS score written in digits other than ASCII 0 to 9.
+  - It reads an EPSS score with the control characters `U+001C` to `U+001F` around it, which the Python version refused, and it names the first bad row of a malformed `epss.json` in the order of the CVE ids, not the file's order.
+  - `status`, `brief`, `suppress` and the scan refuse, with one line and exit 1, a `findings.json` or `suppressions.json` that holds `NaN` or `Infinity`. `status`, `brief` and `suppress` refuse a `findings.json` missing a field they read, or holding it as null or the wrong type. `brief` also refuses a severity it cannot rank, a Homebrew advisory with no formula, a finding or Zero Wire briefing that names a missing other, and a `generated_at` that is no time.
+  - `brief --json` prints the eight `counts` keys the scan writes, where the Python version printed whatever keys the file held.
+  - It skips a Homebrew formula whose name ends in a newline and reads a version that ends in one as unknown. It skips an advisory id that ends in a newline and drops a fixed version or fix commit that does. It leaves the advisories unknown when `brew vulns` gives an array field another shape.
+  - It names in the `unreadable Info.plist in:` error an app whose bundle id or version is binary data, and it reads a 16-byte binary plist integer as its low 64 bits.
+- `suppress` quotes an unknown fingerprint as the Python version did when the fingerprint is printable ASCII with no quote or backslash, and in Go's double quotes otherwise.
+
+### Security
+- The guard denies a Bash command whose hook input is not valid UTF-8, whatever the command. The Python version, under a UTF-8 locale, refused such input with exit 1, a hook error that lets the command run, so a guarded command with such a byte in it ran.
+
 ## Unreleased
 
 ### Added

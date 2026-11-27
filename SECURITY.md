@@ -125,6 +125,11 @@ It also denies harmless commands that only mention a phrase:
 
 The deny reason says that the user can run such a command in a terminal.
 
+The Go build's guard also denies a Bash call whose hook input is not valid UTF-8, whatever the
+command, because it cannot read the command. Its deny reason names the first byte that is not UTF-8
+and its position. The Python version, under a UTF-8 locale, refused such input with exit 1, which
+Claude Code reads as a hook error and not a deny, so the command ran.
+
 What gets past it:
 
 - A command assembled at run time: a name or an argument held in a variable, produced by a command
