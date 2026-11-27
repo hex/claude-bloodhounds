@@ -1,0 +1,140 @@
+// ABOUTME: Reads the PreToolUse hook's JSON and prints a deny decision when a Bash command names a guarded action.
+// ABOUTME: Every other tool call, and every other command, passes with no output.
+package guard
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+)
+
+type decision struct {
+	HookSpecificOutput hookOutput `json:"hookSpecificOutput"`
+}
+
+type hookOutput struct {
+	HookEventName            string `json:"hookEventName"`
+	PermissionDecision       string `json:"permissionDecision"`
+	PermissionDecisionReason string `json:"permissionDecisionReason"`
+}
+
+// Hook reads one hook event from stdin and writes a deny decision to stdout when the event is a Bash call whose command
+// the guard denies. It returns the exit code: 0 whether it denies or not, 1 when the input is not a JSON object.
+func Hook(stdin io.Reader, stdout, stderr io.Writer) int {
+	input, err := io.ReadAll(stdin)
+	if err != nil {
+		fmt.Fprintf(stderr, "bloodhounds guard: cannot read the hook input: %v\n", err)
+		return 1
+	}
+	var event json.RawMessage
+	if err := json.Unmarshal(input, &event); err != nil {
+		fmt.Fprintf(stderr, "bloodhounds guard: the hook input is not JSON: %v\n", err)
+		return 1
+	}
+	fields, ok := objectFields(event)
+	if !ok {
+		fmt.Fprintf(stderr, "bloodhounds guard: the hook input is a JSON %s, not an object\n", kind(event))
+		return 1
+	}
+	if name, ok := stringValue(fields["tool_name"]); !ok || name != "Bash" {
+		return 0
+	}
+	toolInput := fields["tool_input"]
+	if toolInput == nil || !truthy(toolInput) {
+		return 0
+	}
+	inputFields, ok := objectFields(toolInput)
+	if !ok {
+		fmt.Fprintf(stderr, "bloodhounds guard: tool_input is a JSON %s, not an object\n", kind(toolInput))
+		return 1
+	}
+	command, ok := stringValue(inputFields["command"])
+	if !ok {
+		return 0
+	}
+	what, deny := Verdict(command)
+	if !deny {
+		return 0
+	}
+	out, err := json.Marshal(decision{hookOutput{
+		HookEventName:      "PreToolUse",
+		PermissionDecision: "deny",
+		PermissionDecisionReason: "claude-bloodhounds blocked this command because it names an action that " + what +
+			". If the user intends it, they can run the command themselves in a terminal.",
+	}})
+	if err != nil {
+		panic(fmt.Sprintf("marshal the deny decision for reason %q: %v", what, err))
+	}
+	if _, err := stdout.Write(append(out, '\n')); err != nil {
+		fmt.Fprintf(stderr, "bloodhounds guard: cannot write the decision: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// kind names the JSON type of a valid JSON value: object, array, string, boolean, null or number.
+func kind(value json.RawMessage) string {
+	trimmed := bytes.TrimLeft(value, " \t\r\n")
+	if len(trimmed) == 0 {
+		panic("kind of an empty JSON value")
+	}
+	switch trimmed[0] {
+	case '{':
+		return "object"
+	case '[':
+		return "array"
+	case '"':
+		return "string"
+	case 't', 'f':
+		return "boolean"
+	case 'n':
+		return "null"
+	}
+	return "number"
+}
+
+// objectFields returns the members of a valid JSON object, the last of each repeated key winning as in Python's json;
+// ok is false for any other JSON type.
+func objectFields(value json.RawMessage) (fields map[string]json.RawMessage, ok bool) {
+	if kind(value) != "object" {
+		return nil, false
+	}
+	if err := json.Unmarshal(value, &fields); err != nil {
+		panic(fmt.Sprintf("decode a JSON object already checked as valid: %v", err))
+	}
+	return fields, true
+}
+
+// stringValue decodes a member that holds a JSON string; ok is false when the member is missing or of another type.
+func stringValue(value json.RawMessage) (text string, ok bool) {
+	if value == nil || kind(value) != "string" {
+		return "", false
+	}
+	if err := json.Unmarshal(value, &text); err != nil {
+		panic(fmt.Sprintf("decode a JSON string already checked as valid: %v", err))
+	}
+	return text, true
+}
+
+// truthy gives Python's bool() of a valid JSON value: false for null, false, zero, the empty string, the empty array
+// and the empty object.
+func truthy(value json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(value)
+	switch kind(trimmed) {
+	case "null":
+		return false
+	case "boolean":
+		return string(trimmed) == "true"
+	case "string":
+		return string(trimmed) != `""`
+	case "array", "object":
+		inner := bytes.TrimSpace(trimmed[1 : len(trimmed)-1])
+		return len(inner) > 0
+	}
+	// A valid JSON number always parses; one too large for a float64 comes back as an infinity with a range error,
+	// and one too small comes back as zero, which are the values Python's float() gives it.
+	number, _ := strconv.ParseFloat(string(trimmed), 64)
+	return number != 0
+}
