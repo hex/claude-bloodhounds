@@ -19,6 +19,34 @@ import (
 
 const sshLoaded = "system/com.openssh.sshd = {\n}\n"
 
+// The feeds are down in these tests, so coverage:kev-unavailable is a third new finding on the first scan, where
+// test_diff.py counts two.
+func TestTheSameStateTwiceHasNothingNewTheSecondTime(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Out: sshLoaded})
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
+		fakemac.Formula("examplelib", "1.0.0", fakemac.Vuln("CVE-2099-0201", "MEDIUM", "1.0.2"))}})
+
+	first := c.scan(now)
+	second := c.scan(now.Add(time.Hour))
+
+	if first.Counts.New != 3 {
+		t.Errorf("counts.new on the first scan = %d, want 3: %v", first.Counts.New, fingerprints(first))
+	}
+	if second.Counts.New != 0 {
+		t.Errorf("counts.new on the second scan = %d, want 0", second.Counts.New)
+	}
+	for _, item := range second.Findings {
+		if item.Status != "unchanged" {
+			t.Errorf("%s status on the second scan = %s, want unchanged", item.Fingerprint, item.Status)
+		}
+	}
+	if len(second.Resolved) != 0 {
+		t.Errorf("resolved = %+v, want none", second.Resolved)
+	}
+}
+
 func TestAListenerKeepsItsFingerprintWhenItsPidChanges(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)

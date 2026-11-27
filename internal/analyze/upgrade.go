@@ -33,11 +33,12 @@ func upgradeLabel(key string) string {
 	panic("unknown upgrade key " + key)
 }
 
-// Which version brew vulns checked an advisory against, when it is not the installed one: Homebrew's current one,
-// because brew vulns could not tell the installed one (outdated_without_sbom), or none this run, for a carried advisory.
+// Which version brew vulns checked an advisory against: the installed one, Homebrew's current one because brew vulns
+// could not tell the installed one (outdated_without_sbom), or none this run, for a carried advisory.
 const (
-	checkedAtCurrent = "current"
-	notRecheckedHere = "not rechecked"
+	checkedAtInstalled = "installed"
+	checkedAtCurrent   = "current"
+	notRecheckedHere   = "not rechecked"
 )
 
 var plainVersion = regexp.MustCompile(`^v?([0-9]+(?:\.[0-9]+)*)(?:_[0-9]+)?$`)

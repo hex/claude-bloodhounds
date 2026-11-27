@@ -3,6 +3,7 @@
 package snapshot
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -138,9 +139,10 @@ type Outdated struct {
 }
 
 // Vulns is what brew vulns found and what it left unchecked: Unscanned maps a formula's short name to brew vulns' reason.
+// Checked is the count of formulae it checked, as decimal digits of any size.
 type Vulns struct {
 	Complete            bool              `json:"complete"`
-	Checked             int               `json:"checked"`
+	Checked             json.Number       `json:"checked"`
 	Findings            []VulnFormula     `json:"findings"`
 	Skipped             []string          `json:"skipped"`
 	Unscanned           map[string]string `json:"unscanned"`

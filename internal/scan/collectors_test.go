@@ -207,8 +207,6 @@ func TestBundleIDsAndVersionsReadAsPythonsTruthTestAndStrReadThem(t *testing.T) 
 const pending = "Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n" +
 	"* Label: macOS 27.0.1-26A200\n\tTitle: macOS 27.0.1, Version: 27.0.1, Size: 1000KiB, Recommended: YES, Action: restart, \n"
 
-// The collectors of test_collected_text_that_hides_characters_is_skipped_with_an_error that this build runs; the brew
-// vulns part of that test needs its collector.
 func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)
@@ -224,6 +222,9 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 		"enabled\tactive\tteamID\tbundleID (version)\tname\t[state]\n" +
 		"*\t*\tEXAMPLE123\tcom.example.filter (1.0/1)\tExample Network Filter\t[activated enabled]\n" +
 		"*\t*\tEXAMPLE456\tcom.example.other (1.0/1)\tExample\u202e Filter\t[activated enabled]\n"})
+	c.mac.BrewVulns(fakemac.VulnsReport{Incomplete: true, Skipped: []string{"evil/tap/x\u202e\nCVE-2099-0999"},
+		Unscanned:           map[string]string{"plainlib": "no\u200bdata", "bad\u202elib": "untrusted_tap"},
+		OutdatedWithoutSBOM: []string{"y\U000e0041"}})
 
 	c.scan(now)
 
@@ -238,10 +239,20 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	if got := snapshot["management"].(map[string]any)["system_extensions"]; !reflect.DeepEqual(got, []any{"Example Network Filter"}) {
 		t.Errorf("system_extensions = %q, want [Example Network Filter]", got)
 	}
+	vulns := snapshot["brew"].(map[string]any)["vulns"].(map[string]any)
+	if got, want := [3]any{vulns["skipped"], vulns["unscanned"], vulns["outdated_without_sbom"]},
+		[3]any{[]any{}, map[string]any{"plainlib": "unknown"}, []any{}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("skipped, unscanned, outdated_without_sbom = %q, want %q", got, want)
+	}
+	// test_collectors.py compares these in any order; this is the order collect.py records them in.
 	want := collectorErrors(
 		"pending_updates", "softwareupdate listed an update whose label, title or version holds a control or invisible character",
 		"management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character",
-		"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character")
+		"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
+		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+		"brew.vulns", "read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character",
+		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -")
 	if !reflect.DeepEqual(snapshot["errors"], want) {
 		t.Errorf("errors = %q, want %q", snapshot["errors"], want)
 	}

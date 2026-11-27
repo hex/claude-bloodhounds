@@ -1,5 +1,5 @@
-// ABOUTME: Tests the analysis rules the scan tests cannot reach yet: how far a Homebrew upgrade goes for an advisory,
-// ABOUTME: the fix each finding offers, and feed ages rounded as Python's round does. Expected values come from the spec.
+// ABOUTME: Tests analysis rules on their own, with cases the scan tests do not drive: how far a Homebrew upgrade goes for an
+// ABOUTME: advisory, the fix each finding offers, and feed ages rounded as Python's round does. Expected values come from the spec.
 package analyze
 
 import (

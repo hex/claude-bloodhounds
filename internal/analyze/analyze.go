@@ -192,8 +192,9 @@ func CVEsIn(snap snapshot.Snapshot) []string {
 // suppressions in force at now. reportPath is where the scan writes report.md.
 func Analyze(snap snapshot.Snapshot, kev, epss, zeroWire feeds.Status, previous *Previous,
 	suppressions map[string]suppress.Rule, now time.Time, reportPath string) Doc {
+	// This build reads no KEV catalog or EPSS scores, so no advisory is in KEV or has a score.
 	fresh := slices.Concat(osUpdateFindings(snap), postureFindingsOf(snap), sharingFindings(snap), listenerFindings(snap),
-		coverageFindings(snap, kev))
+		brewFindings(snap, nil, nil), coverageFindings(snap, kev))
 	found := buildFindings(snap, fresh, previous)
 	// A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
 	for i := range found {

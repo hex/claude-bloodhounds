@@ -100,6 +100,7 @@ func TestEveryCommandRunsWithHomebrewsUpdatesHintsAndAnalyticsOff(t *testing.T) 
 	for _, args := range []struct{ name, args string }{
 		{"sw_vers", c.mac.ArgsOf("sw_vers")},
 		{"launchctl", "print system/com.apple.smbd"},
+		{"brew", "vulns --json"},
 	} {
 		environment := c.mac.Environment(args.name, args.args)
 		for _, setting := range []string{"HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_ANALYTICS=1"} {

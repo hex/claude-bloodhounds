@@ -6,6 +6,7 @@
 package fakemac
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -189,8 +190,65 @@ func (m *Mac) Clean() {
 	m.Respond("brew", "list --formula --versions", Response{Out: "examplelib 1.0.0\notherlib 2.0.0\n"})
 	m.Respond("brew", "list --cask --versions", Response{Out: "example-cask 4.0\n"})
 	m.Respond("brew", "outdated --json=v2 --greedy", Response{Out: `{"formulae": [], "casks": []}`})
-	m.Respond("brew", "vulns --json", Response{Out: `{"findings": [], "skipped_formulae": [], "checked": 3, "complete": true, ` +
-		`"outdated_without_sbom": [], "unscanned_formulae": {}}`})
+	m.BrewVulns(VulnsReport{})
+}
+
+// Formula is a formula as brew vulns lists it in findings, with the fields support.py's formula gives it.
+func Formula(name, version string, vulns ...map[string]any) map[string]any {
+	if vulns == nil {
+		vulns = []map[string]any{}
+	}
+	return map[string]any{"formula": name, "version": version, "tag": version, "repo_url": "https://example.com/" + name,
+		"vulnerabilities": vulns, "patched": []any{}}
+}
+
+// Vuln is an advisory as brew vulns lists it, with support.py's summary; a test sets another summary on the map.
+func Vuln(id, severity string, fixed ...string) map[string]any {
+	if fixed == nil {
+		fixed = []string{}
+	}
+	return map[string]any{"id": id, "severity": severity, "summary": "Synthetic advisory.", "aliases": []any{},
+		"fixed_versions": fixed}
+}
+
+// VulnsReport is what brew vulns --json prints and exits with. A zero report is a complete check that found nothing.
+type VulnsReport struct {
+	Findings            []map[string]any
+	Incomplete          bool
+	Skipped             []string
+	Unscanned           map[string]string
+	OutdatedWithoutSBOM []string
+	Code                int
+}
+
+// BrewVulns sets what brew vulns --json answers.
+func (m *Mac) BrewVulns(report VulnsReport) {
+	m.t.Helper()
+	orEmpty := func(names []string) []string {
+		if names == nil {
+			return []string{}
+		}
+		return names
+	}
+	findings, unscanned := report.Findings, report.Unscanned
+	if findings == nil {
+		findings = []map[string]any{}
+	}
+	if unscanned == nil {
+		unscanned = map[string]string{}
+	}
+	text, err := json.Marshal(map[string]any{
+		"findings":              findings,
+		"skipped_formulae":      orEmpty(report.Skipped),
+		"checked":               3,
+		"complete":              !report.Incomplete,
+		"outdated_without_sbom": orEmpty(report.OutdatedWithoutSBOM),
+		"unscanned_formulae":    unscanned,
+	})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.Respond("brew", "vulns --json", Response{Out: string(text), Code: report.Code})
 }
 
 // Calls returns each command the fake Mac ran, as its name and arguments, in the order they ran.
