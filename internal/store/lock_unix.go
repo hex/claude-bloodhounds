@@ -9,14 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"strings"
 	"syscall"
 )
 
 // ScanLock runs scan while holding scan.lock in the data folder. It never waits: when another process holds the lock,
 // it returns a *ScanBusyError and does not run scan.
 func ScanLock(dataDir string, scan func() error) error {
-	path := filepath.Join(dataDir, "scan.lock")
+	path := join(dataDir, "scan.lock")
 	return holding(path, syscall.LOCK_EX|syscall.LOCK_NB, func(err error) error {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return &ScanBusyError{Lock: path}
@@ -29,10 +29,19 @@ func ScanLock(dataDir string, scan func() error) error {
 // it. The lock sits beside suppressions.json, not on it, because a write replaces that file and a lock on the replaced
 // file would not hold.
 func SuppressLock(dataDir string, fn func() error) error {
-	path := filepath.Join(dataDir, "suppressions.lock")
+	path := join(dataDir, "suppressions.lock")
 	return holding(path, syscall.LOCK_EX, func(err error) error {
 		return fmt.Errorf("cannot lock %s: %w", path, err)
 	}, fn)
+}
+
+// join names a file in the folder as Python's os.path.join does: it adds a slash only when the folder does not end in
+// one and cleans nothing, so a message names the lock under the data folder as the user wrote it, ./data/scan.lock.
+func join(folder, name string) string {
+	if strings.HasSuffix(folder, "/") {
+		return folder + name
+	}
+	return folder + "/" + name
 }
 
 // holding opens the lock file, takes the flock how asks for, runs fn and releases the lock by closing the file. A failed

@@ -5,6 +5,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,5 +118,62 @@ func TestTheDataFolderIsMadePrivateAndOneOwnedByAnotherUserRefused(t *testing.T)
 	}
 	if mode := statOf(t, "/tmp").Mode; mode != shared.Mode {
 		t.Errorf("/tmp mode = %#o, want %#o unchanged", mode, shared.Mode)
+	}
+}
+
+func TestADataFolderPathThatNamesAFileIsAnOSErrorAndTheFileIsLeftAsItWas(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	if err := os.WriteFile(data, []byte("not a folder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data})
+
+	var usage *UsageError
+	want := "mkdir " + data + ": file exists"
+	if errors.As(err, &usage) || !errors.Is(err, fs.ErrExist) || err.Error() != want {
+		t.Errorf("DataDir error = %#v, want the OS error %q, not a *UsageError", err, want)
+	}
+	if mode := statOf(t, data).Mode & 0o7777; mode != 0o644 {
+		t.Errorf("mode = %#o, want 0644 unchanged", mode)
+	}
+}
+
+// An access control list that cannot be read must not pass for none. The path runs through a file, so acl_get_file
+// fails with ENOTDIR; a folder that denies readsecurity cannot be used instead, since stat fails on it first.
+func TestAnAccessControlListThatCannotBeReadIsAUsageErrorAndNotNone(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(file, "data")
+
+	listed, err := hasACL(path)
+
+	var usage *UsageError
+	want := "bloodhounds: cannot read the access control list of " + path + ": Not a directory"
+	if listed || !errors.As(err, &usage) || err.Error() != want {
+		t.Errorf("hasACL = %v, %#v; want false and a *UsageError %q", listed, err, want)
+	}
+}
+
+func TestAFolderNamedWithATrailingSlashIsCreated0700UnderParentsCreated0777LessTheUmask(t *testing.T) {
+	umask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(umask) })
+	parent := filepath.Join(t.TempDir(), "parent")
+	data := filepath.Join(parent, "data")
+
+	if err := makeFolder(data + "/"); err != nil {
+		t.Fatalf("makeFolder: %v", err)
+	}
+
+	if mode := statOf(t, parent).Mode & 0o7777; mode != 0o755 {
+		t.Errorf("parent mode = %#o, want 0755", mode)
+	}
+	if mode := statOf(t, data).Mode & 0o7777; mode != 0o700 {
+		t.Errorf("folder mode = %#o, want 0700", mode)
 	}
 }

@@ -4,6 +4,7 @@ package store
 
 /*
 #include <stdlib.h>
+#include <string.h>
 #include <sys/acl.h>
 */
 import "C"
@@ -21,7 +22,10 @@ import (
 )
 
 // DataDir returns the data folder BLOODHOUNDS_DATA_DIR names, or else CLAUDE_PLUGIN_DATA (an empty value counts as unset),
-// after creating it and making it private. A missing or refused folder is a *UsageError.
+// after creating it and making it private. It returns a *UsageError when neither variable is set, when another user
+// owns the folder, when its access control list cannot be read, or when entries stay after chmod -N. When the folder
+// cannot be created (its path names a file, say), stat'ed or chmod'ed, it returns the OS error as it is; when
+// /bin/chmod -N cannot be run, it returns that error wrapped. Neither is a *UsageError.
 func DataDir(env map[string]string) (string, error) {
 	for _, name := range []string{"BLOODHOUNDS_DATA_DIR", "CLAUDE_PLUGIN_DATA"} {
 		path := env[name]
@@ -40,9 +44,10 @@ func DataDir(env map[string]string) (string, error) {
 }
 
 // makeFolder creates the folder with mode 0700 and any missing parents with mode 0777 (both less the umask), as Python's
-// os.makedirs(path, 0o700, exist_ok=True) does. A folder that already exists is left as it is.
+// os.makedirs(path, 0o700, exist_ok=True) does, also when the path ends in a slash. A folder that already exists is
+// left as it is.
 func makeFolder(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Dir(strings.TrimRight(path, "/")), 0o777); err != nil {
 		return err
 	}
 	err := os.Mkdir(path, 0o700)
@@ -121,7 +126,10 @@ func hasACL(path string) (bool, error) {
 		if errors.Is(err, syscall.ENOENT) {
 			return false, nil
 		}
-		return false, &UsageError{fmt.Sprintf("bloodhounds: cannot read the access control list of %s: %v", path, err)}
+		// cgo returns errno as a syscall.Errno, or nil when it is 0; strerror words it as Python's os.strerror does.
+		code, _ := err.(syscall.Errno)
+		return false, &UsageError{fmt.Sprintf("bloodhounds: cannot read the access control list of %s: %s", path,
+			C.GoString(C.strerror(C.int(code))))}
 	}
 	defer C.acl_free(unsafe.Pointer(acl))
 	var entry C.acl_entry_t

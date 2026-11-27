@@ -42,6 +42,37 @@ func TestASecondScanIsRefusedAtOnceWhileTheFirstHoldsTheScanLock(t *testing.T) {
 	}
 }
 
+func TestTheErrorOfTheWorkDoneUnderALockComesBackToTheCaller(t *testing.T) {
+	data := t.TempDir()
+	failed := errors.New("the work failed")
+
+	if err := ScanLock(data, func() error { return failed }); err != failed {
+		t.Errorf("ScanLock = %v, want the error the scan returned", err)
+	}
+	if err := SuppressLock(data, func() error { return failed }); err != failed {
+		t.Errorf("SuppressLock = %v, want the error the work returned", err)
+	}
+}
+
+func TestTheLockPathInAMessageIsTheDataFolderAsGivenWithTheLockFileAdded(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hold(t, filepath.Join("data", "scan.lock"))
+	want := "bloodhounds: another scan is already running (it holds ./data/scan.lock). Wait for it to finish."
+
+	for _, data := range []string{"./data", "./data/"} {
+		err := ScanLock(data, func() error {
+			t.Errorf("the scan in %q ran while the test held the scan lock", data)
+			return nil
+		})
+		if err == nil || err.Error() != want {
+			t.Errorf("ScanLock(%q) = %v, want %q", data, err, want)
+		}
+	}
+}
+
 // hold takes an exclusive flock on path on a descriptor of the test's own and returns the function that lets go of it,
 // which also runs when the test ends.
 func hold(t *testing.T, path string) func() {
