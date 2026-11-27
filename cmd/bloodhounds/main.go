@@ -3,12 +3,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"claude-bloodhounds/internal/guard"
+	"claude-bloodhounds/internal/store"
 )
 
 const usage = `usage: bloodhounds scan
@@ -46,4 +48,26 @@ func run(args []string, env map[string]string, stdin io.Reader, stdout, stderr i
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
+}
+
+// failure writes a command's error to stderr and returns its exit code: 2 for bad usage or a refused data folder, 1 for
+// a malformed state file, 3 for a scan refused because another holds the scan lock. Any other error, such as an OS
+// error writing a file, exits 1 with the program's prefix, which the store's own errors already carry.
+func failure(err error, stderr io.Writer) int {
+	var usageErr *store.UsageError
+	var dataErr *store.DataError
+	var busyErr *store.ScanBusyError
+	switch {
+	case errors.As(err, &usageErr):
+		fmt.Fprintln(stderr, usageErr)
+		return 2
+	case errors.As(err, &dataErr):
+		fmt.Fprintln(stderr, dataErr)
+		return 1
+	case errors.As(err, &busyErr):
+		fmt.Fprintln(stderr, busyErr)
+		return 3
+	}
+	fmt.Fprintf(stderr, "bloodhounds: %v\n", err)
+	return 1
 }
