@@ -1,0 +1,74 @@
+// ABOUTME: Ported from tests/test_diff.py: the diff against the previous scan, with suppressions that expire and
+// ABOUTME: findings that resolve. suppressions.json is written by hand, since the suppress command comes later.
+
+//go:build darwin
+
+package scan
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"claude-bloodhounds/internal/analyze"
+	"claude-bloodhounds/internal/fakemac"
+)
+
+const sshLoaded = "system/com.openssh.sshd = {\n}\n"
+
+func TestASuppressedFindingIsNotNewUntilTheSuppressionExpires(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Out: sshLoaded})
+	c.scan(now)
+	rules := `{"sharing:remote_login": {"reason": "used for backups", "until": "2026-11-22T09:00:00Z"}}`
+	if err := os.WriteFile(filepath.Join(c.data, "suppressions.json"), []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	expiry := time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)
+
+	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Code: 113})
+	c.scan(now.Add(time.Hour))
+	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Out: sshLoaded})
+	during := c.scan(now.Add(2 * time.Hour))
+	after := c.scan(expiry.Add(time.Second))
+	later := c.scan(expiry.Add(time.Hour))
+
+	if got := c.finding(during, "sharing:remote_login").Status; got != "suppressed" {
+		t.Errorf("status during the suppression = %s, want suppressed", got)
+	}
+	// The finding is medium here, as the firewall is on; a suppressed finding counts in no severity.
+	counts := during.Counts
+	if counts.New != 0 || counts.Suppressed != 1 || counts.High != 0 || counts.Medium != 0 {
+		t.Errorf("counts during the suppression = %+v, want new 0, suppressed 1, high 0, medium 0", counts)
+	}
+	if got := c.finding(after, "sharing:remote_login").Status; got != "new" {
+		t.Errorf("status a second after it expired = %s, want new", got)
+	}
+	if got := c.finding(later, "sharing:remote_login").Status; got != "unchanged" {
+		t.Errorf("status an hour after it expired = %s, want unchanged", got)
+	}
+}
+
+// The resolved entry is the one analyze.py's mark_status builds and report.py's resolved_lines writes.
+func TestAFindingTheScanNoLongerHasIsResolved(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Out: sshLoaded})
+	c.scan(now)
+	c.mac.Respond("launchctl", "print system/com.openssh.sshd", fakemac.Response{Code: 113})
+
+	doc := c.scan(now.Add(time.Hour))
+
+	want := []analyze.Resolved{{Fingerprint: "sharing:remote_login", Title: "Remote Login (ssh) is on", Severity: "medium"}}
+	if !reflect.DeepEqual(doc.Resolved, want) || doc.Counts.Resolved != 1 {
+		t.Errorf("resolved = %+v, count %d; want %+v, 1", doc.Resolved, doc.Counts.Resolved, want)
+	}
+	section := "## Resolved since the last scan\n\n- Remote Login (ssh) is on (`sharing:remote_login`, was medium)\n"
+	if report := c.read("report.md"); !strings.Contains(report, section) {
+		t.Errorf("report.md has no section %q:\n%s", section, report)
+	}
+}

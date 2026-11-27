@@ -16,6 +16,40 @@ import (
 	"time"
 )
 
+// A copy of the lock's descriptor stands in for a process forked elsewhere in the program that has not yet exec'd: it
+// shares the open file, and must not keep the lock once the scan that took it has ended.
+func TestTheScanLockEndsWithItsScanThoughACopyOfItsDescriptorStaysOpen(t *testing.T) {
+	data := t.TempDir()
+	copied := -1
+	err := ScanLock(data, func() error {
+		lock, err := os.Stat(filepath.Join(data, "scan.lock"))
+		if err != nil {
+			return err
+		}
+		want := lock.Sys().(*syscall.Stat_t)
+		for fd := 0; fd < 4096 && copied < 0; fd++ {
+			var info syscall.Stat_t
+			if syscall.Fstat(fd, &info) == nil && info.Dev == want.Dev && info.Ino == want.Ino {
+				if copied, err = syscall.Dup(fd); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copied < 0 {
+		t.Fatal("found no descriptor open on scan.lock while the scan held it")
+	}
+	defer syscall.Close(copied)
+
+	if err := ScanLock(data, func() error { return nil }); err != nil {
+		t.Errorf("a scan after the first ended = %v, want nil", err)
+	}
+}
+
 func TestASecondScanIsRefusedAtOnceWhileTheFirstHoldsTheScanLock(t *testing.T) {
 	data := t.TempDir()
 	lock := filepath.Join(data, "scan.lock")

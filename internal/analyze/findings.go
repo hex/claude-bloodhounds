@@ -139,9 +139,9 @@ func coverageFindings(snap snapshot.Snapshot, kev feeds.Status) []Finding {
 			"Could not check "+collector, strings.Join(messages[collector], " "),
 			"Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."))
 	}
-	if kev.State == feeds.Unavailable {
+	if why, unavailable := kev.UnavailableBecause(); unavailable {
 		found = append(found, newFinding("coverage:kev-unavailable", "coverage", "coverage", "info",
-			"The KEV catalog is unavailable", "No usable cached catalog and the fetch failed: "+*kev.Error,
+			"The KEV catalog is unavailable", "No usable cached catalog and the fetch failed: "+why,
 			"Rerun the scan with network access. Until then no finding can be marked as exploited in the wild."))
 	}
 	return found

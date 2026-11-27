@@ -78,11 +78,12 @@ func zeroWireLine(zeroWire analyze.ZeroWireState) string {
 	return "Zero Wire: unavailable. The fetch failed and there is no cache."
 }
 
+// orNone joins the items, or says none when the joined text is empty, as report.py's ", ".join(items) or "none" does.
 func orNone(items []string) string {
-	if len(items) == 0 {
-		return "none"
+	if joined := strings.Join(items, ", "); joined != "" {
+		return joined
 	}
-	return strings.Join(items, ", ")
+	return "none"
 }
 
 func zeroWireSection(zeroWire analyze.ZeroWireState) []string {

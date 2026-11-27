@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"claude-bloodhounds/internal/snapshot"
@@ -24,7 +23,7 @@ type Rule struct {
 
 // Ends is the moment the rule stops hiding its finding. Load has checked Until, so it parses.
 func (r Rule) Ends() time.Time {
-	until, err := time.Parse(snapshot.TimeFormat, r.Until)
+	until, err := snapshot.ParseTime(r.Until)
 	if err != nil {
 		panic(fmt.Sprintf("the suppression rule's until %q passed Load but does not parse: %v", r.Until, err))
 	}
@@ -35,7 +34,7 @@ func (r Rule) Ends() time.Time {
 // not JSON, not an object, or holds an entry without a reason in text and an until of the form 2026-11-20T09:00:00Z is
 // a *store.DataError naming the file and the first bad entry.
 func Load(dataDir string) (map[string]Rule, error) {
-	path := filepath.Join(dataDir, "suppressions.json")
+	path := store.Join(dataDir, "suppressions.json")
 	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]Rule{}, nil
@@ -83,7 +82,7 @@ func parseRule(entry any) (Rule, string) {
 	if !isText {
 		return Rule{}, "until is not text"
 	}
-	if _, err := time.Parse(snapshot.TimeFormat, untilText); err != nil {
+	if _, err := snapshot.ParseTime(untilText); err != nil {
 		return Rule{}, fmt.Sprintf("until %q is not a time of the form 2026-11-20T09:00:00Z", untilText)
 	}
 	reason, present := fields["reason"]

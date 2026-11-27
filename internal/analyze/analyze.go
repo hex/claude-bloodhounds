@@ -159,7 +159,7 @@ func hoursSince(now time.Time, stamp *string) *float64 {
 	if stamp == nil {
 		return nil
 	}
-	then, err := time.Parse(snapshot.TimeFormat, *stamp)
+	then, err := snapshot.ParseTime(*stamp)
 	if err != nil {
 		panic(fmt.Sprintf("the feed's fetched_at %q passed its checks but does not parse: %v", *stamp, err))
 	}
@@ -226,11 +226,11 @@ func Analyze(snap snapshot.Snapshot, kev, epss, zeroWire feeds.Status, previous 
 		GeneratedAt:     now.UTC().Format(snapshot.TimeFormat),
 		SnapshotTakenAt: snap.TakenAt,
 		ReportPath:      reportPath,
-		KEV: KEVState{Status: kev.State, FetchedAt: kev.FetchedAt, AgeHours: hoursSince(now, kev.FetchedAt),
-			Error: kev.Error, LeftOut: []string{}},
-		EPSS: EPSSState{Status: epss.State, FetchedAt: epss.FetchedAt, Error: epss.Error},
-		ZeroWire: ZeroWireState{Status: zeroWire.State, FetchedAt: zeroWire.FetchedAt,
-			AgeHours: hoursSince(now, zeroWire.FetchedAt), Error: zeroWire.Error, Briefings: []Briefing{}},
+		KEV: KEVState{Status: kev.State(), FetchedAt: kev.FetchedAt(), AgeHours: hoursSince(now, kev.FetchedAt()),
+			Error: kev.FetchError(), LeftOut: []string{}},
+		EPSS: EPSSState{Status: epss.State(), FetchedAt: epss.FetchedAt(), Error: epss.FetchError()},
+		ZeroWire: ZeroWireState{Status: zeroWire.State(), FetchedAt: zeroWire.FetchedAt(),
+			AgeHours: hoursSince(now, zeroWire.FetchedAt()), Error: zeroWire.FetchError(), Briefings: []Briefing{}},
 		Counts:       counts,
 		Findings:     found,
 		Resolved:     resolved,

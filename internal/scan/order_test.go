@@ -1,11 +1,12 @@
-// ABOUTME: Tests the order a scan reads and writes in: the last scan's files stay whole until the analysis ends, and
-// ABOUTME: findings.json, which the mod watches, is written last. Also pins the environment every command runs with.
+// ABOUTME: Tests the order a scan works in: a findings file it cannot read stops it before it collects, and the last scan's
+// ABOUTME: files stay whole until snapshot.json, report.md and findings.json follow in turn. Also pins commands' environment.
 
 //go:build darwin
 
 package scan
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -83,6 +84,9 @@ func TestTheDataFolderKeepsThePreviousScanUntilTheAnalysisEnds(t *testing.T) {
 			t.Errorf("findings.json was modified at %v, before %s at %v", modified["findings.json"], name, modified[name])
 		}
 	}
+	if modified["report.md"].Before(modified["snapshot.json"]) {
+		t.Errorf("report.md was modified at %v, before snapshot.json at %v", modified["report.md"], modified["snapshot.json"])
+	}
 }
 
 func TestEveryCommandRunsWithHomebrewsUpdatesHintsAndAnalyticsOff(t *testing.T) {
@@ -102,6 +106,76 @@ func TestEveryCommandRunsWithHomebrewsUpdatesHintsAndAnalyticsOff(t *testing.T) 
 			if !slices.Contains(environment, setting) {
 				t.Errorf("%s %s ran without %s: its HOMEBREW_* variables are %q", args.name, args.args, setting, environment)
 			}
+		}
+	}
+}
+
+// The scan half of tests/test_status.py's test_a_findings_file_of_another_schema_is_refused_by_every_reader.
+func TestAFindingsFileOfAnotherSchemaIsRefusedAndTheSnapshotKept(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.scan(now)
+	path := filepath.Join(c.data, "findings.json")
+	var earlier map[string]any
+	if err := json.Unmarshal([]byte(c.read("findings.json")), &earlier); err != nil {
+		t.Fatal(err)
+	}
+	earlier["schema"] = 1
+	text, err := json.Marshal(earlier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshotBefore, err := os.Stat(filepath.Join(c.data, "snapshot.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = Run(c.data, c.mac.Sources, now.Add(time.Hour), c.feeds)
+
+	var dataErr *store.DataError
+	want := "bloodhounds: " + path + " is not a schema 3 file, the only kind this version of claude-bloodhounds reads. " +
+		"Delete it and scan again."
+	if !errors.As(err, &dataErr) || err.Error() != want {
+		t.Errorf("Run error = %v, want a *store.DataError %q", err, want)
+	}
+	snapshotAfter, err := os.Stat(filepath.Join(c.data, "snapshot.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshotAfter.ModTime().Equal(snapshotBefore.ModTime()) {
+		t.Errorf("snapshot.json was modified at %v, after the refused scan; it was %v", snapshotAfter.ModTime(), snapshotBefore.ModTime())
+	}
+}
+
+// analyze.py reads previous["snapshot_taken_at"] and each old finding's "status" with a subscript, so a file without
+// them fails with a KeyError and exit 1; this scan refuses such a file before it collects.
+func TestAFindingsFileWithoutAFieldTheAnalysisReadsStopsTheScanBeforeCollecting(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ text, want string }{
+		{`{"schema": 3, "findings": []}`, " has no snapshot_taken_at"},
+		{`{"schema": 3, "snapshot_taken_at": "2026-11-19T09:00:00Z", "findings": [{"fingerprint": "sharing:remote_login", ` +
+			`"kind": "sharing", "source": "sharing.remote_login", "severity": "high"}]}`,
+			" holds the finding sharing:remote_login with no status"},
+	}
+	for _, c := range cases {
+		s := newScanCase(t)
+		path := filepath.Join(s.data, "findings.json")
+		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := Run(s.data, s.mac.Sources, now, s.feeds)
+
+		var dataErr *store.DataError
+		want := "bloodhounds: " + path + c.want
+		if !errors.As(err, &dataErr) || err.Error() != want {
+			t.Errorf("Run error = %v, want a *store.DataError %q", err, want)
+		}
+		if calls := s.mac.Calls(); calls != nil {
+			t.Errorf("the fake Mac ran %q", calls)
 		}
 	}
 }

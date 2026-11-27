@@ -63,36 +63,37 @@ func TestAFailedFetchSaysWhatFailedAndNamesTheURL(t *testing.T) {
 func TestAnUnavailableFeedKeepsItsFetchError(t *testing.T) {
 	endpoints := Endpoints{KEV: "https://feeds.example/kev", Client: &http.Client{Transport: respond(503, "busy")}}
 
-	status, err := RefreshKEV(endpoints, t.TempDir())
+	status, err := RefreshKEV(endpoints)
 
-	if err != nil || status.State != Unavailable || status.FetchedAt != nil || status.Error == nil ||
-		*status.Error != "https://feeds.example/kev answered HTTP 503" {
+	if err != nil || status.State() != Unavailable || status.FetchedAt() != nil || status.FetchError() == nil ||
+		*status.FetchError() != "https://feeds.example/kev answered HTTP 503" {
 		t.Errorf("RefreshKEV = %+v, %v; want unavailable with the fetch error", status, err)
 	}
 }
 
 func TestAFeedAnswerOrCacheThisBuildCannotReadStopsTheScan(t *testing.T) {
-	data := t.TempDir()
-	endpoints := Endpoints{KEV: "https://feeds.example/kev", ZeroWire: "https://feeds.example/zero-wire",
-		Client: &http.Client{Transport: respond(200, `{"vulnerabilities": []}`)}}
+	endpoints := Endpoints{KEV: "https://feeds.example/kev", Client: &http.Client{Transport: respond(200, `{"vulnerabilities": []}`)}}
 
-	_, err := RefreshKEV(endpoints, data)
+	_, err := RefreshKEV(endpoints)
 
 	want := "this build cannot read the KEV catalog that https://feeds.example/kev sent yet, so the scan stops"
 	if err == nil || err.Error() != want {
 		t.Errorf("RefreshKEV error = %v, want %q", err, want)
 	}
 
+	data := t.TempDir()
+	if err := RefuseCaches(data); err != nil {
+		t.Errorf("RefuseCaches with no cache = %v, want nil", err)
+	}
 	cache := filepath.Join(data, "zero_wire.json")
 	if err := os.WriteFile(cache, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	endpoints.Client = &http.Client{Transport: respond(503, "busy")}
 
-	_, err = RefreshZeroWire(endpoints, data)
+	err = RefuseCaches(data)
 
 	want = "this build cannot read the feed cache " + cache + " yet, so the scan stops"
 	if err == nil || err.Error() != want {
-		t.Errorf("RefreshZeroWire error = %v, want %q", err, want)
+		t.Errorf("RefuseCaches error = %v, want %q", err, want)
 	}
 }

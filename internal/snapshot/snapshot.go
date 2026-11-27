@@ -1,12 +1,49 @@
-// ABOUTME: The snapshot every collector fills and snapshot.json holds, in the schema 3 shape the Python scan wrote.
-// ABOUTME: A section a collector could not read is nil or "unknown", never an empty or clean value.
+// ABOUTME: The snapshot every collector fills and snapshot.json holds, in the schema 3 shape the Python scan wrote, and
+// ABOUTME: how its moments are written and read. A section a collector could not read is nil or "unknown", never empty or clean.
 package snapshot
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Schema is the shape of snapshot.json and findings.json. A file of another schema is refused, never misread.
 const Schema = 3
 
 // TimeFormat is how the snapshot, the findings and the suppressions write a moment: UTC to the second.
 const TimeFormat = "2006-01-02T15:04:05Z"
+
+// pythonTime is the pattern Python 3.9's strptime builds from "%Y-%m-%dT%H:%M:%SZ", case-insensitive as strptime's is.
+// Its \d takes ASCII digits only, where Python's also takes other scripts' decimal digits.
+var pythonTime = regexp.MustCompile(`(?i)^(\d\d\d\d)-(1[0-2]|0[1-9]|[1-9])-(3[0-1]|[1-2]\d|0[1-9]|[1-9]| [1-9])` +
+	`T(2[0-3]|[0-1]\d|\d):([0-5]\d|\d):(6[0-1]|[0-5]\d|\d)Z$`)
+
+// ParseTime reads a moment in UTC as the Python's parse_time did with datetime.strptime: a field may lack its leading
+// zero, a day may follow a space, and T and Z may be lower case. Text strptime matches but datetime refuses (year 0,
+// the 30th of February, a 60th second) is an error, as it was.
+func ParseTime(text string) (time.Time, error) {
+	match := pythonTime.FindStringSubmatch(text)
+	if match == nil {
+		return time.Time{}, fmt.Errorf("%q is not of the form %%Y-%%m-%%dT%%H:%%M:%%SZ", text)
+	}
+	var fields [6]int
+	for i := range fields {
+		number, err := strconv.Atoi(strings.TrimPrefix(match[i+1], " "))
+		if err != nil {
+			panic(fmt.Sprintf("the field %q of %q matched digits but does not parse: %v", match[i+1], text, err))
+		}
+		fields[i] = number
+	}
+	year, month, day, hour, minute, second := fields[0], time.Month(fields[1]), fields[2], fields[3], fields[4], fields[5]
+	moment := time.Date(year, month, day, hour, minute, second, 0, time.UTC)
+	if year < 1 || moment.Month() != month || moment.Day() != day || moment.Second() != second {
+		return time.Time{}, fmt.Errorf("%q names no moment: its year, day or second is out of range", text)
+	}
+	return moment, nil
+}
 
 // The states a posture setting or a sharing service reads as.
 const (

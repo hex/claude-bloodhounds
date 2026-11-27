@@ -1,10 +1,11 @@
-// ABOUTME: Holds what every command shares about the data folder: its errors and whole-file writes.
+// ABOUTME: Holds what every command shares about the data folder: its errors, its file names and whole-file writes.
 // ABOUTME: The data folder check and the locks live beside it, one file each, since each OS does them differently.
 package store
 
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 // UsageError is a wrong command line or a data folder the program refuses; the command exits 2.
@@ -39,6 +40,15 @@ func isPythonSpace(r rune) bool {
 		return true
 	}
 	return r >= 0x2000 && r <= 0x200a
+}
+
+// Join names a file in the folder as Python's os.path.join does: it adds a slash only when the folder does not end in
+// one and cleans nothing, so a message names a file under the data folder as the user wrote it, ./data/scan.lock.
+func Join(folder, name string) string {
+	if strings.HasSuffix(folder, "/") {
+		return folder + name
+	}
+	return folder + "/" + name
 }
 
 // WriteText writes the file whole or not at all, with mode 0600: it writes <path>.<pid>.partial, then renames it over

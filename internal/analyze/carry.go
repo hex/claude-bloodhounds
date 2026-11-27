@@ -12,9 +12,9 @@ import (
 	"claude-bloodhounds/internal/suppress"
 )
 
-// Previous is what this scan reads of the last scan's findings.json.
+// Previous is what this scan reads of the last scan's findings.json. SnapshotTakenAt is nil when the file holds null.
 type Previous struct {
-	SnapshotTakenAt string     `json:"snapshot_taken_at"`
+	SnapshotTakenAt *string    `json:"snapshot_taken_at"`
 	Findings        []Finding  `json:"findings"`
 	KEVWatermark    *Watermark `json:"kev_watermark"`
 }
@@ -106,8 +106,7 @@ func buildFindings(snap snapshot.Snapshot, fresh []Finding, previous *Previous) 
 		}
 		carried := old
 		if carried.CarriedFrom == nil || *carried.CarriedFrom == "" {
-			from := previous.SnapshotTakenAt
-			carried.CarriedFrom = &from
+			carried.CarriedFrom = previous.SnapshotTakenAt
 		}
 		if old.Kind == "brew-vuln" {
 			// The upgrade on offer is the one Homebrew has now, not the one it had at the last scan.

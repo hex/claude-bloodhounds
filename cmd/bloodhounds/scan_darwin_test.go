@@ -1,5 +1,5 @@
-// ABOUTME: Tests the scan command on a fake Mac with feeds that cannot be reached: its summary line, a second scan
-// ABOUTME: refused while one runs (tests/test_lock.py), and a malformed suppressions.json that stops it before it collects.
+// ABOUTME: Tests the scan command on a fake Mac with unreachable feeds: its summary line, a second scan refused while one
+// ABOUTME: runs (tests/test_lock.py), and a malformed suppressions.json or a feed cache that stops it before it collects.
 
 //go:build darwin
 
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"syscall"
 	"testing"
 	"time"
@@ -135,18 +136,71 @@ func TestASecondScanExits3WhileTheFirstRuns(t *testing.T) {
 	}
 }
 
+// folderState is each file in the folder with its content and modification time.
+func folderState(t *testing.T, folder string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]string{}
+	for _, entry := range entries {
+		path := filepath.Join(folder, entry.Name())
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state[entry.Name()] = info.ModTime().String() + "\n" + string(text)
+	}
+	return state
+}
+
+func TestAFeedCacheThisBuildCannotReadStopsTheScanBeforeCollecting(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	env := map[string]string{"BLOODHOUNDS_DATA_DIR": data}
+	if code := scanCommand(nil, env, &bytes.Buffer{}, &bytes.Buffer{}, fakemac.New(t).Sources, scanTime, downFeeds()); code != 0 {
+		t.Fatalf("first scan = %d, want 0", code)
+	}
+	if err := os.WriteFile(filepath.Join(data, "kev.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := folderState(t, data)
+	mac := fakemac.New(t)
+	var stdout, stderr bytes.Buffer
+
+	code := scanCommand(nil, env, &stdout, &stderr, mac.Sources, scanTime.Add(time.Hour), downFeeds())
+
+	want := "bloodhounds: this build cannot read the feed cache " + data + "/kev.json yet, so the scan stops\n"
+	if code != 1 || stdout.String() != "" || stderr.String() != want {
+		t.Errorf("scan = %d, stdout %q, stderr %q; want 1, \"\", %q", code, stdout.String(), stderr.String(), want)
+	}
+	if calls := mac.Calls(); calls != nil {
+		t.Errorf("the fake Mac ran %q", calls)
+	}
+	if after := folderState(t, data); !reflect.DeepEqual(after, before) {
+		t.Errorf("the data folder changed:\n%q\nwas\n%q", after, before)
+	}
+}
+
 func TestAMalformedSuppressionsFileStopsTheScanBeforeCollecting(t *testing.T) {
-	data := t.TempDir()
-	path := filepath.Join(data, "suppressions.json")
-	if err := os.WriteFile(path, []byte("[]\n"), 0o600); err != nil {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("data/suppressions.json", []byte("[]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mac := fakemac.New(t)
 	var stdout, stderr bytes.Buffer
 
-	code := scanCommand(nil, map[string]string{"BLOODHOUNDS_DATA_DIR": data}, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+	code := scanCommand(nil, map[string]string{"BLOODHOUNDS_DATA_DIR": "./data"}, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
 
-	want := "bloodhounds: " + path + " must hold an object of fingerprint: {reason, until}\n"
+	// The data folder is named as the user wrote it, joined as Python's os.path.join joins.
+	want := "bloodhounds: ./data/suppressions.json must hold an object of fingerprint: {reason, until}\n"
 	if code != 1 || stdout.String() != "" || stderr.String() != want {
 		t.Errorf("scan = %d, stdout %q, stderr %q; want 1, \"\", %q", code, stdout.String(), stderr.String(), want)
 	}
