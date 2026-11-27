@@ -12,6 +12,7 @@ import (
 
 	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/pytruth"
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 	"claude-bloodhounds/internal/store"
 )
@@ -37,7 +38,7 @@ func pythonText(value any) (string, error) {
 	case *big.Int:
 		return v.String(), nil
 	case float64:
-		return pythonFloat(v), nil
+		return pyvalue.Float(v), nil
 	case bool:
 		if v {
 			return "True", nil

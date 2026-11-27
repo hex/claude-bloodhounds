@@ -3,9 +3,7 @@
 package report
 
 import (
-	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -24,19 +22,6 @@ func fence(text string) []string {
 
 func cell(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "|", "\\|"), "\n", " ")
-}
-
-// pythonFloat writes x as Python's repr does: the shortest digits that read back as x, with ".0" on a whole number, and
-// exponent form below 1e-4 or from 1e16 up.
-func pythonFloat(x float64) string {
-	if magnitude := math.Abs(x); magnitude != 0 && (magnitude < 1e-4 || magnitude >= 1e16) {
-		return strconv.FormatFloat(x, 'e', -1, 64)
-	}
-	text := strconv.FormatFloat(x, 'f', -1, 64)
-	if !strings.Contains(text, ".") {
-		text += ".0"
-	}
-	return text
 }
 
 // homeRelative writes path with the home folder as ~, so text sent to Claude does not carry the user name.

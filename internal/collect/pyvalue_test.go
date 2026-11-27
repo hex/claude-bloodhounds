@@ -1,5 +1,5 @@
-// ABOUTME: Tests Python's str() and int() of JSON values, which collect.py applies to brew vulns' checked, advisory
-// ABOUTME: summaries and unscanned reasons. Expected values are Python's results, written out, bar integers past 4300 digits.
+// ABOUTME: Tests Python's int() of JSON values, which collect.py applies to brew vulns' checked count. Expected values are
+// ABOUTME: Python's results, written out, bar integers past 4300 digits.
 package collect
 
 import (
@@ -8,27 +8,7 @@ import (
 	"testing"
 )
 
-func TestJSONValuesReadAsPythonsStrAndIntReadThem(t *testing.T) {
-	str := []struct {
-		value any
-		want  string
-	}{
-		{nil, "None"}, {true, "True"}, {false, "False"}, {"untrusted_tap", "untrusted_tap"}, {json.Number("5"), "5"},
-		{json.Number("-0"), "0"}, {json.Number("123456789012345678901234567890"), "123456789012345678901234567890"},
-		{json.Number("1E2"), "100.0"}, {json.Number("0.1"), "0.1"}, {json.Number("1e-05"), "1e-05"},
-		{json.Number("1e400"), "inf"}, {json.Number("-1e400"), "-inf"},
-	}
-	for _, c := range str {
-		if got, err := pythonStr(c.value); err != nil || got != c.want {
-			t.Errorf("str(%s) = %q, %v; want %q", jsonText(c.value), got, err, c.want)
-		}
-	}
-	for _, value := range []any{[]any{"a"}, map[string]any{"a": "b"}} {
-		if got, err := pythonStr(value); err == nil {
-			t.Errorf("str(%s) = %q, want an error", jsonText(value), got)
-		}
-	}
-
+func TestJSONValuesReadAsPythonsIntReadsThem(t *testing.T) {
 	integer := []struct {
 		value any
 		want  string

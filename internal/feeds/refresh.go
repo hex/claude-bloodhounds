@@ -1,14 +1,14 @@
-// ABOUTME: Refreshes the KEV catalog, EPSS scores and Zero Wire feed for a scan, and says how each one stands.
-// ABOUTME: This build fetches each feed but cannot yet read a feed's answer or cache, and stops the scan when it meets one.
+// ABOUTME: Refreshes the KEV catalog, EPSS scores and Zero Wire feed for a scan, and says how each one stands: fresh,
+// ABOUTME: stale with the age of the cache in use, or unavailable. Caches are checked again on every read, as if just fetched.
 package feeds
 
 import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
-	"strings"
+	"time"
 
+	"claude-bloodhounds/internal/snapshot"
 	"claude-bloodhounds/internal/store"
 )
 
@@ -20,20 +20,25 @@ const (
 	NotNeeded   = "not-needed"
 )
 
-// epssBatch is how many CVE ids one EPSS request asks for.
-const epssBatch = 100
-
 // Status is how a feed stands after the refresh: its state, when the data in use was fetched (nil with none), and why
-// the last fetch failed (nil when it did not). Only this package builds one, through unavailable for an unavailable
-// feed, so an unavailable feed always says why.
+// the last fetch failed (nil when it did not). Only this package builds one, so a fresh feed has a fetch time and no
+// error, a stale one both, and an unavailable one an error and no fetch time.
 type Status struct {
 	state     string
 	fetchedAt *string
 	fetchErr  *string
 }
 
-func unavailable(message string) Status {
-	return Status{state: Unavailable, fetchErr: &message}
+func fresh(fetchedAt string) Status {
+	return Status{state: Fresh, fetchedAt: &fetchedAt}
+}
+
+func stale(fetchedAt, why string) Status {
+	return Status{state: Stale, fetchedAt: &fetchedAt, fetchErr: &why}
+}
+
+func unavailable(why string) Status {
+	return Status{state: Unavailable, fetchErr: &why}
 }
 
 // State is fresh, stale, unavailable or not-needed.
@@ -53,59 +58,100 @@ func (s Status) UnavailableBecause() (string, bool) {
 	return *s.fetchErr, true
 }
 
-// unreadable stops the scan at a feed answer or a cache this build cannot read yet, rather than calling the feed
-// unavailable when it is not.
-func unreadable(what string) error {
-	return fmt.Errorf("this build cannot read %s yet, so the scan stops", what)
+// cached is a feed's cache that passed its checks, with its fetched_at as the file writes it and as a moment.
+type cached[T any] struct {
+	value     T
+	fetchedAt string
+	fetched   time.Time
 }
 
-// RefuseCaches returns an error naming the first of the KEV, EPSS and Zero Wire caches that exists in the data folder,
-// since this build cannot read them. A scan calls it before it collects, so the refresh that follows has no cache to
-// fall back on.
-func RefuseCaches(dataDir string) error {
-	for _, name := range []string{"kev.json", "epss.json", "zero_wire.json"} {
-		path := store.Join(dataDir, name)
-		_, err := os.Stat(path)
-		switch {
-		case err == nil:
-			return unreadable("the feed cache " + path)
-		case !errors.Is(err, os.ErrNotExist):
-			return fmt.Errorf("cannot read %s: %w", path, err)
-		}
+// readCache reads the cache name in the data folder and checks it again with parse, as if just fetched; its fetched_at
+// must be a moment no later than now. It returns nil when there is no cache, and nil with why when the cache is
+// malformed, for the feed's error. A file that holds null counts as no cache, as it did for the Python. Failing to read
+// the file for any reason but its absence is an error.
+func readCache[T any](dataDir, name string, parse func(map[string]any) (T, error), now time.Time) (*cached[T], string, error) {
+	path := store.Join(dataDir, name)
+	body, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	malformed := func(why string) (*cached[T], string, error) {
+		return nil, fmt.Sprintf("the cache %s is malformed: %s", name, why), nil
+	}
+	doc, err := decodeJSON(body)
+	if err != nil {
+		return malformed("it is not valid JSON")
+	}
+	if doc == nil {
+		return nil, "", nil
+	}
+	fields, isObject := doc.(map[string]any)
+	if !isObject {
+		return malformed("it is not an object")
+	}
+	stamp, isText := fields["fetched_at"].(string)
+	if !isText {
+		return malformed("it has an invalid fetched_at")
+	}
+	fetched, err := snapshot.ParseTime(stamp)
+	if err != nil {
+		return malformed("it has an invalid fetched_at")
+	}
+	if fetched.After(now) {
+		return malformed("it has a fetched_at after the scan")
+	}
+	value, err := parse(fields)
+	var bad *feedError
+	if errors.As(err, &bad) {
+		return malformed(bad.message)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return &cached[T]{value: value, fetchedAt: stamp, fetched: fetched}, "", nil
+}
+
+// failure is why a feed is unavailable: the failed fetch, and why its cache could not stand in when it was malformed.
+func failure(fetchErr, cacheErr string) string {
+	if cacheErr == "" {
+		return fetchErr
+	}
+	return fetchErr + "; " + cacheErr
+}
+
+// formatTime writes a moment as the caches write fetched_at.
+func formatTime(moment time.Time) string {
+	return moment.UTC().Format(snapshot.TimeFormat)
+}
+
+// RefuseZeroWireCache returns an error naming the Zero Wire cache when it exists in the data folder, since this build
+// cannot read it. A scan calls it before it collects, so the refresh that follows has no cache to fall back on.
+func RefuseZeroWireCache(dataDir string) error {
+	path := store.Join(dataDir, "zero_wire.json")
+	_, err := os.Stat(path)
+	switch {
+	case err == nil:
+		return fmt.Errorf("this build cannot read the feed cache %s yet, so the scan stops", path)
+	case !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("cannot read %s: %w", path, err)
 	}
 	return nil
 }
 
-// refresh fetches one feed with no cache to fall back on: a failed fetch makes it unavailable.
-func refresh(endpoints Endpoints, address string, limit int64, what string) (Status, error) {
-	if _, err := fetchJSON(endpoints.Client, address, limit); err != nil {
-		var failed *fetchError
-		if !errors.As(err, &failed) {
-			return Status{}, err
-		}
+// RefreshZeroWire fetches the Zero Wire feed with no cache to fall back on: a failed fetch makes it unavailable, and an
+// answer, which this build cannot read, stops the scan rather than calling the feed unavailable when it is not.
+func RefreshZeroWire(endpoints Endpoints) (Status, error) {
+	_, err := fetchJSON(endpoints.Client, endpoints.ZeroWire, zeroWireLimit)
+	var failed *feedError
+	if errors.As(err, &failed) {
 		return unavailable(failed.message), nil
 	}
-	return Status{}, unreadable(what + " that " + address + " sent")
-}
-
-// RefreshKEV fetches the KEV catalog.
-func RefreshKEV(endpoints Endpoints) (Status, error) {
-	return refresh(endpoints, endpoints.KEV, kevLimit, "the KEV catalog")
-}
-
-// RefreshZeroWire fetches the Zero Wire feed.
-func RefreshZeroWire(endpoints Endpoints) (Status, error) {
-	return refresh(endpoints, endpoints.ZeroWire, zeroWireLimit, "the Zero Wire feed")
-}
-
-// RefreshEPSS fetches the EPSS scores of the first 100 CVE ids in sorted order, the first request of a full refresh; this
-// build stops at any answer, so it sends no other. With no CVE ids none are needed.
-func RefreshEPSS(endpoints Endpoints, cves []string) (Status, error) {
-	if len(cves) == 0 {
-		return Status{state: NotNeeded}, nil
+	if err != nil {
+		return Status{}, err
 	}
-	wanted := slices.Sorted(slices.Values(cves))
-	batch := wanted[:min(epssBatch, len(wanted))]
-	address := endpoints.EPSS + "?cve=" + strings.Join(batch, ",")
-	return refresh(endpoints, address, epssLimit, "the EPSS scores")
+	return Status{}, fmt.Errorf("this build cannot read the Zero Wire feed that %s sent yet, so the scan stops",
+		endpoints.ZeroWire)
 }

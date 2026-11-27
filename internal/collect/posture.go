@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"claude-bloodhounds/internal/feeds"
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -68,7 +69,7 @@ func collectPosture(sources Sources, errs *errorList) (map[string]string, error)
 		if !ok {
 			continue
 		}
-		text := strip(result.Stdout + "\n" + result.Stderr)
+		text := pyvalue.Strip(result.Stdout + "\n" + result.Stderr)
 		state := ""
 		for _, check := range posturePatterns[key] {
 			if check.pattern.MatchString(text) {

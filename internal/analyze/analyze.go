@@ -188,13 +188,26 @@ func CVEsIn(snap snapshot.Snapshot) []string {
 	return cves
 }
 
-// Analyze turns the snapshot and the feeds' state into findings.json, against the last scan's findings and the
-// suppressions in force at now. reportPath is where the scan writes report.md.
-func Analyze(snap snapshot.Snapshot, kev, epss, zeroWire feeds.Status, previous *Previous,
+// Analyze turns the snapshot and the feeds into findings.json, against the last scan's findings and the suppressions
+// in force at now. reportPath is where the scan writes report.md.
+func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire feeds.Status, previous *Previous,
 	suppressions map[string]suppress.Rule, now time.Time, reportPath string) Doc {
-	// This build reads no KEV catalog or EPSS scores, so no advisory is in KEV or has a score.
+	// A left-out entry's id and date passed their checks; only its text is withheld, so its CVE still counts as in KEV.
+	kevIDs := map[string]bool{}
+	kevState := KEVState{Status: kev.State(), FetchedAt: kev.FetchedAt(), AgeHours: hoursSince(now, kev.FetchedAt()),
+		Error: kev.FetchError(), LeftOut: []string{}}
+	if catalog := kev.Catalog; catalog != nil {
+		for _, entry := range catalog.Entries {
+			kevIDs[entry.CVEID] = true
+		}
+		for _, cve := range catalog.LeftOut {
+			kevIDs[cve] = true
+		}
+		entries := len(catalog.Entries)
+		kevState.Entries, kevState.LeftOut = &entries, catalog.LeftOut
+	}
 	fresh := slices.Concat(osUpdateFindings(snap), postureFindingsOf(snap), sharingFindings(snap), listenerFindings(snap),
-		brewFindings(snap, nil, nil), coverageFindings(snap, kev))
+		brewFindings(snap, kevIDs, epss.Scores), coverageFindings(snap, kev.Status))
 	found := buildFindings(snap, fresh, previous)
 	// A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
 	for i := range found {
@@ -202,11 +215,7 @@ func Analyze(snap snapshot.Snapshot, kev, epss, zeroWire feeds.Status, previous 
 	}
 	resolved := markStatus(found, previous, suppressions, now)
 	slices.SortFunc(found, rankOrder)
-	// This build reads no KEV catalog, so no entry is new and the last scan's watermark stands.
-	var watermark *Watermark
-	if previous != nil {
-		watermark = previous.KEVWatermark
-	}
+	newKEV, watermark := kevStudy(kev, previous, snap, now)
 	var counts Counts
 	for _, item := range found {
 		if item.Status != "suppressed" {
@@ -228,15 +237,14 @@ func Analyze(snap snapshot.Snapshot, kev, epss, zeroWire feeds.Status, previous 
 		GeneratedAt:     now.UTC().Format(snapshot.TimeFormat),
 		SnapshotTakenAt: snap.TakenAt,
 		ReportPath:      reportPath,
-		KEV: KEVState{Status: kev.State(), FetchedAt: kev.FetchedAt(), AgeHours: hoursSince(now, kev.FetchedAt()),
-			Error: kev.FetchError(), LeftOut: []string{}},
-		EPSS: EPSSState{Status: epss.State(), FetchedAt: epss.FetchedAt(), Error: epss.FetchError()},
+		KEV:             kevState,
+		EPSS:            EPSSState{Status: epss.State(), FetchedAt: epss.FetchedAt(), Error: epss.FetchError()},
 		ZeroWire: ZeroWireState{Status: zeroWire.State(), FetchedAt: zeroWire.FetchedAt(),
 			AgeHours: hoursSince(now, zeroWire.FetchedAt()), Error: zeroWire.FetchError(), Briefings: []Briefing{}},
 		Counts:       counts,
 		Findings:     found,
 		Resolved:     resolved,
-		NewKEV:       []NewKEVEntry{},
+		NewKEV:       newKEV,
 		KEVWatermark: watermark,
 	}
 }

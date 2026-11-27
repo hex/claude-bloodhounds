@@ -3,27 +3,12 @@
 package collect
 
 import (
-	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"claude-bloodhounds/internal/pyvalue"
 )
-
-// isPythonSpace reports whether Python's str.isspace() holds for r: Unicode's White_Space characters and the four ASCII
-// separators U+001C to U+001F, which Go's unicode.IsSpace leaves out.
-func isPythonSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', 0x1c, 0x1d, 0x1e, 0x1f, ' ', 0x85, 0xa0, 0x1680,
-		0x2028, 0x2029, 0x202f, 0x205f, 0x3000:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200a
-}
-
-func strip(text string) string {
-	return strings.TrimFunc(text, isPythonSpace)
-}
 
 // splitLines splits text as Python's str.splitlines() does: at \n, \r, \r\n, \v, \f, U+001C to U+001E, U+0085, U+2028
 // and U+2029, with no empty line after a final break.
@@ -50,7 +35,7 @@ func splitLines(text string) []string {
 
 // tail is the stripped text, or "..." and its last limit characters when it is longer.
 func tail(text string, limit int) string {
-	text = strip(text)
+	text = pyvalue.Strip(text)
 	runes := []rune(text)
 	if len(runes) <= limit {
 		return text
@@ -79,25 +64,4 @@ func pythonPattern(pattern string) *regexp.Regexp {
 		`\b`, "(?:[^"+word+"]|\\z)",
 	)
 	return regexp.MustCompile(replacer.Replace(pattern))
-}
-
-// pythonFloat writes x as Python's repr does: the shortest digits that read back as x, with ".0" on a whole number,
-// exponent form below 1e-4 or from 1e16 up, and nan, inf and -inf for the values that are not finite.
-func pythonFloat(x float64) string {
-	switch {
-	case math.IsNaN(x):
-		return "nan"
-	case math.IsInf(x, 1):
-		return "inf"
-	case math.IsInf(x, -1):
-		return "-inf"
-	}
-	if magnitude := math.Abs(x); magnitude != 0 && (magnitude < 1e-4 || magnitude >= 1e16) {
-		return strconv.FormatFloat(x, 'e', -1, 64)
-	}
-	text := strconv.FormatFloat(x, 'f', -1, 64)
-	if !strings.Contains(text, ".") {
-		text += ".0"
-	}
-	return text
 }

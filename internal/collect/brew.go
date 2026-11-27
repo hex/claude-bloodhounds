@@ -13,6 +13,7 @@ import (
 
 	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/pytruth"
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/run"
 	"claude-bloodhounds/internal/snapshot"
 )
@@ -82,7 +83,7 @@ func brewInstalled(tool run.Tool, errs *errorList) ([]snapshot.Installed, error)
 			continue
 		}
 		for _, line := range splitLines(answer.Stdout) {
-			parts := strings.FieldsFunc(line, isPythonSpace)
+			parts := strings.FieldsFunc(line, pyvalue.IsSpace)
 			if len(parts) == 0 {
 				continue
 			}
@@ -270,7 +271,7 @@ func parseVulns(doc map[string]any, errs *errorList) (*snapshot.Vulns, error) {
 		if _, ok := validFormula(name, collector, errs); !ok {
 			continue
 		}
-		reason, err := pythonStr(unscanned[name])
+		reason, err := pyvalue.Str(unscanned[name])
 		if err != nil {
 			return nil, fmt.Errorf("the reason unscanned_formulae gives for %s %v", name, err)
 		}
@@ -325,11 +326,11 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 	}
 	summary := ""
 	if value := fields["summary"]; pytruth.Of(value) {
-		if summary, err = pythonStr(value); err != nil {
+		if summary, err = pyvalue.Str(value); err != nil {
 			return advisory, false, fmt.Errorf("the summary of %s %v", id, err)
 		}
 	}
-	summary = firstCharacters(strip(summary), summaryLimit)
+	summary = firstCharacters(pyvalue.Strip(summary), summaryLimit)
 	if feeds.HidesCharacters(summary) {
 		errs.add(collector, fmt.Sprintf("dropped the summary of %s: it holds a control or invisible character", id))
 		summary = ""

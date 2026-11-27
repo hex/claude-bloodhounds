@@ -3,6 +3,8 @@
 package store
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -31,17 +33,6 @@ func (e *ScanBusyError) Error() string {
 	return fmt.Sprintf("bloodhounds: another scan is already running (it holds %s). Wait for it to finish.", e.Lock)
 }
 
-// isPythonSpace reports whether Python's str.strip() strips r: Unicode's White_Space characters and the four ASCII
-// separators U+001C to U+001F, which Python counts as whitespace and Go's unicode.IsSpace does not.
-func isPythonSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', 0x1c, 0x1d, 0x1e, 0x1f, ' ', 0x85, 0xa0, 0x1680,
-		0x2028, 0x2029, 0x202f, 0x205f, 0x3000:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200a
-}
-
 // Join names a file in the folder as Python's os.path.join does: it adds a slash only when the folder does not end in
 // one and cleans nothing, so a message names a file under the data folder as the user wrote it, ./data/scan.lock.
 func Join(folder, name string) string {
@@ -49,6 +40,18 @@ func Join(folder, name string) string {
 		return folder + name
 	}
 	return folder + "/" + name
+}
+
+// WriteJSON writes value as indented JSON, whole or not at all, as every state file is written.
+func WriteJSON(path string, value any) error {
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(value); err != nil {
+		return fmt.Errorf("cannot write %s as JSON: %w", path, err)
+	}
+	return WriteText(path, text.String())
 }
 
 // WriteText writes the file whole or not at all, with mode 0600: it writes <path>.<pid>.partial, then renames it over

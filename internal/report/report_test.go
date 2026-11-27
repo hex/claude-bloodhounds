@@ -1,5 +1,5 @@
-// ABOUTME: Tests the summary line the scan skill reads and the numbers the report writes as Python wrote them.
-// ABOUTME: Float text follows Python's repr; the expected strings are written out, not computed.
+// ABOUTME: Tests the summary line the scan skill reads, with a stale catalog's age as Python writes a float, and paths
+// ABOUTME: under the home folder. The expected strings are written out, not computed.
 package report
 
 import (
@@ -23,21 +23,6 @@ func TestTheSummaryLineGivesAStaleCatalogsAgeAsPythonWritesAFloat(t *testing.T) 
 		"KEV stale (20.0 h old), 2 new KEV entries. Report: /var/data/report.md"
 	if got != want {
 		t.Errorf("SummaryLine =\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestFloatsAreWrittenAsPythonsRepr(t *testing.T) {
-	cases := []struct {
-		in   float64
-		want string
-	}{
-		{20, "20.0"}, {0, "0.0"}, {0.1, "0.1"}, {123.4, "123.4"}, {1e-05, "1e-05"}, {0.0001, "0.0001"},
-		{1e16, "1e+16"}, {1.5e16, "1.5e+16"}, {9999999999999998, "9999999999999998.0"},
-	}
-	for _, c := range cases {
-		if got := pythonFloat(c.in); got != c.want {
-			t.Errorf("pythonFloat(%v) = %q, want %q", c.in, got, c.want)
-		}
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -57,7 +58,7 @@ func collectListeners(sources Sources, errs *errorList) ([]snapshot.Listener, er
 	if !ok || err != nil {
 		return nil, err
 	}
-	if result.Code != 0 && !(result.Code == 1 && strip(result.Stdout) == "" && strip(result.Stderr) == "") {
+	if result.Code != 0 && !(result.Code == 1 && pyvalue.Strip(result.Stdout) == "" && pyvalue.Strip(result.Stderr) == "") {
 		errs.add(collector, fmt.Sprintf("lsof exited %d: %s", result.Code, tail(errOrOut(result.Stderr, result.Stdout), tailLimit)))
 		return nil, nil
 	}

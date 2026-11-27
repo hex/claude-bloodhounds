@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"claude-bloodhounds/internal/analyze"
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -39,7 +40,7 @@ func countsLine(counts analyze.Counts) string {
 func SummaryLine(doc analyze.Doc, home string) string {
 	kev := doc.KEV.Status
 	if kev == "stale" {
-		kev = fmt.Sprintf("stale (%s h old)", pythonFloat(*doc.KEV.AgeHours))
+		kev = fmt.Sprintf("stale (%s h old)", pyvalue.Float(*doc.KEV.AgeHours))
 	}
 	return fmt.Sprintf("bloodhounds: open findings %s. KEV %s, %d new KEV entries. Report: %s", countsLine(doc.Counts), kev,
 		len(doc.NewKEV), homeRelative(doc.ReportPath, home))
@@ -48,9 +49,9 @@ func SummaryLine(doc analyze.Doc, home string) string {
 func kevLine(kev analyze.KEVState) string {
 	switch kev.Status {
 	case "fresh":
-		return fmt.Sprintf("KEV catalog: fresh, fetched %s h ago, %d entries.", pythonFloat(*kev.AgeHours), *kev.Entries)
+		return fmt.Sprintf("KEV catalog: fresh, fetched %s h ago, %d entries.", pyvalue.Float(*kev.AgeHours), *kev.Entries)
 	case "stale":
-		return fmt.Sprintf("KEV catalog: stale. The fetch failed; using the cache from %s h ago.", pythonFloat(*kev.AgeHours))
+		return fmt.Sprintf("KEV catalog: stale. The fetch failed; using the cache from %s h ago.", pyvalue.Float(*kev.AgeHours))
 	}
 	return "KEV catalog: unavailable. The fetch failed and there is no cache. KEV status is unknown: " +
 		"no finding below can be marked as exploited in the wild."
@@ -71,9 +72,9 @@ func epssLine(epss analyze.EPSSState) string {
 func zeroWireLine(zeroWire analyze.ZeroWireState) string {
 	switch zeroWire.Status {
 	case "fresh":
-		return fmt.Sprintf("Zero Wire: fresh, fetched %s h ago, %d briefings.", pythonFloat(*zeroWire.AgeHours), *zeroWire.Entries)
+		return fmt.Sprintf("Zero Wire: fresh, fetched %s h ago, %d briefings.", pyvalue.Float(*zeroWire.AgeHours), *zeroWire.Entries)
 	case "stale":
-		return fmt.Sprintf("Zero Wire: stale. The fetch failed; using the cache from %s h ago.", pythonFloat(*zeroWire.AgeHours))
+		return fmt.Sprintf("Zero Wire: stale. The fetch failed; using the cache from %s h ago.", pyvalue.Float(*zeroWire.AgeHours))
 	}
 	return "Zero Wire: unavailable. The fetch failed and there is no cache."
 }

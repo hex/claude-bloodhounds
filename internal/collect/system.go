@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"claude-bloodhounds/internal/feeds"
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -73,7 +74,7 @@ func collectPendingUpdates(sources Sources, errs *errorList) ([]snapshot.Update,
 		block := text[start[1]:end]
 		label := ""
 		if lines := splitLines(block); len(lines) > 0 {
-			label = strip(lines[0])
+			label = pyvalue.Strip(lines[0])
 		}
 		title := updateTitle.FindStringSubmatch(block)
 		version := updateVersion.FindStringSubmatch(block)

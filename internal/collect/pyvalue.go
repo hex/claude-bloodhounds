@@ -1,5 +1,5 @@
-// ABOUTME: Python's int() of a decoded JSON value and its str() of one that is not an array or an object, for the brew
-// ABOUTME: fields collect.py passes through them. A JSON integer literal is Python's int, any other number Python's float.
+// ABOUTME: Python's int() of a decoded JSON value, for the brew fields collect.py passes through it, and the JSON helpers
+// ABOUTME: brew's parsers share. A JSON integer literal is Python's int, any other number Python's float.
 package collect
 
 import (
@@ -9,9 +9,10 @@ import (
 	"io"
 	"math"
 	"math/big"
-	"strconv"
 	"strings"
 	"unicode"
+
+	"claude-bloodhounds/internal/pyvalue"
 )
 
 // decodeJSON reads text as Python's json.loads reads one document: a single value with only whitespace around it.
@@ -59,50 +60,6 @@ func jsonText(value any) string {
 	return strings.TrimSuffix(text.String(), "\n")
 }
 
-// isInteger reports whether a JSON number is an integer literal, which Python's json reads as an int.
-func isInteger(number json.Number) bool {
-	return !strings.ContainsAny(string(number), ".eE")
-}
-
-// floatOf is a JSON number as Python's float() reads it: past the largest float it is an infinity, and below the smallest
-// it is zero.
-func floatOf(number json.Number) float64 {
-	// A number the decoder accepted always parses; out of range it comes back as an infinity or zero with a range
-	// error, the values Python gives it.
-	value, err := strconv.ParseFloat(string(number), 64)
-	var numberErr *strconv.NumError
-	if err != nil && !(errors.As(err, &numberErr) && numberErr.Err == strconv.ErrRange) {
-		panic(fmt.Sprintf("parse the JSON number %s: %v", number, err))
-	}
-	return value
-}
-
-// pythonStr is Python's str() of a value that is not an array or an object; for those, whose Python text this scan
-// does not write, it is an error.
-func pythonStr(value any) (string, error) {
-	switch v := value.(type) {
-	case nil:
-		return "None", nil
-	case bool:
-		if v {
-			return "True", nil
-		}
-		return "False", nil
-	case json.Number:
-		if isInteger(v) {
-			var integer big.Int
-			if _, ok := integer.SetString(string(v), 10); !ok {
-				panic(fmt.Sprintf("the JSON integer %s does not parse", v))
-			}
-			return integer.String(), nil
-		}
-		return pythonFloat(floatOf(v)), nil
-	case string:
-		return v, nil
-	}
-	return "", fmt.Errorf("is an %s, not text, a number, a boolean or null", jsonKind(value))
-}
-
 // pythonInt is Python's int() of the value as decimal digits: a boolean is 0 or 1, a float is cut toward zero, and text
 // reads as int() reads it. A value int() refuses, and an infinity, which it cannot convert, are errors. Digits past the
 // 4300 that Python 3.11 refuses are read.
@@ -114,10 +71,10 @@ func pythonInt(value any) (string, error) {
 		}
 		return "0", nil
 	case json.Number:
-		if isInteger(v) {
-			return pythonStr(v)
+		if pyvalue.IsInteger(v) {
+			return pyvalue.Str(v)
 		}
-		f := floatOf(v)
+		f := pyvalue.FloatOf(v)
 		if math.IsInf(f, 0) {
 			return "", fmt.Errorf("is %s, which is infinite as a float", v)
 		}
@@ -133,7 +90,7 @@ func pythonInt(value any) (string, error) {
 // with single underscores between them.
 func intText(text string) (string, error) {
 	refused := fmt.Errorf("is the text %q, not an integer", text)
-	digits := strip(text)
+	digits := pyvalue.Strip(text)
 	sign := ""
 	if strings.HasPrefix(digits, "-") || strings.HasPrefix(digits, "+") {
 		sign, digits = digits[:1], digits[1:]

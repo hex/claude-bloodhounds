@@ -1,5 +1,5 @@
-// ABOUTME: Tests how a feed is fetched through the caller's transport: the headers it sends, and the error text a
-// ABOUTME: refused request, an HTTP error and an oversized body give, each naming the URL.
+// ABOUTME: Tests how a feed is fetched through the caller's transport: the headers it sends, the error text a refused
+// ABOUTME: request, an HTTP error and an oversized body give, each naming the URL, and Zero Wire's refusal to be read.
 package feeds
 
 import (
@@ -53,47 +53,55 @@ func TestAFailedFetchSaysWhatFailedAndNamesTheURL(t *testing.T) {
 	for _, c := range cases {
 		_, err := fetchJSON(&http.Client{Transport: c.transport}, "https://feeds.example/kev", c.limit)
 
-		var failed *fetchError
+		var failed *feedError
 		if !errors.As(err, &failed) || err.Error() != c.want {
-			t.Errorf("fetchJSON error = %v, want a *fetchError %q", err, c.want)
+			t.Errorf("fetchJSON error = %v, want a *feedError %q", err, c.want)
 		}
 	}
 }
 
 func TestAnUnavailableFeedKeepsItsFetchError(t *testing.T) {
-	endpoints := Endpoints{KEV: "https://feeds.example/kev", Client: &http.Client{Transport: respond(503, "busy")}}
+	endpoints := Endpoints{ZeroWire: "https://feeds.example/zero-wire", Client: &http.Client{Transport: respond(503, "busy")}}
 
-	status, err := RefreshKEV(endpoints)
+	status, err := RefreshZeroWire(endpoints)
 
 	if err != nil || status.State() != Unavailable || status.FetchedAt() != nil || status.FetchError() == nil ||
-		*status.FetchError() != "https://feeds.example/kev answered HTTP 503" {
-		t.Errorf("RefreshKEV = %+v, %v; want unavailable with the fetch error", status, err)
+		*status.FetchError() != "https://feeds.example/zero-wire answered HTTP 503" {
+		t.Errorf("RefreshZeroWire = %+v, %v; want unavailable with the fetch error", status, err)
 	}
 }
 
-func TestAFeedAnswerOrCacheThisBuildCannotReadStopsTheScan(t *testing.T) {
-	endpoints := Endpoints{KEV: "https://feeds.example/kev", Client: &http.Client{Transport: respond(200, `{"vulnerabilities": []}`)}}
+func TestAZeroWireAnswerOrCacheThisBuildCannotReadStopsTheScan(t *testing.T) {
+	endpoints := Endpoints{ZeroWire: "https://feeds.example/zero-wire", Client: &http.Client{Transport: respond(200, `{"items": []}`)}}
 
-	_, err := RefreshKEV(endpoints)
+	_, err := RefreshZeroWire(endpoints)
 
-	want := "this build cannot read the KEV catalog that https://feeds.example/kev sent yet, so the scan stops"
+	want := "this build cannot read the Zero Wire feed that https://feeds.example/zero-wire sent yet, so the scan stops"
 	if err == nil || err.Error() != want {
-		t.Errorf("RefreshKEV error = %v, want %q", err, want)
+		t.Errorf("RefreshZeroWire error = %v, want %q", err, want)
 	}
 
 	data := t.TempDir()
-	if err := RefuseCaches(data); err != nil {
-		t.Errorf("RefuseCaches with no cache = %v, want nil", err)
+	if err := RefuseZeroWireCache(data); err != nil {
+		t.Errorf("RefuseZeroWireCache with no cache = %v, want nil", err)
+	}
+	for _, name := range []string{"kev.json", "epss.json"} {
+		if err := os.WriteFile(filepath.Join(data, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RefuseZeroWireCache(data); err != nil {
+		t.Errorf("RefuseZeroWireCache with KEV and EPSS caches = %v, want nil", err)
 	}
 	cache := filepath.Join(data, "zero_wire.json")
 	if err := os.WriteFile(cache, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	err = RefuseCaches(data)
+	err = RefuseZeroWireCache(data)
 
 	want = "this build cannot read the feed cache " + cache + " yet, so the scan stops"
 	if err == nil || err.Error() != want {
-		t.Errorf("RefuseCaches error = %v, want %q", err, want)
+		t.Errorf("RefuseZeroWireCache error = %v, want %q", err, want)
 	}
 }

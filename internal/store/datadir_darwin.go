@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"claude-bloodhounds/internal/pyvalue"
 )
 
 // DataDir returns the data folder BLOODHOUNDS_DATA_DIR names, or else CLAUDE_PLUGIN_DATA (an empty value counts as unset),
@@ -110,7 +112,7 @@ func clearACL(path string) (string, error) {
 	if said == "" {
 		said = stdout.String()
 	}
-	if said = strings.TrimFunc(said, isPythonSpace); said == "" {
+	if said = pyvalue.Strip(said); said == "" {
 		said = "nothing"
 	}
 	return said, nil

@@ -11,6 +11,8 @@ package guard
 import (
 	"regexp"
 	"strings"
+
+	"claude-bloodhounds/internal/pyvalue"
 )
 
 // phrases holds each phrase as it reads once normalised, and what the action does.
@@ -48,22 +50,11 @@ var dropsAndLowers = strings.NewReplacer(
 	"W", "w", "X", "x", "Y", "y", "Z", "z",
 )
 
-// isPythonSpace reports whether Python's str.split() splits on r: Unicode's White_Space characters and the four
-// ASCII separators U+001C to U+001F, which Python counts as whitespace and Go's unicode.IsSpace does not.
-func isPythonSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', 0x1c, 0x1d, 0x1e, 0x1f, ' ', 0x85, 0xa0, 0x1680,
-		0x2028, 0x2029, 0x202f, 0x205f, 0x3000:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200a
-}
-
 // normalise returns the command without quotes, backquotes or backslashes, its whitespace runs folded to one space,
 // in ASCII lowercase. env -S reads \_ as a space, so it becomes one first.
 func normalise(command string) string {
 	text := dropsAndLowers.Replace(strings.ReplaceAll(command, "\\_", " "))
-	return strings.Join(strings.FieldsFunc(text, isPythonSpace), " ")
+	return strings.Join(strings.FieldsFunc(text, pyvalue.IsSpace), " ")
 }
 
 // Verdict says what the action the command names does, as the reason to deny it, and whether to deny it.
