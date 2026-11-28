@@ -375,15 +375,22 @@ func TestASkillsFolderEntryThatCannotBeSearchedIsARowByItsFolderName(t *testing.
 	h.file(".claude/skills/locked-skill/SKILL.md", "---\nname: locked-skill\n---\n")
 	h.file(".claude/skills/odd`name/.claude-plugin/plugin.json", manifest("odd", ""))
 	h.file(".claude/skills/locked-manifest/.claude-plugin/plugin.json", manifest("locked-manifest", ""))
+	h.file(".claude/skills/locked-dot-folder/.claude-plugin/plugin.json", manifest("locked-dot-folder", ""))
+	h.file(".claude/skills/odd`manifest/.claude-plugin/plugin.json", manifest("odd-manifest", ""))
 	for _, path := range []string{".claude/skills/locked-plugin", ".claude/skills/locked-skill", ".claude/skills/odd`name",
-		".claude/skills/locked-manifest/.claude-plugin/plugin.json"} {
+		".claude/skills/locked-manifest/.claude-plugin/plugin.json", ".claude/skills/locked-dot-folder/.claude-plugin",
+		".claude/skills/odd`manifest/.claude-plugin/plugin.json"} {
 		chmod(h, path, 0)
 	}
 
 	inventory := h.inventory()
 
-	because := "plugin folder unreadable"
+	because, manifestUnreadable := "plugin folder unreadable", "plugin.json unreadable"
 	want := []snapshot.Plugin{
+		{ID: "locked-dot-folder@skills-dir", Source: "skills-dir", Scopes: []string{"user"}, Runs: []string{},
+			UnknownBecause: &because, MarketplaceSource: "skills-dir"},
+		{ID: "locked-manifest@skills-dir", Source: "skills-dir", Scopes: []string{"user"}, Runs: []string{},
+			UnknownBecause: &manifestUnreadable, MarketplaceSource: "skills-dir"},
 		{ID: "locked-plugin@skills-dir", Source: "skills-dir", Scopes: []string{"user"}, Runs: []string{},
 			UnknownBecause: &because, MarketplaceSource: "skills-dir"},
 		{ID: "locked-skill@skills-dir", Source: "skills-dir", Scopes: []string{"user"}, Runs: []string{},
@@ -393,7 +400,6 @@ func TestASkillsFolderEntryThatCannotBeSearchedIsARowByItsFolderName(t *testing.
 		t.Errorf("plugins =\n%+v\nwant\n%+v", inventory.Plugins, want)
 	}
 	if inventory.UnreadableNames != 2 {
-		t.Errorf("unreadable_names = %d, want 2: the folder whose name fails the text check and the unreadable plugin.json",
-			inventory.UnreadableNames)
+		t.Errorf("unreadable_names = %d, want 2: the two folders whose names fail the text check", inventory.UnreadableNames)
 	}
 }

@@ -66,6 +66,8 @@ func TestAPluginsSectionThatCannotBeReadIsNullWithACoverageFinding(t *testing.T)
 		{".claude/plugins/known_marketplaces.json", `{"example-market": "github"}`,
 			`~/.claude/plugins/known_marketplaces.json is malformed: the marketplace "example-market" is string, not an object`,
 			nil, rerun},
+		{".claude/plugins/installed_plugins.json", `{"version": 1, "plugins": {}}`,
+			"~/.claude/plugins/installed_plugins.json is malformed: its version is 1, not 2", nil, rerun},
 		{".claude/plugins/installed_plugins.json", `{"version": 3, "plugins": {}}`,
 			"~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2",
 			[]any{map[string]any{"collector": "plugins", "unsupported_format": true,

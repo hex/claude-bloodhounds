@@ -74,6 +74,8 @@ const (
 	folderMissing     = "plugin folder missing"
 	folderUnreadable  = "plugin folder unreadable"
 	folderNotAbsolute = "plugin folder not an absolute path"
+	// A skills-dir plugin's .claude-plugin/plugin.json that cannot be read, in a .claude-plugin folder that can.
+	manifestUnreadable = "plugin.json unreadable"
 )
 
 // install is one install record of installed_plugins.json; malformed when it is not of the shape Claude Code writes,
@@ -144,15 +146,20 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 		}
 		name, marketName := splitID(id)
 		market := markets[marketName]
+		// An id that names no marketplace has no entry in any list, whichever list cannot be read.
+		reason, source := unlisted, unlistedSource
+		if !strings.Contains(id, "@") {
+			reason, source = noEntry, missingSource
+		}
 		var finds []found
 		for _, record := range installs[id] {
-			finds = append(finds, found{record.scope, assessInstall(record, name, market, unlisted)})
+			finds = append(finds, found{record.scope, assessInstall(record, name, market, reason)})
 		}
 		// An install record can name a skills-dir id: its one row is the install's, running what either runs.
 		finds = append(finds, skills[id]...)
 		delete(skills, id)
 		plugin := row(id, snapshot.InstalledPlugin, finds)
-		plugin.MarketplaceSource = unlistedSource
+		plugin.MarketplaceSource = source
 		if market != nil {
 			plugin.MarketplaceSource, plugin.Official = market.shown(home), market.official(marketName)
 		}
@@ -239,10 +246,11 @@ func scopesOf(counts map[string]int) []string {
 }
 
 // readSkillsDir reads the plugins in ~/.claude/skills: each folder, or symlink to one, holding .claude-plugin/plugin.json,
-// by its manifest's name and @skills-dir, with what it runs, and the folder's state. A folder that cannot be searched
-// may be a plugin whose manifest name is out of reach, so it is one by its folder's name, with runs unknown. A
-// plugin.json that cannot be read, or a name that gives an id that fails the text check, counts as an unreadable name.
-// A skills folder that cannot be listed lists no plugin and is unreadable.
+// by its manifest's name and @skills-dir, with what it runs, and the folder's state. A folder, .claude-plugin folder or
+// plugin.json that cannot be read may be a plugin whose manifest name is out of reach, so it is one by its folder's
+// name, with runs unknown. A plugin.json too large or malformed, a folder name that fails the text check, or a name
+// that gives an id that fails it, counts as an unreadable name. A skills folder that cannot be listed lists no plugin
+// and is unreadable.
 func readSkillsDir(home string) (plugins map[string][]found, unreadable int, state string) {
 	entries, err := os.ReadDir(store.Join(home, ".claude/skills"))
 	if absent(err) {
@@ -255,19 +263,32 @@ func readSkillsDir(home string) (plugins map[string][]found, unreadable int, sta
 	plugins = map[string][]found{}
 	for _, entry := range entries {
 		pluginFolder := store.Join(folder, entry.Name())
-		if _, err := os.Stat(store.Join(pluginFolder, ".claude-plugin")); err != nil && !absent(err) {
+		byFolderName := func(reason string) {
 			id := entry.Name() + "@" + snapshot.SkillsDirPlugin
 			if !pluginText(id) {
 				unreadable++
-				continue
+				return
 			}
 			var r runs
-			r.fail(folderUnreadable)
+			r.fail(reason)
 			plugins[id] = append(plugins[id], found{"user", r})
+		}
+		if _, err := os.Stat(store.Join(pluginFolder, ".claude-plugin")); err != nil && !absent(err) {
+			byFolderName(folderUnreadable)
 			continue
 		}
-		read := readJSON(store.Join(pluginFolder, ".claude-plugin/plugin.json"), fileCap)
+		manifestPath := store.Join(pluginFolder, ".claude-plugin/plugin.json")
+		read := readJSON(manifestPath, fileCap)
 		if !read.found {
+			continue
+		}
+		if read.problem == fileUnreadable {
+			// plugin.json itself cannot be looked at when its .claude-plugin folder cannot be searched.
+			if _, err := os.Lstat(manifestPath); err != nil {
+				byFolderName(folderUnreadable)
+			} else {
+				byFolderName(manifestUnreadable)
+			}
 			continue
 		}
 		manifest, isObject := read.value.(map[string]any)
@@ -318,8 +339,11 @@ func splitID(id string) (name, market string) {
 	return id[:at], id[at+1:]
 }
 
-// unsupportedVersion is the error for an installed_plugins.json of a version other than 2, a format this scan does not
-// read yet.
+// newerVersion matches a JSON integer above 2: the version of a format this scan does not read yet.
+var newerVersion = regexp.MustCompile(`^([3-9]|[1-9][0-9]+)$`)
+
+// unsupportedVersion is the error for an installed_plugins.json of an integer version above 2, a format this scan does
+// not read yet.
 func unsupportedVersion(path, home, why string) *fileError {
 	failed := malformedFile(path, home, why)
 	failed.unsupported = true
@@ -328,7 +352,7 @@ func unsupportedVersion(path, home, why string) *fileError {
 
 // readInstalls reads installed_plugins.json: each id's install records, ids with none left out, and one malformed
 // record for an id whose records are not a list. A missing file holds no installs; one that cannot be read or is not of
-// the version 2 shape Claude Code writes is a whole-section error.
+// the version 2 shape Claude Code writes is a whole-section error, marked unsupported for an integer version above 2.
 func readInstalls(path, home string) (map[string][]install, *fileError) {
 	installs := map[string][]install{}
 	read := readJSON(path, fileCap)
@@ -345,10 +369,15 @@ func readInstalls(path, home string) (map[string][]install, *fileError) {
 	switch version, isNumber := top["version"].(json.Number); {
 	case !isNumber:
 		return nil, malformedFile(path, home, "its version is a "+jsonKind(top["version"])+", not the number 2")
-	case version.String() != "2" && pluginText(version.String()):
-		return nil, unsupportedVersion(path, home, "its version is "+version.String()+", not 2")
 	case version.String() != "2":
-		return nil, unsupportedVersion(path, home, "its version is a number other than 2")
+		why := "its version is a number other than 2"
+		if pluginText(version.String()) {
+			why = "its version is " + version.String() + ", not 2"
+		}
+		if newerVersion.MatchString(version.String()) {
+			return nil, unsupportedVersion(path, home, why)
+		}
+		return nil, malformedFile(path, home, why)
 	}
 	plugins, isObject := top["plugins"].(map[string]any)
 	if !isObject {

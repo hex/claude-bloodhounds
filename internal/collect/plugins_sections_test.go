@@ -68,9 +68,27 @@ func TestAPluginsSectionThatCannotBeReadIsUnknownWithOneError(t *testing.T) {
 		{"installed_plugins.json of another version", func(h *pluginHome) {
 			h.file(".claude/plugins/installed_plugins.json", `{"version": 3, "plugins": {}}`)
 		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2"},
+		{"installed_plugins.json of version 12", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 12, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 12, not 2"},
+		{"installed_plugins.json of a long integer version", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 3`+strings.Repeat("0", 128)+`, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is a number other than 2"},
+		{"installed_plugins.json of version 1", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 1, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 1, not 2"},
+		{"installed_plugins.json of version 0", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 0, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 0, not 2"},
+		{"installed_plugins.json of version -3", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": -3, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is -3, not 2"},
 		{"installed_plugins.json of version 2.0", func(h *pluginHome) {
 			h.file(".claude/plugins/installed_plugins.json", `{"version": 2.0, "plugins": {}}`)
 		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 2.0, not 2"},
+		{"installed_plugins.json of version 2e0", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 2e0, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 2e0, not 2"},
 		{"installed_plugins.json of a version that fails the text check", func(h *pluginHome) {
 			h.file(".claude/plugins/installed_plugins.json", `{"version": 1e+5, "plugins": {}}`)
 		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is a number other than 2"},
@@ -109,9 +127,9 @@ func TestAPluginsSectionThatCannotBeReadIsUnknownWithOneError(t *testing.T) {
 			chmod(h, filepath.Join(h.root, "installed_plugins.json"), 0)
 		}, "cannot read installed_plugins.json in the plugins folder (its path fails the text check): permission denied"},
 	}
-	// A version other than 2 is a format this scan does not read yet, which a rerun cannot fix.
+	// Only an integer version above 2 is a format this scan does not read yet, which a rerun cannot fix.
 	unsupported := map[string]bool{"installed_plugins.json of another version": true,
-		"installed_plugins.json of version 2.0": true, "installed_plugins.json of a version that fails the text check": true}
+		"installed_plugins.json of version 12": true, "installed_plugins.json of a long integer version": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			h := newPluginHome(t)
@@ -235,16 +253,22 @@ func TestAClaudeAIMarketplaceListThatCannotBeReadLeavesUnknownOnlyThePluginsList
 			h.file(".claude/plugins/installed_plugins.json", fmt.Sprintf(`{"version": 2, "plugins": {
   "fine@example-market": [{"scope": "user", "installPath": %q}],
   "tagged@claude-tag-plugins": [{"scope": "user", "installPath": %q}],
-  "gone@gone-market": [{"scope": "user", "installPath": %q}]}}`, h.path(".claude/plugins/cache/fine@example-market"),
-				h.path(".claude/plugins/cache/tagged"), h.path(".claude/plugins/cache/gone")))
+  "gone@gone-market": [{"scope": "user", "installPath": %q}],
+  "bare": [{"scope": "user", "installPath": %q}]}}`, h.path(".claude/plugins/cache/fine@example-market"),
+				h.path(".claude/plugins/cache/tagged"), h.path(".claude/plugins/cache/gone"),
+				h.path(".claude/plugins/cache/bare")))
+			h.dir(".claude/plugins/cache/bare")
 			h.dir(".claude/plugins/cache/tagged")
 			h.dir(".claude/plugins/cache/gone")
 			c.write(h)
 
 			inventory := h.inventory()
 
-			reason := c.reason
+			// An id with no @ names no marketplace, so no list could name it, whichever cannot be read.
+			reason, noEntry := c.reason, "no marketplace entry"
 			want := []snapshot.Plugin{
+				{ID: "bare", Source: "installed", Scopes: []string{"user"}, Runs: []string{}, UnknownBecause: &noEntry,
+					MarketplaceSource: "missing"},
 				{ID: "fine@example-market", Source: "installed", Scopes: []string{"user"}, Runs: []string{},
 					MarketplaceSource: "github example/market"},
 				{ID: "gone@gone-market", Source: "installed", Scopes: []string{"user"}, Runs: []string{},

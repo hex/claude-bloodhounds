@@ -140,8 +140,14 @@ func (c *ClaudePlugins) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &keys); err != nil {
 		return fmt.Errorf("claude_plugins is not an object: %w", err)
 	}
+	if _, present := keys["plugins"]; !present {
+		return fmt.Errorf("claude_plugins has no plugins key: it is the list of plugins the scan read")
+	}
 	if _, present := keys["synced"]; !present {
 		return fmt.Errorf("claude_plugins has no synced key: it is a count, or null when it could not be counted")
+	}
+	if _, present := keys["unreadable_names"]; !present {
+		return fmt.Errorf("claude_plugins has no unreadable_names key: it is a count")
 	}
 	if inventory.Synced != nil && *inventory.Synced < 0 {
 		return fmt.Errorf("claude_plugins.synced is %d, not a count", *inventory.Synced)
