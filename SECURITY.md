@@ -103,6 +103,9 @@ third-party text. The plugin treats them as data:
   names the first 20 such entries. The entry's CVE still counts as in KEV.
 - The scan checks the cached KEV catalog, EPSS scores and Zero Wire briefings again as it reads them,
   as it checks a fetch, and treats a malformed cache, or one fetched after the scan's time, as none.
+- The Go build's scan reads Claude Code's plugin manifests, marketplace files and `blocklist.json` as JSON data and
+  never runs a plugin's hooks, servers or commands; it keeps only ids, scopes, sources and blocklist reasons made of
+  letters, digits, spaces and `._@/:~-`, 128 characters at most, and `report.md` shows them in code spans.
 
 ## The guard's limits
 

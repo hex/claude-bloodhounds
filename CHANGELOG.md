@@ -8,7 +8,11 @@ Notable changes to claude-bloodhounds, in the
 
 `bloodhounds` rewritten in Go. The hooks and skills still run the Python version until the Go build replaces it. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
 
+### Added
+- `report.md` has a Claude Code plugins section after Machine state. It lists each plugin that runs code on its own (hooks, mods, MCP servers, language servers, monitors or a command source), each plugin from a marketplace other than the official ones, and each installed plugin that `blocklist.json` names. It reads only Claude Code's plugin and marketplace files. It reads no settings, so a plugin it lists may be one you have turned off. It counts the plugins synced from claude.ai and doesn't inspect them. It offers no fix and checks for no updates.
+
 ### Changed
+- `report.md` has one more section, Claude Code plugins, and `snapshot.json` one more key, `claude_plugins`, which the Python version ignores. `snapshot.json` stays schema 3.
 - A scan writes `snapshot.json`, then `report.md`, then `findings.json`, only after it has fetched the feeds and analyzed the result. A scan that stops before then leaves the last scan's three files as they were, where the Python version had already replaced `snapshot.json`. The scan reads `suppressions.json` before it runs any command, so a malformed file stops it at once.
 - `suppress` waits while another `suppress` writes `suppressions.json`, so two at once keep both rules. It takes that lock on a new file in the data folder, `suppressions.lock`.
 - The session-start note reads "New KEV entries: unknown", not "none", when the KEV catalog is unavailable.

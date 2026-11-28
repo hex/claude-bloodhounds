@@ -68,6 +68,19 @@ Each Python test but `test_schedule.py` and `e2e.sh` has a Go successor, listed 
 | `test_schedule.py` | None yet. The Go `schedule` and its tests come in phase 5 of the port. |
 | `e2e.sh` | None yet: deferred to phase 5 of the port. |
 
+The Claude Code plugins section exists only in the Go build, so its tests have no Python predecessor. The collector and scan tests build their plugin folders in a temp home folder and never read the real `~/.claude`.
+
+| File | What it proves |
+| --- | --- |
+| `internal/collect/plugins_kinds_test.go` | Each kind of code a plugin runs on its own comes from its files, its `plugin.json` or its marketplace entry, combined as Claude Code combines them: a default-strict entry's servers beside a `plugin.json` and an entry's hooks path don't count, and a `strict: false` entry with components beside a `plugin.json` reads unknown, "does not load". A link-mode install reads through its symlinks, a plugin of a local marketplace reads from the marketplace folder, `bin/` alone runs nothing, and a plugin with no marketplace entry reads unknown. |
+| `internal/collect/plugins_test.go` | A file over its cap, not JSON, of the wrong shape or unreadable leaves that plugin's runs unknown with the file and the reason. A blocklisted id shows the blocklist's reason, or "unreadable reason". The scan counts and leaves out an id that fails the text check, and shows a source or scope that fails as unreadable. A skills-dir plugin takes its manifest's name. An id installed more than once runs what any install runs, unknown when one is unknown. |
+| `internal/collect/plugins_unix_test.go` | A named pipe in place of a plugin file reads unreadable and doesn't block the scan. |
+| `internal/collect/plugins_marketplaces_test.go` | Only a reserved name from the `anthropics` organization on github.com is official, not the community marketplace, another owner, a look-alike host or a URL with credentials. A marketplace's source shows without credentials or query. |
+| `internal/collect/plugins_sections_test.go` | The plugins root moves to `CLAUDE_CODE_PLUGIN_CACHE_DIR` and the synced count stays under `~/.claude/plugins/synced`. An unreadable, oversize or malformed `installed_plugins.json`, a malformed marketplace list, or a plugins root that is a file leaves the section unknown with one plugins error. |
+| `internal/snapshot/plugins_test.go` | A snapshot the Python wrote has no `claude_plugins` and writes none, null reads as unknown and writes null, what the scan read writes back, and reading refuses a key of another shape. |
+| `internal/scan/plugins_test.go` | A scan writes the plugins of the fake Mac's home folder, and a section it can't read writes null with the "Could not check plugins" finding. |
+| `internal/report/plugins_test.go` | The exact lines of the section after Machine state: the counts, the synced and unreadable-name lines, the table's rows, order and flags, a value with a backtick kept in its code span, the line for no listed plugin and for each blocklist state, and the unknown line. A snapshot the Python wrote gets no section. |
+
 ## Re-render check
 
 ```bash

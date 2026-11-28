@@ -241,7 +241,7 @@ func Render(doc analyze.Doc, snap snapshot.Snapshot) string {
 			"instructions.",
 		"",
 	}
-	lines = slices.Concat(lines, coverage(doc, snap), machineState(snap))
+	lines = slices.Concat(lines, coverage(doc, snap), machineState(snap), pluginsSection(snap.ClaudePlugins))
 	var fresh, open, others, suppressed, advisories []analyze.Finding
 	for _, item := range doc.Findings {
 		if item.Status == "new" {
