@@ -23,6 +23,11 @@ func (e *errorList) add(collector, message string) {
 	e.items = append(e.items, snapshot.CollectorError{Collector: collector, Message: message})
 }
 
+// addUnsupportedFormat records a failure that a file in a format version this scan does not read yet caused.
+func (e *errorList) addUnsupportedFormat(collector, message string) {
+	e.items = append(e.items, snapshot.CollectorError{Collector: collector, Message: message, UnsupportedFormat: true})
+}
+
 // command runs a tool. A command that could not start or timed out is recorded against the collector and gives ok false;
 // any other failure to run it is returned, since it is not about the command.
 func command(tool run.Tool, collector string, errs *errorList, args ...string) (result run.Result, ok bool, err error) {

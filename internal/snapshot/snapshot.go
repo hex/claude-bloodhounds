@@ -214,8 +214,10 @@ type Advisory struct {
 	FixPublished  bool     `json:"fix_published"`
 }
 
-// CollectorError says why a collector left its section unknown.
+// CollectorError says why a collector left its section unknown. UnsupportedFormat is true when a file it reads is in a
+// format version this scan does not read yet, which a rerun cannot fix; snapshot.json leaves it out when false.
 type CollectorError struct {
-	Collector string `json:"collector"`
-	Message   string `json:"message"`
+	Collector         string `json:"collector"`
+	Message           string `json:"message"`
+	UnsupportedFormat bool   `json:"unsupported_format,omitempty"`
 }

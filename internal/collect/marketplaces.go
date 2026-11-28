@@ -40,7 +40,8 @@ var reservedNames = map[string]bool{
 	"financial-services-plugins": true, "first-party-plugins": true, "claude-tag-plugins": true,
 }
 
-// How a plugin's marketplace source shows when its marketplace is in neither list, or its source fails the text check.
+// How a plugin's marketplace source shows when its marketplace is in neither list, or when its source fails the text
+// check or its marketplace is in neither list and known_marketplaces_claudeai.json cannot be read.
 const (
 	missingSource    = "missing"
 	unreadableSource = "unreadable source"
@@ -76,20 +77,32 @@ func shownFile(path, home string) string {
 	return filepath.Base(path) + " in " + rootFailsCheck
 }
 
-// fileFailure is the whole-section error for a file the plugin section cannot do without.
-func fileFailure(path, home string, read jsonRead) error {
+// fileError is a file the plugin section could not read: what kept it from being read (fileUnreadable, fileTooLarge or
+// fileMalformed), the message naming the file, and whether its format is a version this scan does not read yet.
+type fileError struct {
+	problem     string
+	message     string
+	unsupported bool
+}
+
+func (e *fileError) Error() string {
+	return e.message
+}
+
+// fileFailure is the error for a file the plugin section cannot read.
+func fileFailure(path, home string, read jsonRead) *fileError {
 	shown := shownFile(path, home)
 	switch read.problem {
 	case fileUnreadable:
-		return fmt.Errorf("cannot read %s: %s", shown, read.detail)
+		return &fileError{problem: read.problem, message: fmt.Sprintf("cannot read %s: %s", shown, read.detail)}
 	case fileTooLarge:
-		return fmt.Errorf("%s is too large: %s", shown, read.detail)
+		return &fileError{problem: read.problem, message: fmt.Sprintf("%s is too large: %s", shown, read.detail)}
 	}
-	return fmt.Errorf("%s is malformed: %s", shown, read.detail)
+	return &fileError{problem: fileMalformed, message: fmt.Sprintf("%s is malformed: %s", shown, read.detail)}
 }
 
-// malformedFile is the whole-section error for a file whose JSON is not of the shape Claude Code writes.
-func malformedFile(path, home, why string) error {
+// malformedFile is the error for a file whose JSON is not of the shape Claude Code writes.
+func malformedFile(path, home, why string) *fileError {
 	return fileFailure(path, home, jsonRead{problem: fileMalformed, detail: why})
 }
 
@@ -101,49 +114,47 @@ func shownName(name string) string {
 	return "whose name fails the text check"
 }
 
-// readMarketplaces adds the marketplaces the file at path lists to markets, keeping one already there. A missing file
-// lists none; one that cannot be read or is not of the shape Claude Code writes is a whole-section error.
-func readMarketplaces(path, home string, markets map[string]*marketplace) error {
+// readMarketplaces reads the marketplaces the file at path lists, by name. A missing file lists none; one that cannot be
+// read or is not of the shape Claude Code writes lists none and gives the error.
+func readMarketplaces(path, home string) (map[string]*marketplace, *fileError) {
+	markets := map[string]*marketplace{}
 	read := readJSON(path, fileCap)
 	if !read.found {
-		return nil
+		return markets, nil
 	}
 	if read.problem != "" {
-		return fileFailure(path, home, read)
+		return nil, fileFailure(path, home, read)
 	}
 	listed, isObject := read.value.(map[string]any)
 	if !isObject {
-		return malformedFile(path, home, "it holds "+jsonKind(read.value)+", not an object")
+		return nil, malformedFile(path, home, "it holds "+jsonKind(read.value)+", not an object")
 	}
 	for _, name := range slices.Sorted(maps.Keys(listed)) {
-		if _, known := markets[name]; known {
-			continue
-		}
 		entry, isObject := listed[name].(map[string]any)
 		if !isObject {
-			return malformedFile(path, home, fmt.Sprintf("the marketplace %s is %s, not an object", shownName(name),
+			return nil, malformedFile(path, home, fmt.Sprintf("the marketplace %s is %s, not an object", shownName(name),
 				jsonKind(listed[name])))
 		}
 		source, isObject := entry["source"].(map[string]any)
 		kind, isText := source["source"].(string)
 		if !isObject || !isText {
-			return malformedFile(path, home, fmt.Sprintf("the marketplace %s has no source object with a source kind",
+			return nil, malformedFile(path, home, fmt.Sprintf("the marketplace %s has no source object with a source kind",
 				shownName(name)))
 		}
 		location, isText := entry["installLocation"].(string)
 		if !isText {
-			return malformedFile(path, home, fmt.Sprintf("the marketplace %s has no installLocation", shownName(name)))
+			return nil, malformedFile(path, home, fmt.Sprintf("the marketplace %s has no installLocation", shownName(name)))
 		}
 		market := &marketplace{kind: kind, location: location}
 		if field, knownKind := sourceField[kind]; knownKind {
 			if market.where, isText = source[field].(string); !isText {
-				return malformedFile(path, home, fmt.Sprintf("the %s marketplace %s has no source.%s", kind, shownName(name),
+				return nil, malformedFile(path, home, fmt.Sprintf("the %s marketplace %s has no source.%s", kind, shownName(name),
 					field))
 			}
 		}
 		markets[name] = market
 	}
-	return nil
+	return markets, nil
 }
 
 // addressWhere is a git or url source's host and path, leaving out any user, password, query and fragment, so no

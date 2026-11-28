@@ -59,6 +59,14 @@ func TestAPluginIsReadFromTheFolderItsSourceNames(t *testing.T) {
 			installOne(h, fmt.Sprintf("%q", h.path("cache/example")))
 			h.dir("cache/example")
 		}, []string{"hooks"}, ""},
+		{"a path with a / under a pluginRoot is under the marketplace root", func(h *pluginHome) {
+			localMarket(h, "directory", "dev/market", "dev/market/.claude-plugin/marketplace.json",
+				`{"name": "local-market", "metadata": {"pluginRoot": "./plugins"}, "plugins": [{"name": "example", "source": "sub/example"}]}`)
+			h.file("dev/market/sub/example/hooks/hooks.json", hookedFile)
+			h.file("dev/market/plugins/sub/example/.lsp.json", lspJSON)
+			installOne(h, fmt.Sprintf("%q", h.path("cache/example")))
+			h.dir("cache/example")
+		}, []string{"hooks"}, ""},
 		{"a file marketplace's root is two levels above its file", func(h *pluginHome) {
 			localMarket(h, "file", "dev/market/catalogs/marketplace.json", "dev/market/catalogs/marketplace.json",
 				`{"name": "local-market", "plugins": [{"name": "example", "source": "./example"}]}`)
@@ -84,6 +92,13 @@ func TestAPluginIsReadFromTheFolderItsSourceNames(t *testing.T) {
 			h.file("cache/example", "")
 			installOne(h, fmt.Sprintf("%q", h.path("cache/example")))
 		}, []string{}, "plugin folder unreadable"},
+		{"a missing install folder of a plugin with a source command", func(h *pluginHome) {
+			localMarket(h, "directory", "dev/market", "dev/market/.claude-plugin/marketplace.json",
+				`{"name": "local-market", "plugins": [{"name": "example", "source": "/example/elsewhere"}]}`)
+			h.file(".claude/plugins/installed_plugins.json", fmt.Sprintf(`{"version": 2, "plugins": {
+				"example@local-market": [{"scope": "user", "installPath": %q, "sourceCommand": "npx example"}]}}`,
+				h.path("cache/example")))
+		}, []string{"command source"}, "plugin folder missing"},
 		{"a relative installPath", func(h *pluginHome) {
 			localMarket(h, "directory", "dev/market", "dev/market/.claude-plugin/marketplace.json",
 				`{"name": "local-market", "plugins": [{"name": "example", "source": "/example/elsewhere"}]}`)

@@ -136,6 +136,19 @@ func (c *ClaudePlugins) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("claude_plugins.skills_dir is %q, not %q, %q or %q", inventory.SkillsDir, SkillsDirRead,
 			SkillsDirMissing, SkillsDirUnreadable)
 	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return fmt.Errorf("claude_plugins is not an object: %w", err)
+	}
+	if _, present := keys["synced"]; !present {
+		return fmt.Errorf("claude_plugins has no synced key: it is a count, or null when it could not be counted")
+	}
+	if inventory.Synced != nil && *inventory.Synced < 0 {
+		return fmt.Errorf("claude_plugins.synced is %d, not a count", *inventory.Synced)
+	}
+	if inventory.UnreadableNames < 0 {
+		return fmt.Errorf("claude_plugins.unreadable_names is %d, not a count", inventory.UnreadableNames)
+	}
 	for i, plugin := range inventory.Plugins {
 		if plugin.Source != InstalledPlugin && plugin.Source != SkillsDirPlugin {
 			return fmt.Errorf("claude_plugins.plugins[%d].source is %q, not %q or %q", i, plugin.Source, InstalledPlugin,

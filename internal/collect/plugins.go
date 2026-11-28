@@ -5,6 +5,7 @@ package collect
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -88,11 +89,16 @@ type install struct {
 // all it records why and the plugins are unknown.
 func collectPlugins(sources Sources, errs *errorList) snapshot.ClaudePlugins {
 	inventory, err := readPlugins(sources.Home, sources.PluginsRoot)
-	if err != nil {
+	var failed *fileError
+	switch {
+	case errors.As(err, &failed) && failed.unsupported:
+		errs.addUnsupportedFormat("plugins", err.Error())
+	case err != nil:
 		errs.add("plugins", err.Error())
-		return snapshot.UnknownPlugins()
+	default:
+		return snapshot.ReadPlugins(inventory)
 	}
-	return snapshot.ReadPlugins(inventory)
+	return snapshot.UnknownPlugins()
 }
 
 func readPlugins(home, root string) (snapshot.PluginInventory, error) {
@@ -106,14 +112,24 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 	case !info.IsDir():
 		return inventory, fmt.Errorf("%s is not a folder", shownRoot(root, home))
 	}
-	installs, err := readInstalls(store.Join(root, "installed_plugins.json"), home)
-	if err != nil {
-		return inventory, err
+	installs, failed := readInstalls(store.Join(root, "installed_plugins.json"), home)
+	if failed != nil {
+		return inventory, failed
 	}
-	markets := map[string]*marketplace{}
-	for _, name := range []string{"known_marketplaces.json", "known_marketplaces_claudeai.json"} {
-		if err := readMarketplaces(store.Join(root, name), home, markets); err != nil {
-			return inventory, err
+	markets, failed := readMarketplaces(store.Join(root, "known_marketplaces.json"), home)
+	if failed != nil {
+		return inventory, failed
+	}
+	// A plugin whose marketplace neither list names has no entry, unless known_marketplaces_claudeai.json cannot be
+	// read: then its marketplace and what its entry adds are unknown. The rest of the section does without that file.
+	unlisted, unlistedSource := noEntry, missingSource
+	claudeai, failed := readMarketplaces(store.Join(root, "known_marketplaces_claudeai.json"), home)
+	if failed != nil {
+		unlisted, unlistedSource = "known_marketplaces_claudeai.json "+failed.problem, unreadableSource
+	}
+	for name, market := range claudeai {
+		if _, known := markets[name]; !known {
+			markets[name] = market
 		}
 	}
 	var reasons map[string]string
@@ -130,13 +146,13 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 		market := markets[marketName]
 		var finds []found
 		for _, record := range installs[id] {
-			finds = append(finds, found{record.scope, assessInstall(record, name, market)})
+			finds = append(finds, found{record.scope, assessInstall(record, name, market, unlisted)})
 		}
 		// An install record can name a skills-dir id: its one row is the install's, running what either runs.
 		finds = append(finds, skills[id]...)
 		delete(skills, id)
 		plugin := row(id, snapshot.InstalledPlugin, finds)
-		plugin.MarketplaceSource = missingSource
+		plugin.MarketplaceSource = unlistedSource
 		if market != nil {
 			plugin.MarketplaceSource, plugin.Official = market.shown(home), market.official(marketName)
 		}
@@ -223,9 +239,10 @@ func scopesOf(counts map[string]int) []string {
 }
 
 // readSkillsDir reads the plugins in ~/.claude/skills: each folder, or symlink to one, holding .claude-plugin/plugin.json,
-// by its manifest's name and @skills-dir, with what it runs, and the folder's state. A plugin.json that cannot be read,
-// or whose name gives an id that fails the text check, counts as an unreadable name. A skills folder that cannot be
-// listed lists no plugin and is unreadable.
+// by its manifest's name and @skills-dir, with what it runs, and the folder's state. A folder that cannot be searched
+// may be a plugin whose manifest name is out of reach, so it is one by its folder's name, with runs unknown. A
+// plugin.json that cannot be read, or a name that gives an id that fails the text check, counts as an unreadable name.
+// A skills folder that cannot be listed lists no plugin and is unreadable.
 func readSkillsDir(home string) (plugins map[string][]found, unreadable int, state string) {
 	entries, err := os.ReadDir(store.Join(home, ".claude/skills"))
 	if absent(err) {
@@ -238,6 +255,17 @@ func readSkillsDir(home string) (plugins map[string][]found, unreadable int, sta
 	plugins = map[string][]found{}
 	for _, entry := range entries {
 		pluginFolder := store.Join(folder, entry.Name())
+		if _, err := os.Stat(store.Join(pluginFolder, ".claude-plugin")); err != nil && !absent(err) {
+			id := entry.Name() + "@" + snapshot.SkillsDirPlugin
+			if !pluginText(id) {
+				unreadable++
+				continue
+			}
+			var r runs
+			r.fail(folderUnreadable)
+			plugins[id] = append(plugins[id], found{"user", r})
+			continue
+		}
 		read := readJSON(store.Join(pluginFolder, ".claude-plugin/plugin.json"), fileCap)
 		if !read.found {
 			continue
@@ -290,10 +318,18 @@ func splitID(id string) (name, market string) {
 	return id[:at], id[at+1:]
 }
 
+// unsupportedVersion is the error for an installed_plugins.json of a version other than 2, a format this scan does not
+// read yet.
+func unsupportedVersion(path, home, why string) *fileError {
+	failed := malformedFile(path, home, why)
+	failed.unsupported = true
+	return failed
+}
+
 // readInstalls reads installed_plugins.json: each id's install records, ids with none left out, and one malformed
 // record for an id whose records are not a list. A missing file holds no installs; one that cannot be read or is not of
 // the version 2 shape Claude Code writes is a whole-section error.
-func readInstalls(path, home string) (map[string][]install, error) {
+func readInstalls(path, home string) (map[string][]install, *fileError) {
 	installs := map[string][]install{}
 	read := readJSON(path, fileCap)
 	if !read.found {
@@ -310,9 +346,9 @@ func readInstalls(path, home string) (map[string][]install, error) {
 	case !isNumber:
 		return nil, malformedFile(path, home, "its version is a "+jsonKind(top["version"])+", not the number 2")
 	case version.String() != "2" && pluginText(version.String()):
-		return nil, malformedFile(path, home, "its version is "+version.String()+", not 2")
+		return nil, unsupportedVersion(path, home, "its version is "+version.String()+", not 2")
 	case version.String() != "2":
-		return nil, malformedFile(path, home, "its version is a number other than 2")
+		return nil, unsupportedVersion(path, home, "its version is a number other than 2")
 	}
 	plugins, isObject := top["plugins"].(map[string]any)
 	if !isObject {
@@ -344,9 +380,13 @@ func installOf(item any) install {
 }
 
 // assessInstall is what one install runs: its plugin.json, its marketplace entry and its component files, read from
-// its install folder, or from its marketplace's folder when it loads in place there, and its source command.
-func assessInstall(record install, name string, market *marketplace) runs {
+// its install folder, or from its marketplace's folder when it loads in place there, and its source command. With no
+// marketplace its runs are unknown because unlisted.
+func assessInstall(record install, name string, market *marketplace, unlisted string) runs {
 	var r runs
+	if record.sourceCommand != "" {
+		r.add(runsCommand)
+	}
 	if record.malformed {
 		r.fail(installMalformed)
 		return r
@@ -355,7 +395,7 @@ func assessInstall(record install, name string, market *marketplace) runs {
 	var entry map[string]any
 	strict := true
 	if market == nil {
-		r.fail(noEntry)
+		r.fail(unlisted)
 	} else {
 		listing := market.catalog()
 		var ok bool
@@ -374,9 +414,6 @@ func assessInstall(record install, name string, market *marketplace) runs {
 				folder = live
 			}
 		}
-	}
-	if record.sourceCommand != "" {
-		r.add(runsCommand)
 	}
 	if problem := folderProblem(folder); problem != "" {
 		r.fail(problem)

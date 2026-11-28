@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
+	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -97,18 +97,38 @@ func pluginCounts(inventory snapshot.PluginInventory) string {
 		installed, skills, runCode, unknown, notOfficial, blocklist)
 }
 
-// tableCell is text fit for a cell of the plugins table: Cell, with each control character written as a \u escape
-// first, so a carriage return or a newline in a hand-edited snapshot.json cannot end the row.
+// tableCell is text fit for a cell of the plugins table: Cell, with each character the hidden-character check names
+// written first as a \u escape, or \U above U+FFFF, so a carriage return, a newline or a direction change in a
+// hand-edited snapshot.json can neither end the row nor hide what it holds.
 func tableCell(text string) string {
 	var escaped strings.Builder
 	for _, r := range text {
-		if unicode.IsControl(r) {
-			fmt.Fprintf(&escaped, "\\u%04x", r)
-		} else {
+		switch {
+		case !feeds.HiddenCharacter(r):
 			escaped.WriteRune(r)
+		case r > 0xffff:
+			fmt.Fprintf(&escaped, "\\U%08x", r)
+		default:
+			fmt.Fprintf(&escaped, "\\u%04x", r)
 		}
 	}
 	return Cell(escaped.String())
+}
+
+// incomplete is the sentence that says the plugins listed may not be all of them, when a folder they live in cannot be
+// listed, or "" when none.
+func incomplete(inventory snapshot.PluginInventory) string {
+	var folders []string
+	if inventory.SkillsDir == snapshot.SkillsDirUnreadable {
+		folders = append(folders, "`~/.claude/skills`")
+	}
+	if inventory.Synced == nil {
+		folders = append(folders, "a folder in `~/.claude/plugins/synced`")
+	}
+	if len(folders) == 0 {
+		return ""
+	}
+	return "The list may be incomplete: " + strings.Join(folders, " and ") + " cannot be listed."
 }
 
 func pluginRow(plugin snapshot.Plugin) string {
@@ -165,8 +185,11 @@ func pluginsSection(plugins snapshot.ClaudePlugins) []string {
 		}
 	}
 	if len(rows) == 0 {
-		return append(lines, "No plugin is blocklisted, comes from a marketplace other than the official ones, or runs "+
-			"code or may.", "")
+		closing := "No plugin is blocklisted, comes from a marketplace other than the official ones, or runs code or may."
+		if why := incomplete(inventory); why != "" {
+			closing += " " + why
+		}
+		return append(lines, closing, "")
 	}
 	slices.SortStableFunc(rows, func(a, b snapshot.Plugin) int {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.ID, b.ID))
@@ -177,5 +200,9 @@ func pluginsSection(plugins snapshot.ClaudePlugins) []string {
 	for _, plugin := range rows {
 		lines = append(lines, pluginRow(plugin))
 	}
-	return append(lines, "")
+	lines = append(lines, "")
+	if why := incomplete(inventory); why != "" {
+		lines = append(lines, why, "")
+	}
+	return lines
 }

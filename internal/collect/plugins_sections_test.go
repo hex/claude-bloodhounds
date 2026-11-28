@@ -1,5 +1,5 @@
 // ABOUTME: Tests the plugin collector's synced count, which stays under ~/.claude/plugins when the plugins root moves, the
-// ABOUTME: failures that leave the whole section unknown with one plugins error, and the folders that leave only a count unknown.
+// ABOUTME: failures that leave the whole section unknown with one plugins error, and the files and folders that leave only part unknown.
 package collect
 
 import (
@@ -68,6 +68,12 @@ func TestAPluginsSectionThatCannotBeReadIsUnknownWithOneError(t *testing.T) {
 		{"installed_plugins.json of another version", func(h *pluginHome) {
 			h.file(".claude/plugins/installed_plugins.json", `{"version": 3, "plugins": {}}`)
 		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2"},
+		{"installed_plugins.json of version 2.0", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 2.0, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is 2.0, not 2"},
+		{"installed_plugins.json of a version that fails the text check", func(h *pluginHome) {
+			h.file(".claude/plugins/installed_plugins.json", `{"version": 1e+5, "plugins": {}}`)
+		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is a number other than 2"},
 		{"installed_plugins.json of a version that is text", func(h *pluginHome) {
 			h.file(".claude/plugins/installed_plugins.json", `{"version": "2\u202e", "plugins": {}}`)
 		}, "~/.claude/plugins/installed_plugins.json is malformed: its version is a string, not the number 2"},
@@ -81,9 +87,6 @@ func TestAPluginsSectionThatCannotBeReadIsUnknownWithOneError(t *testing.T) {
 		{"a marketplace with no installLocation", func(h *pluginHome) {
 			h.file(".claude/plugins/known_marketplaces.json", `{"bad\u0060name": {"source": {"source": "github", "repo": "a/b"}}}`)
 		}, "~/.claude/plugins/known_marketplaces.json is malformed: the marketplace whose name fails the text check has no installLocation"},
-		{"known_marketplaces_claudeai.json an array", func(h *pluginHome) {
-			h.file(".claude/plugins/known_marketplaces_claudeai.json", `[]`)
-		}, "~/.claude/plugins/known_marketplaces_claudeai.json is malformed: it holds array, not an object"},
 		{"the plugins root a file", func(h *pluginHome) {
 			h.file(".claude/plugins", "")
 		}, "the plugins folder ~/.claude/plugins is not a folder"},
@@ -106,6 +109,9 @@ func TestAPluginsSectionThatCannotBeReadIsUnknownWithOneError(t *testing.T) {
 			chmod(h, filepath.Join(h.root, "installed_plugins.json"), 0)
 		}, "cannot read installed_plugins.json in the plugins folder (its path fails the text check): permission denied"},
 	}
+	// A version other than 2 is a format this scan does not read yet, which a rerun cannot fix.
+	unsupported := map[string]bool{"installed_plugins.json of another version": true,
+		"installed_plugins.json of version 2.0": true, "installed_plugins.json of a version that fails the text check": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			h := newPluginHome(t)
@@ -116,8 +122,9 @@ func TestAPluginsSectionThatCannotBeReadIsUnknownWithOneError(t *testing.T) {
 			if _, read := plugins.Inventory(); read || plugins.Absent() {
 				t.Errorf("the plugins are %+v, want unknown", plugins)
 			}
-			if want := []snapshot.CollectorError{{Collector: "plugins", Message: c.message}}; !reflect.DeepEqual(errs, want) {
-				t.Errorf("errors = %q, want %q", errs, want)
+			want := []snapshot.CollectorError{{Collector: "plugins", Message: c.message, UnsupportedFormat: unsupported[c.name]}}
+			if !reflect.DeepEqual(errs, want) {
+				t.Errorf("errors = %+v, want %+v", errs, want)
 			}
 		})
 	}
@@ -194,5 +201,60 @@ func TestASyncedFolderThatIsALinkIsCounted(t *testing.T) {
 
 	if got := h.inventory().Synced; got == nil || *got != 2 {
 		t.Errorf("synced = %v, want 2", got)
+	}
+}
+
+func TestAClaudeAIMarketplaceListThatCannotBeReadLeavesUnknownOnlyThePluginsListedNowhereElse(t *testing.T) {
+	cases := []struct {
+		name, reason string
+		write        func(h *pluginHome)
+	}{
+		{"not JSON", "known_marketplaces_claudeai.json malformed", func(h *pluginHome) {
+			h.file(".claude/plugins/known_marketplaces_claudeai.json", `{"claude-tag-plugins": [}`)
+		}},
+		{"an array", "known_marketplaces_claudeai.json malformed", func(h *pluginHome) {
+			h.file(".claude/plugins/known_marketplaces_claudeai.json", `[]`)
+		}},
+		{"an official marketplace before a malformed one", "known_marketplaces_claudeai.json malformed", func(h *pluginHome) {
+			h.file(".claude/plugins/known_marketplaces_claudeai.json", fmt.Sprintf(`{
+  "claude-tag-plugins": {"source": {"source": "github", "repo": "anthropics/claude-tag-plugins"}, "installLocation": %q},
+  "zulu-market": {"source": {"source": "github", "repo": "example/zulu"}}}`, h.path(".claude/plugins/marketplaces/claude-tag-plugins")))
+		}},
+		{"too large", "known_marketplaces_claudeai.json too large", func(h *pluginHome) {
+			h.file(".claude/plugins/known_marketplaces_claudeai.json", "{}"+strings.Repeat(" ", 1<<20))
+		}},
+		{"unreadable", "known_marketplaces_claudeai.json unreadable", func(h *pluginHome) {
+			h.file(".claude/plugins/known_marketplaces_claudeai.json", `{}`)
+			chmod(h, ".claude/plugins/known_marketplaces_claudeai.json", 0)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newPluginHome(t)
+			writeInstalled(h, "fine@example-market")
+			h.file(".claude/plugins/installed_plugins.json", fmt.Sprintf(`{"version": 2, "plugins": {
+  "fine@example-market": [{"scope": "user", "installPath": %q}],
+  "tagged@claude-tag-plugins": [{"scope": "user", "installPath": %q}],
+  "gone@gone-market": [{"scope": "user", "installPath": %q}]}}`, h.path(".claude/plugins/cache/fine@example-market"),
+				h.path(".claude/plugins/cache/tagged"), h.path(".claude/plugins/cache/gone")))
+			h.dir(".claude/plugins/cache/tagged")
+			h.dir(".claude/plugins/cache/gone")
+			c.write(h)
+
+			inventory := h.inventory()
+
+			reason := c.reason
+			want := []snapshot.Plugin{
+				{ID: "fine@example-market", Source: "installed", Scopes: []string{"user"}, Runs: []string{},
+					MarketplaceSource: "github example/market"},
+				{ID: "gone@gone-market", Source: "installed", Scopes: []string{"user"}, Runs: []string{},
+					UnknownBecause: &reason, MarketplaceSource: "unreadable source"},
+				{ID: "tagged@claude-tag-plugins", Source: "installed", Scopes: []string{"user"}, Runs: []string{},
+					UnknownBecause: &reason, MarketplaceSource: "unreadable source"},
+			}
+			if !reflect.DeepEqual(inventory.Plugins, want) {
+				t.Errorf("plugins =\n%+v\nwant\n%+v", inventory.Plugins, want)
+			}
+		})
 	}
 }

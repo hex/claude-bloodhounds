@@ -151,17 +151,24 @@ func listenerFindings(snap snapshot.Snapshot) []Finding {
 }
 
 // coverageFindings gives one finding per collector that failed, in the order of the collectors' names, with its
-// messages joined, and one when the KEV catalog is unavailable.
+// messages joined, and one when the KEV catalog is unavailable. A collector that met a file in a format this scan does
+// not read yet is told that a newer scan is needed, since rerunning this one cannot help.
 func coverageFindings(snap snapshot.Snapshot, kev feeds.Status) []Finding {
 	messages := map[string][]string{}
+	unsupported := map[string]bool{}
 	for _, failed := range snap.Errors {
 		messages[failed.Collector] = append(messages[failed.Collector], failed.Message)
+		unsupported[failed.Collector] = unsupported[failed.Collector] || failed.UnsupportedFormat
 	}
 	var found []Finding
 	for _, collector := range slices.Sorted(maps.Keys(messages)) {
+		fix := "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."
+		if unsupported[collector] {
+			fix = "The file's format is a version this scan does not read yet, so a newer bloodhounds is needed. Until " +
+				"then this part of the report is unknown, not clean."
+		}
 		found = append(found, newFinding("coverage:collector:"+collector, "coverage", "coverage", "info",
-			"Could not check "+collector, strings.Join(messages[collector], " "),
-			"Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."))
+			"Could not check "+collector, strings.Join(messages[collector], " "), fix))
 	}
 	if why, unavailable := kev.UnavailableBecause(); unavailable {
 		found = append(found, newFinding("coverage:kev-unavailable", "coverage", "coverage", "info",

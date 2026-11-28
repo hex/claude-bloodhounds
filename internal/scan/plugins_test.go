@@ -55,11 +55,23 @@ func TestAScanWritesThePluginsItFindsInTheHomeFolder(t *testing.T) {
 
 func TestAPluginsSectionThatCannotBeReadIsNullWithACoverageFinding(t *testing.T) {
 	t.Parallel()
-	cases := []struct{ file, text, message string }{
+	rerun := "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."
+	cases := []struct {
+		file, text, message string
+		errors              []any
+		fix                 string
+	}{
 		{".claude/plugins/installed_plugins.json", `{"version": 2, "plugins": []}`,
-			"~/.claude/plugins/installed_plugins.json is malformed: its plugins is array, not an object"},
+			"~/.claude/plugins/installed_plugins.json is malformed: its plugins is array, not an object", nil, rerun},
 		{".claude/plugins/known_marketplaces.json", `{"example-market": "github"}`,
-			`~/.claude/plugins/known_marketplaces.json is malformed: the marketplace "example-market" is string, not an object`},
+			`~/.claude/plugins/known_marketplaces.json is malformed: the marketplace "example-market" is string, not an object`,
+			nil, rerun},
+		{".claude/plugins/installed_plugins.json", `{"version": 3, "plugins": {}}`,
+			"~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2",
+			[]any{map[string]any{"collector": "plugins", "unsupported_format": true,
+				"message": "~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2"}},
+			"The file's format is a version this scan does not read yet, so a newer bloodhounds is needed. Until then " +
+				"this part of the report is unknown, not clean."},
 	}
 	for _, test := range cases {
 		c := newScanCase(t)
@@ -71,13 +83,18 @@ func TestAPluginsSectionThatCannotBeReadIsNullWithACoverageFinding(t *testing.T)
 		if got, present := snapshot["claude_plugins"]; !present || got != nil {
 			t.Errorf("%s: claude_plugins = %v (present %v), want null", test.file, got, present)
 		}
-		if got, want := snapshot["errors"], collectorErrors("plugins", test.message); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: errors = %q, want %q", test.file, got, want)
+		want := any(test.errors)
+		if test.errors == nil {
+			want = collectorErrors("plugins", test.message)
+		}
+		if got := snapshot["errors"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: errors = %v, want %v", test.text, got, want)
 		}
 		finding := c.finding(doc, "coverage:collector:plugins")
-		if finding.Title != "Could not check plugins" || finding.Evidence != test.message || finding.Severity != "info" {
-			t.Errorf("%s: coverage:collector:plugins is %q, %q, %s; want Could not check plugins, %q, info", test.file,
-				finding.Title, finding.Evidence, finding.Severity, test.message)
+		if finding.Title != "Could not check plugins" || finding.Evidence != test.message || finding.Severity != "info" ||
+			finding.Fix != test.fix {
+			t.Errorf("%s: coverage:collector:plugins is %q, %q, %s, %q; want Could not check plugins, %q, info, %q", test.text,
+				finding.Title, finding.Evidence, finding.Severity, finding.Fix, test.message, test.fix)
 		}
 	}
 }

@@ -161,7 +161,45 @@ func TestThePluginsSectionListsWhatTheScanRead(t *testing.T) {
 			"",
 			mayBeDisabled,
 			"",
-			"No plugin is blocklisted, comes from a marketplace other than the official ones, or runs code or may.",
+			"No plugin is blocklisted, comes from a marketplace other than the official ones, or runs code or may. " +
+				"The list may be incomplete: `~/.claude/skills` and a folder in `~/.claude/plugins/synced` cannot be listed.",
+			"",
+		}},
+		{"the skills folder unreadable", snapshot.PluginInventory{
+			Plugins: []snapshot.Plugin{officialRunningNothing, examplePlugins[7]}, Synced: counted(0),
+			SkillsDir: snapshot.SkillsDirUnreadable, Blocklist: snapshot.BlocklistRead}, []string{
+			"## Claude Code plugins",
+			"",
+			"Plugins: 2 installed, unknown in `~/.claude/skills` (the folder cannot be listed). Of these, run code: 0; " +
+				"unknown: 0; not official: 1; blocklisted: 0.",
+			"",
+			notCounted,
+			"",
+			mayBeDisabled,
+			"",
+			"The plugins that are blocklisted, come from a marketplace other than the official ones, or run code or may:",
+			"",
+			"| Plugin | Source | Scopes | Runs | Marketplace source | Flags |",
+			"| --- | --- | --- | --- | --- | --- |",
+			"| `omega@gone-market` | `installed` | `user` | none | `missing` | not official |",
+			"",
+			"The list may be incomplete: `~/.claude/skills` cannot be listed.",
+			"",
+		}},
+		{"synced not counted", snapshot.PluginInventory{Plugins: []snapshot.Plugin{officialRunningNothing},
+			SkillsDir: snapshot.SkillsDirRead, Blocklist: snapshot.BlocklistRead}, []string{
+			"## Claude Code plugins",
+			"",
+			"Plugins: 1 installed, 0 in `~/.claude/skills`. Of these, run code: 0; unknown: 0; not official: 0; blocklisted: 0.",
+			"",
+			"Plugins synced from claude.ai: not counted, a folder in `~/.claude/plugins/synced` cannot be listed.",
+			"",
+			notCounted,
+			"",
+			mayBeDisabled,
+			"",
+			"No plugin is blocklisted, comes from a marketplace other than the official ones, or runs code or may. " +
+				"The list may be incomplete: a folder in `~/.claude/plugins/synced` cannot be listed.",
 			"",
 		}},
 	}
@@ -219,6 +257,11 @@ func TestATableCellEscapesPipesAndKeepsItsValueOnOneLine(t *testing.T) {
 	}{
 		{"Cell, as the Python wrote it", Cell("a|b\nc\rd"), "a\\|b c\rd"},
 		{"the plugins table's cell", tableCell("a|b\nc\rd\te"), "a\\|b\\u000ac\\u000dd\\u0009e"},
+		{"the plugins table's cell with DEL and a C1 control", tableCell("a\u007fb\u0085c\u009fd"),
+			"a\\u007fb\\u0085c\\u009fd"},
+		{"the plugins table's cell with format characters and separators",
+			tableCell("a\u202eb\u2028c\u2029d\u200be\ufeff\U000e0041f"),
+			"a\\u202eb\\u2028c\\u2029d\\u200be\\ufeff\\U000e0041f"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {

@@ -1,12 +1,14 @@
 // ABOUTME: Tests analysis rules on their own, with cases the scan tests do not drive: how far a Homebrew upgrade goes, an
-// ABOUTME: advisory's fix and severity, brew vulns' coverage, and feed ages rounded as Python's round does. Values are the spec's.
+// ABOUTME: advisory's fix and severity, brew vulns' coverage, a collector's coverage fix, and feed ages rounded as Python's round does.
 package analyze
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -171,5 +173,30 @@ func TestAnAdvisorysSeverityFollowsItsRatingOnlyWhenAFixIsPublished(t *testing.T
 			t.Errorf("%s with fixes %q, published %t = %s, %q, cves %q; want %s, %q, [CVE-2099-0601]", c.rating, c.fixed, c.published,
 				found[0].Severity, found[0].Evidence, found[0].CVEs, c.severity, c.evidence)
 		}
+	}
+}
+
+func TestACoverageFindingSaysANewerScanIsNeededOnlyForAFormatItDoesNotReadYet(t *testing.T) {
+	snap := snapshot.Snapshot{Errors: []snapshot.CollectorError{
+		{Collector: "plugins", Message: "~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2",
+			UnsupportedFormat: true},
+		{Collector: "listeners", Message: "lsof exited 1: lsof: permission denied"},
+	}}
+
+	got := coverageFindings(snap, feeds.Status{})
+
+	want := []Finding{
+		{Fingerprint: "coverage:collector:listeners", Kind: "coverage", Source: "coverage", Severity: "info",
+			Title: "Could not check listeners", Evidence: "lsof exited 1: lsof: permission denied",
+			Fix: "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean.", CVEs: []string{},
+			ZeroWire: []string{}},
+		{Fingerprint: "coverage:collector:plugins", Kind: "coverage", Source: "coverage", Severity: "info",
+			Title:    "Could not check plugins",
+			Evidence: "~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2",
+			Fix: "The file's format is a version this scan does not read yet, so a newer bloodhounds is needed. Until " +
+				"then this part of the report is unknown, not clean.", CVEs: []string{}, ZeroWire: []string{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("coverage findings =\n%+v\nwant\n%+v", got, want)
 	}
 }

@@ -124,19 +124,32 @@ func TestListsLeftNilWriteAsEmptyListsAndAnUncountedSyncedAsNull(t *testing.T) {
 }
 
 func TestPluginsOfAnotherShapeAreRefused(t *testing.T) {
-	for _, text := range []string{
-		`[]`,
-		`"none"`,
-		`{"plugins": [], "synced": 0, "skills_dir": "read", "unreadable_names": 0, "blocklist": "fetched"}`,
-		`{"plugins": [{"id": "a@b", "source": "synced", "scopes": [], "runs": [], "unknown_because": null,
+	cases := []struct{ text, want string }{
+		{`[]`, "claude_plugins is neither null nor the plugins a scan read: " +
+			"json: cannot unmarshal array into Go value of type snapshot.PluginInventory"},
+		{`"none"`, "claude_plugins is neither null nor the plugins a scan read: " +
+			"json: cannot unmarshal string into Go value of type snapshot.PluginInventory"},
+		{`{"plugins": [], "synced": 0, "skills_dir": "read", "unreadable_names": 0, "blocklist": "fetched"}`,
+			`claude_plugins.blocklist is "fetched", not "read", "missing" or "unreadable"`},
+		{`{"plugins": [{"id": "a@b", "source": "synced", "scopes": [], "runs": [], "unknown_because": null,
 			"official": false, "marketplace_source": "missing", "blocklisted": null}], "synced": 0, "skills_dir": "read",
-			"unreadable_names": 0, "blocklist": "read"}`,
-		`{"plugins": [], "synced": 0, "skills_dir": "listed", "unreadable_names": 0, "blocklist": "read"}`,
-		`{"plugins": [], "synced": 0, "unreadable_names": 0, "blocklist": "read"}`,
-	} {
+			"unreadable_names": 0, "blocklist": "read"}`, `claude_plugins.plugins[0].source is "synced", not "installed" or "skills-dir"`},
+		{`{"plugins": [], "synced": 0, "skills_dir": "listed", "unreadable_names": 0, "blocklist": "read"}`,
+			`claude_plugins.skills_dir is "listed", not "read", "missing" or "unreadable"`},
+		{`{"plugins": [], "synced": 0, "unreadable_names": 0, "blocklist": "read"}`,
+			`claude_plugins.skills_dir is "", not "read", "missing" or "unreadable"`},
+		{`{"plugins": [], "skills_dir": "read", "unreadable_names": 0, "blocklist": "read"}`,
+			"claude_plugins has no synced key: it is a count, or null when it could not be counted"},
+		{`{"plugins": [], "synced": -1, "skills_dir": "read", "unreadable_names": 0, "blocklist": "read"}`,
+			"claude_plugins.synced is -1, not a count"},
+		{`{"plugins": [], "synced": null, "skills_dir": "read", "unreadable_names": -2, "blocklist": "read"}`,
+			"claude_plugins.unreadable_names is -2, not a count"},
+	}
+	for _, c := range cases {
 		var snap Snapshot
-		if err := json.Unmarshal([]byte(`{"claude_plugins": `+text+`}`), &snap); err == nil {
-			t.Errorf("claude_plugins %s reads as %+v, want an error", text, snap.ClaudePlugins)
+		err := json.Unmarshal([]byte(`{"claude_plugins": `+c.text+`}`), &snap)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("claude_plugins %s reads with error %v, want %q", c.text, err, c.want)
 		}
 	}
 }

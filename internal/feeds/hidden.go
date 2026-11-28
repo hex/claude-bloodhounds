@@ -11,19 +11,23 @@ var invisible = map[rune]bool{
 	0xfffc: true, 0xffa0: true,
 }
 
-// HidesCharacters reports whether text holds a control or format character (a line break, a direction change, a
-// zero-width or tag character), a surrogate, a private-use or unassigned character, a line or paragraph separator, a
-// variation selector, one of the invisible characters, or U+FFFD, which Go's decoders put where input was not UTF-8.
+// HidesCharacters reports whether text holds a character HiddenCharacter reports.
 func HidesCharacters(text string) bool {
 	for _, r := range text {
-		switch {
-		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Cs, unicode.Co, unicode.Cn, unicode.Zl, unicode.Zp),
-			invisible[r],
-			r >= 0xfe00 && r <= 0xfe0f,
-			r >= 0xe0100 && r <= 0xe01ef,
-			r == unicode.ReplacementChar:
+		if HiddenCharacter(r) {
 			return true
 		}
 	}
 	return false
+}
+
+// HiddenCharacter reports whether r is a control or format character (a line break, a direction change, a zero-width
+// or tag character), a surrogate, a private-use or unassigned character, a line or paragraph separator, a variation
+// selector, one of the invisible characters, or U+FFFD, which Go's decoders put where input was not UTF-8.
+func HiddenCharacter(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Cs, unicode.Co, unicode.Cn, unicode.Zl, unicode.Zp) ||
+		invisible[r] ||
+		r >= 0xfe00 && r <= 0xfe0f ||
+		r >= 0xe0100 && r <= 0xe01ef ||
+		r == unicode.ReplacementChar
 }
