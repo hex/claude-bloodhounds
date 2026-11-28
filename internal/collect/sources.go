@@ -6,10 +6,11 @@ import (
 	"fmt"
 
 	"claude-bloodhounds/internal/run"
+	"claude-bloodhounds/internal/store"
 )
 
-// Sources are the commands the collectors run, the folders whose apps they list, and the file Remote Management leaves.
-// Brew is nil when Homebrew is not installed.
+// Sources are the commands the collectors run, the folders whose apps they list, the file Remote Management leaves, the
+// home folder and Claude Code's plugins root. Brew is nil when Homebrew is not installed.
 type Sources struct {
 	SwVers           run.Tool
 	SoftwareUpdate   run.Tool
@@ -25,6 +26,17 @@ type Sources struct {
 	Brew             *run.Tool
 	AppDirs          []string
 	ARDFlag          string
+	Home             string
+	PluginsRoot      string
+}
+
+// PluginsRoot is where Claude Code keeps its plugin records: cacheDir, CLAUDE_CODE_PLUGIN_CACHE_DIR's value, when it is
+// set and not empty, else ~/.claude/plugins.
+func PluginsRoot(home, cacheDir string) string {
+	if cacheDir != "" {
+		return cacheDir
+	}
+	return store.Join(home, ".claude/plugins")
 }
 
 // NamedTool is one command of Sources under the name its errors and the tests use.

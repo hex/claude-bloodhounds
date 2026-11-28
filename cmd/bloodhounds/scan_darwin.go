@@ -19,12 +19,14 @@ import (
 
 func scanThisMac(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	now := utcNow()
-	// The Applications folder in the home folder is one of the sources.
+	// The Applications folder in the home folder is one of the sources, as are Claude Code's plugins, whose records
+	// CLAUDE_CODE_PLUGIN_CACHE_DIR moves.
 	home, err := homeFolder(env)
 	if err != nil {
 		return failure(err, stderr)
 	}
-	return scanCommand(args, env, stdout, stderr, collect.DefaultSources(home), now, feeds.DefaultEndpoints())
+	sources := collect.DefaultSources(home, env["CLAUDE_CODE_PLUGIN_CACHE_DIR"])
+	return scanCommand(args, env, stdout, stderr, sources, now, feeds.DefaultEndpoints())
 }
 
 // scanCommand scans through sources at now, fetching the feeds at endpoints, and prints the summary line.

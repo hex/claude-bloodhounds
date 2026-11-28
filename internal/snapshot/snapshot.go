@@ -12,7 +12,9 @@ import (
 	"time"
 )
 
-// Schema is the shape of snapshot.json and findings.json. A file of another schema is refused, never misread.
+// Schema is the shape of snapshot.json and findings.json. A file of another schema is refused, never misread. It changes
+// when a reader of this schema would misread the files; a key old readers ignore, such as snapshot.json's
+// claude_plugins, does not change it.
 const Schema = 3
 
 // TimeFormat is how the snapshot, the findings and the suppressions write a moment: UTC to the second.
@@ -74,6 +76,7 @@ type Snapshot struct {
 	Apps           []App             `json:"apps"`
 	Brew           Brew              `json:"brew"`
 	Errors         []CollectorError  `json:"errors"`
+	ClaudePlugins  ClaudePlugins     `json:"claude_plugins,omitzero"`
 }
 
 // OS is the system's version and build, nil when sw_vers gave none, and the machine's architecture as uname names it.

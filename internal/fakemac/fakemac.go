@@ -72,8 +72,9 @@ func Main(m *testing.M) {
 
 // Mac is a fake Mac rooted in a test's temporary folder. Sources are collect.DefaultSources with each command's path
 // replaced by its script, Homebrew's always present, one Applications folder inside the root, and the Remote Management
-// flag inside the root, where it is absent. Processes are the listener processes it started, in order; each runs until
-// Stop or the end of the test.
+// flag inside the root, where it is absent. Its home folder, which holds the Claude Code plugins it has, is inside the
+// root too, with no plugins until a test writes them. Processes are the listener processes it started, in order; each
+// runs until Stop or the end of the test.
 type Mac struct {
 	Root      string
 	Sources   collect.Sources
@@ -96,7 +97,7 @@ func New(t testing.TB) *Mac {
 	if strings.Contains(root, "'") {
 		t.Fatalf("the fake Mac's root %s holds a single quote, which its scripts cannot quote", root)
 	}
-	mac := &Mac{Root: root, Sources: collect.DefaultSources(filepath.Join(root, "home")), t: t}
+	mac := &Mac{Root: root, Sources: collect.DefaultSources(filepath.Join(root, "home"), ""), t: t}
 	mac.Sources.Brew = &run.Tool{Argv: []string{"/opt/homebrew/bin/brew"}, Timeout: 600 * time.Second}
 	for _, named := range mac.Sources.Tools() {
 		named.Tool.Argv = append([]string{mac.script(named.Name)}, named.Tool.Argv[1:]...)

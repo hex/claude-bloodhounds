@@ -79,6 +79,7 @@ func Take(sources Sources, now time.Time) (snapshot.Snapshot, error) {
 	if snap.Brew, err = collectBrew(sources, errs); err != nil {
 		return snap, err
 	}
+	snap.ClaudePlugins = collectPlugins(sources, errs)
 	snap.Errors = errs.items
 	return snap, nil
 }
