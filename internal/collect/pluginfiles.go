@@ -65,7 +65,8 @@ func osText(err error) string {
 
 // readJSON reads the JSON file at path, following symlinks, as Claude Code's link mode needs. Nothing at path is absent.
 // Anything else that is not a regular file of at most limit bytes holding one JSON value has a problem: a symlink that
-// leads nowhere, a folder or a pipe is unreadable. The file is opened without blocking, so a pipe cannot stall the scan.
+// leads nowhere, a folder or a pipe is unreadable, and is refused before it is opened. The file is opened without
+// blocking and checked again once open, since it can be replaced between the two, so a pipe cannot stall the scan.
 func readJSON(path string, limit int64) jsonRead {
 	unreadable := func(detail string) jsonRead {
 		return jsonRead{found: true, problem: fileUnreadable, detail: detail}
@@ -77,11 +78,18 @@ func readJSON(path string, limit int64) jsonRead {
 	if err != nil {
 		return unreadable(osText(err))
 	}
-	handle, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	target, err := os.Stat(path)
 	if err != nil {
 		if absent(err) && link.Mode()&fs.ModeSymlink != 0 {
 			return unreadable("it is a symbolic link to nothing")
 		}
+		return unreadable(osText(err))
+	}
+	if !target.Mode().IsRegular() {
+		return unreadable("it is not a regular file")
+	}
+	handle, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
 		return unreadable(osText(err))
 	}
 	defer handle.Close()
@@ -227,9 +235,10 @@ func manifestKinds(manifest map[string]any, r *runs) {
 var loadConflicts = []string{"commands", "agents", "skills", "hooks", "outputStyles", "themes"}
 
 // entryKinds adds what a marketplace entry contributes, combined with the plugin's plugin.json as marketplace-reference
-// says. Without a plugin.json the entry is the manifest, except that its hooks run only as an inline object. With one, a
-// default-strict entry adds its inline hooks and monitors and never its MCP or LSP servers, and a strict:false entry adds
-// all it declares unless it declares a component of loadConflicts, which keeps the plugin from loading.
+// says ("How an entry combines with plugin.json"). Its hooks run only as an inline object. Without a plugin.json the
+// entry is the manifest. With one, the entry adds its inline hooks and monitors and never its MCP or LSP servers,
+// whatever its strict, and a strict:false entry that declares a component of loadConflicts keeps the plugin from
+// loading.
 func entryKinds(entry map[string]any, strict, withManifest bool, r *runs) {
 	if withManifest && !strict && slices.ContainsFunc(loadConflicts, func(key string) bool { return declared(entry, key) }) {
 		r.fail("does not load")
@@ -242,7 +251,7 @@ func entryKinds(entry map[string]any, strict, withManifest bool, r *runs) {
 	if declared(entry, "monitors") || declared(experimental, "monitors") {
 		r.add(runsMonitors)
 	}
-	if withManifest && strict {
+	if withManifest {
 		return
 	}
 	if declared(entry, "mcpServers") {

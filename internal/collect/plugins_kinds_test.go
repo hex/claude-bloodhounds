@@ -37,7 +37,7 @@ type kindsCase struct {
 	unknown string
 }
 
-var kindsCases = []kindsCase{
+var kindsCases = append([]kindsCase{
 	{name: "hooks-file", files: map[string]string{"hooks/hooks.json": `{"hooks": ` + hooksJSON + `}`},
 		runs: []string{"hooks"}},
 	{name: "manifest-hooks-path", files: map[string]string{".claude-plugin/plugin.json": manifest("manifest-hooks-path",
@@ -80,7 +80,7 @@ var kindsCases = []kindsCase{
 		runs:  []string{}, unknown: "does not load"},
 	{name: "strict-false-servers-beside-manifest", entry: `"strict": false, "mcpServers": ` + serversJSON,
 		files: map[string]string{".claude-plugin/plugin.json": manifest("strict-false-servers-beside-manifest", "")},
-		runs:  []string{"MCP servers"}},
+		runs:  []string{}},
 	{name: "strict-false-no-manifest", entry: `"strict": false, "skills": ["./skills/example"], "hooks": ` + hooksJSON,
 		runs: []string{"hooks"}},
 	{name: "link-mode", install: `"sourceCommand": "npm run link"`,
@@ -104,11 +104,38 @@ var kindsCases = []kindsCase{
 		"marketplace-gone", `"hooks": `+hooksJSON)}, runs: []string{"hooks"}, unknown: "no marketplace entry"},
 	{name: "keys-of-another-case", files: map[string]string{".claude-plugin/plugin.json": manifest("keys-of-another-case",
 		`"McpServers": `+serversJSON+`, "Hooks": `+hooksJSON)}, runs: []string{}},
+	{name: "strict-not-a-boolean", entry: `"strict": "false"`, runs: []string{}, unknown: "marketplace.json malformed"},
+	{name: "declares-nothing", files: map[string]string{".claude-plugin/plugin.json": manifest("declares-nothing",
+		`"hooks": false, "mcpServers": ""`)}, runs: []string{}},
+	{name: "declares-a-number", files: map[string]string{".claude-plugin/plugin.json": manifest("declares-a-number",
+		`"lspServers": 1`)}, runs: []string{"LSP servers"}},
+	{name: "entry-experimental-monitors-beside-manifest", entry: `"experimental": {"monitors": ` + monitorJSON + `}`,
+		files: map[string]string{".claude-plugin/plugin.json": manifest("entry-experimental-monitors-beside-manifest", "")},
+		runs:  []string{"monitors"}},
+	{name: "entry-hooks-empty", entry: `"hooks": {}`, runs: []string{}},
+	{name: "mcp-file-of-bare-servers", files: map[string]string{".mcp.json": serversJSON}, runs: []string{"MCP servers"}},
+	{name: "lsp-file-of-a-server-named-mcpServers", files: map[string]string{".lsp.json": `{"mcpServers": {}}`},
+		runs: []string{"LSP servers"}},
 	{name: "empty-declarations", files: map[string]string{
 		".claude-plugin/plugin.json": manifest("empty-declarations", `"mcpServers": {}, "hooks": null, "lspServers": []`),
 		".mcp.json":                  `{}`,
 		"hooks/hooks.json":           `{"hooks": {}, "modules": []}`,
 	}, runs: []string{}},
+}, conflictCases()...)
+
+// conflictCases are a strict:false entry declaring each component of loadConflicts beside a plugin.json, which keeps the
+// plugin from loading, so even its entry's inline hooks are not counted.
+func conflictCases() []kindsCase {
+	declarations := map[string]string{"commands": `["./commands/example.md"]`, "agents": `["./agents/example.md"]`,
+		"skills": `["./skills/example"]`, "hooks": hooksJSON, "outputStyles": `"./styles"`, "themes": `["./themes/dark.json"]`}
+	var cases []kindsCase
+	for _, key := range []string{"commands", "agents", "skills", "hooks", "outputStyles", "themes"} {
+		name := "strict-false-" + strings.ToLower(key) + "-beside-manifest"
+		cases = append(cases, kindsCase{name: name, entry: fmt.Sprintf(`"strict": false, %q: %s`, key, declarations[key]),
+			files: map[string]string{".claude-plugin/plugin.json": manifest(name, "")}, runs: []string{},
+			unknown: "does not load"})
+	}
+	return cases
 }
 
 // writeKindsHome writes the plugins root for kindsCases: example-market from GitHub, local-market and rooted-market
@@ -157,6 +184,7 @@ func writeKindsHome(h *pluginHome) {
 			install = fmt.Sprintf(`{"scope": "user", "installPath": %q, "version": "1.0.0", %s}`, h.path(folder), c.install)
 		}
 		installs = append(installs, fmt.Sprintf(`"%s@%s": [%s]`, c.name, market, install))
+		h.dir(folder)
 		for path, text := range c.files {
 			h.file(folder+"/"+path, text)
 		}

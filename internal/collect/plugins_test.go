@@ -1,5 +1,5 @@
 // ABOUTME: Tests the plugin collector's blocklist, file and text checks, skills-dir plugins, plugins installed more
-// ABOUTME: than once, the synced count and the failures that leave the whole section unknown.
+// ABOUTME: than once, malformed install records and an installed id that is also a skills-dir plugin.
 package collect
 
 import (
@@ -23,8 +23,9 @@ func writeInstalled(h *pluginHome, ids ...string) {
 	for _, id := range ids {
 		installs = append(installs, fmt.Sprintf(`%q: [{"scope": "user", "installPath": %q}]`, id,
 			h.path(".claude/plugins/cache/"+id)))
+		h.dir(".claude/plugins/cache/" + id)
 		name, _ := splitID(id)
-		entries = append(entries, fmt.Sprintf(`{"name": %q, "source": "./plugins/%s"}`, name, name))
+		entries = append(entries, fmt.Sprintf(`{"name": %q, "source": %q}`, name, "./plugins/"+name))
 	}
 	h.file(".claude/plugins/marketplaces/example-market/.claude-plugin/marketplace.json",
 		`{"name": "example-market", "plugins": [`+strings.Join(entries, ", ")+`]}`)
@@ -54,13 +55,17 @@ func TestABlocklistedPluginShowsTheBlocklistsReasonWhenItPassesTheTextCheck(t *t
 			{"plugin": "alpha@example-market", "added_at": "2026-11-01", "reason": "security", "text": "Reads ~/.ssh."},
 			{"plugin": "beta@example-market", "added_at": "2026-11-01", "reason": "bad\u0060reason", "text": "Example."},
 			{"plugin": "delta@example-market", "added_at": "2026-11-01", "reason": 7, "text": "Example."},
-			{"plugin": "elsewhere@other-market", "added_at": "2026-11-01", "reason": "just-a-test", "text": "Example."}]}`,
+			{"plugin": "elsewhere@other-market", "added_at": "2026-11-01", "reason": "just-a-test", "text": "Example."},
+			{"plugin": "alpha@example-market", "added_at": "2026-11-02", "reason": "later", "text": "Example."}]}`,
 			snapshot.BlocklistRead, map[string]string{"alpha@example-market": "security",
 				"beta@example-market": "unreadable reason", "gamma@example-market": "-",
 				"delta@example-market": "unreadable reason"}},
 		{"missing", "", snapshot.BlocklistMissing, map[string]string{"alpha@example-market": "-",
 			"beta@example-market": "-", "gamma@example-market": "-", "delta@example-market": "-"}},
 		{"malformed", `{"fetchedAt": "2026-11-28T09:00:00.000Z", "plugins": {"alpha@example-market": "security"}}`,
+			snapshot.BlocklistUnreadable, map[string]string{"alpha@example-market": "-", "beta@example-market": "-",
+				"gamma@example-market": "-", "delta@example-market": "-"}},
+		{"an entry not an object", `{"plugins": [{"plugin": "alpha@example-market", "reason": "security"}, "beta@example-market"]}`,
 			snapshot.BlocklistUnreadable, map[string]string{"alpha@example-market": "-", "beta@example-market": "-",
 				"gamma@example-market": "-", "delta@example-market": "-"}},
 		{"not JSON", `{"plugins": [`, snapshot.BlocklistUnreadable, map[string]string{"alpha@example-market": "-",
@@ -129,6 +134,7 @@ func TestAFileThatCannotBeReadLeavesItsPluginsRunsUnknownWithTheReason(t *testin
 		folder := ".claude/plugins/cache/" + c.market + "/" + c.name
 		installs = append(installs, fmt.Sprintf(`"%s@%s": [{"scope": "user", "installPath": %q}]`, c.name, c.market,
 			h.path(folder)))
+		h.dir(folder)
 		for path, text := range c.files {
 			h.file(folder+"/"+path, text)
 		}
@@ -169,7 +175,8 @@ func TestAnIDThatFailsTheTextCheckIsCountedAndASourceOrScopeThatFailsIsShownUnre
 	h := newPluginHome(t)
 	longest := strings.Repeat("a", 113) + "@example-market"
 	tooLong := strings.Repeat("a", 114) + "@example-market"
-	writeInstalled(h, "good@example-market", "bad`id@example-market", "hidden\u202eid@example-market", longest, tooLong)
+	writeInstalled(h, "good@example-market", "bad`id@example-market", "hidden\u202eid@example-market", longest, tooLong,
+		"spaced name@example-market", "back\\slash@example-market", "at@sign@example-market")
 	h.file(".claude/plugins/known_marketplaces.json", fmt.Sprintf(`{
   "example-market": {"source": {"source": "github", "repo": "example/market"}, "installLocation": %q},
   "odd-market": {"source": {"source": "directory", "path": %q}, "installLocation": %q}
@@ -186,13 +193,19 @@ func TestAnIDThatFailsTheTextCheckIsCountedAndASourceOrScopeThatFailsIsShownUnre
 	for _, plugin := range inventory.Plugins {
 		ids = append(ids, plugin.ID)
 	}
-	if want := []string{longest, "good@example-market", "local@odd-market", "scoped@example-market"}; !slices.Equal(ids, want) {
+	if want := []string{longest, "at@sign@example-market", "good@example-market", "local@odd-market", "scoped@example-market",
+		"spaced name@example-market"}; !slices.Equal(ids, want) {
 		t.Errorf("ids = %q, want %q", ids, want)
 	}
-	if inventory.UnreadableNames != 3 {
-		t.Errorf("unreadable_names = %d, want 3", inventory.UnreadableNames)
+	if inventory.UnreadableNames != 4 {
+		t.Errorf("unreadable_names = %d, want 4", inventory.UnreadableNames)
 	}
 	plugins := byID(t, inventory)
+	// An id splits at its last @, so at@sign is the plugin's name in example-market.
+	if got := plugins["at@sign@example-market"]; got.MarketplaceSource != "github example/market" || got.UnknownBecause != nil {
+		t.Errorf("at@sign@example-market's marketplace source = %q, unknown because %q; want github example/market, known",
+			got.MarketplaceSource, orNone(got.UnknownBecause))
+	}
 	if got := plugins["local@odd-market"].MarketplaceSource; got != "unreadable source" {
 		t.Errorf("local@odd-market's marketplace source = %q, want unreadable source", got)
 	}
@@ -212,7 +225,7 @@ func readText(t *testing.T, path string) string {
 
 func TestASkillsDirPluginIsListedByItsManifestName(t *testing.T) {
 	h := newPluginHome(t)
-	writeInstalled(h, "alpha@example-market")
+	writeInstalled(h, "alpha@example-market", "zulu@example-market")
 	h.file(".claude/skills/folder-name/.claude-plugin/plugin.json", manifest("manifest-name", `"hooks": `+hooksJSON))
 	h.file(".claude/skills/folder-name/.mcp.json", `{"mcpServers": `+serversJSON+`}`)
 	h.file("dev/skill-plugin/.claude-plugin/plugin.json", manifest("linked-plugin", ""))
@@ -234,6 +247,8 @@ func TestASkillsDirPluginIsListedByItsManifestName(t *testing.T) {
 			MarketplaceSource: "skills-dir", Blocklisted: &security},
 		{ID: "manifest-name@skills-dir", Source: "skills-dir", Scopes: []string{"user"}, Runs: []string{"hooks", "MCP servers"},
 			MarketplaceSource: "skills-dir"},
+		{ID: "zulu@example-market", Source: "installed", Scopes: []string{"user"}, Runs: []string{},
+			MarketplaceSource: "github example/market"},
 	}
 	if !reflect.DeepEqual(inventory.Plugins, want) {
 		t.Errorf("plugins =\n%+v\nwant\n%+v", inventory.Plugins, want)
@@ -256,6 +271,7 @@ func TestAnIDInstalledMoreThanOnceRunsWhatAnyInstallRuns(t *testing.T) {
 		install("local", "projects/three/partly"), install("project", "projects/four/partly")))
 	h.file("cache/multi/hooks/hooks.json", `{"hooks": `+hooksJSON+`}`)
 	h.file("projects/one/multi/.mcp.json", `{"mcpServers": `+serversJSON+`}`)
+	h.dir("projects/two/multi")
 	h.file("projects/three/partly/hooks/hooks.json", `{"hooks": `+hooksJSON+`}`)
 	h.file("projects/four/partly/.lsp.json", `{"go": `)
 	h.file(".claude/skills/one/.claude-plugin/plugin.json", manifest("twin", `"lspServers": `+lspJSON))
@@ -281,5 +297,71 @@ func TestAnIDInstalledMoreThanOnceRunsWhatAnyInstallRuns(t *testing.T) {
 			t.Errorf("%s: scopes %q, runs %q, unknown because %q; want scopes %q, runs %q, unknown because %q", c.id,
 				plugin.Scopes, plugin.Runs, orNone(plugin.UnknownBecause), c.scopes, c.runs, c.unknown)
 		}
+	}
+}
+
+func TestABadInstallRecordLeavesOnlyItsPluginUnknown(t *testing.T) {
+	h := newPluginHome(t)
+	ids := []string{"good@example-market", "no-path@example-market", "no-scope@example-market",
+		"listed-command@example-market", "not-a-list@example-market", "not-an-object@example-market", "mixed@example-market"}
+	writeInstalled(h, ids...)
+	folder := func(id string) string { return h.path(".claude/plugins/cache/" + id) }
+	h.file(".claude/plugins/cache/good@example-market/hooks/hooks.json", hookedFile)
+	h.file(".claude/plugins/cache/mixed@example-market/hooks/hooks.json", hookedFile)
+	h.file(".claude/plugins/installed_plugins.json", fmt.Sprintf(`{"version": 2, "plugins": {
+  "good@example-market": [{"scope": "user", "installPath": %q}],
+  "no-path@example-market": [{"scope": "user"}],
+  "no-scope@example-market": [{"installPath": %q}],
+  "listed-command@example-market": [{"scope": "project", "installPath": %q, "sourceCommand": ["npx", "example"]}],
+  "not-a-list@example-market": {"scope": "user", "installPath": %q},
+  "not-an-object@example-market": ["user"],
+  "mixed@example-market": [{"scope": "user", "installPath": %q}, {"scope": "user", "installPath": 7}]
+}}`, folder("good@example-market"), folder("no-scope@example-market"), folder("listed-command@example-market"),
+		folder("not-a-list@example-market"), folder("mixed@example-market")))
+
+	plugins := byID(t, h.inventory())
+
+	cases := []struct {
+		id      string
+		scopes  []string
+		runs    []string
+		unknown string
+	}{
+		{"good@example-market", []string{"user"}, []string{"hooks"}, ""},
+		{"no-path@example-market", []string{"user"}, []string{}, "install record malformed"},
+		{"no-scope@example-market", []string{"unreadable scope"}, []string{}, "install record malformed"},
+		{"listed-command@example-market", []string{"project"}, []string{}, "install record malformed"},
+		{"not-a-list@example-market", []string{"unreadable scope"}, []string{}, "install record malformed"},
+		{"not-an-object@example-market", []string{"unreadable scope"}, []string{}, "install record malformed"},
+		{"mixed@example-market", []string{"user x2"}, []string{"hooks"}, "install record malformed"},
+	}
+	if len(plugins) != len(cases) {
+		t.Errorf("the inventory lists %d plugins, want %d", len(plugins), len(cases))
+	}
+	for _, c := range cases {
+		plugin := plugins[c.id]
+		if !slices.Equal(plugin.Scopes, c.scopes) || !slices.Equal(plugin.Runs, c.runs) ||
+			orNone(plugin.UnknownBecause) != c.unknown {
+			t.Errorf("%s: scopes %q, runs %q, unknown because %q; want scopes %q, runs %q, unknown because %q", c.id,
+				plugin.Scopes, plugin.Runs, orNone(plugin.UnknownBecause), c.scopes, c.runs, c.unknown)
+		}
+	}
+}
+
+func TestAnInstalledIDThatIsAlsoASkillsDirPluginIsOneRowOfBoth(t *testing.T) {
+	h := newPluginHome(t)
+	h.file(".claude/plugins/installed_plugins.json", fmt.Sprintf(`{"version": 2, "plugins": {
+  "twin@skills-dir": [{"scope": "project", "installPath": %q}]}}`, h.path("cache/twin")))
+	h.file("cache/twin/.mcp.json", `{"mcpServers": `+serversJSON+`}`)
+	h.file(".claude/skills/twin/.claude-plugin/plugin.json", manifest("twin", `"hooks": `+hooksJSON))
+	h.file(".claude/plugins/blocklist.json", `{"plugins": [{"plugin": "twin@skills-dir", "reason": "security"}]}`)
+
+	inventory := h.inventory()
+
+	because, security := "no marketplace entry", "security"
+	want := []snapshot.Plugin{{ID: "twin@skills-dir", Source: "installed", Scopes: []string{"user", "project"},
+		Runs: []string{"hooks", "MCP servers"}, UnknownBecause: &because, MarketplaceSource: "missing", Blocklisted: &security}}
+	if !reflect.DeepEqual(inventory.Plugins, want) {
+		t.Errorf("plugins =\n%+v\nwant\n%+v", inventory.Plugins, want)
 	}
 }

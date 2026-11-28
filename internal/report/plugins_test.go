@@ -49,9 +49,10 @@ var examplePlugins = []snapshot.Plugin{
 		MarketplaceSource: "unreadable source", Blocklisted: text("unreadable reason")},
 	{ID: "gamma@claude-plugins-official", Source: snapshot.InstalledPlugin, Scopes: []string{"user"}, Runs: []string{},
 		Official: true, MarketplaceSource: "github anthropics/claude-plugins-official", Blocklisted: text("security")},
-	// A hand-edited snapshot.json can hold a backtick and a pipe, which the collector's text check never lets through.
+	// A hand-edited snapshot.json can hold a backtick, a pipe, a carriage return and a newline, which the collector's
+	// text check never lets through.
 	{ID: "theta@example-market", Source: snapshot.InstalledPlugin, Scopes: []string{"user"}, Runs: []string{},
-		UnknownBecause: text("hand-edited `value` | here"), MarketplaceSource: "git example.com/team/market.git"},
+		UnknownBecause: text("hand-edited `value` | here\r| forged |\nrow"), MarketplaceSource: "git example.com/team/market.git"},
 	{ID: "kappa@skills-dir", Source: snapshot.SkillsDirPlugin, Scopes: []string{"user x2"}, Runs: []string{"hooks"},
 		MarketplaceSource: "skills-dir"},
 	{ID: "alpha@example-market", Source: snapshot.InstalledPlugin, Scopes: []string{"user", "project x2"},
@@ -59,10 +60,18 @@ var examplePlugins = []snapshot.Plugin{
 		MarketplaceSource: "git example.com/team/market.git"},
 	{ID: "omega@gone-market", Source: snapshot.InstalledPlugin, Scopes: []string{"user"}, Runs: []string{},
 		MarketplaceSource: "missing"},
-	{ID: "lambda@skills-dir", Source: snapshot.SkillsDirPlugin, Scopes: []string{"user"}, Runs: []string{},
-		MarketplaceSource: "skills-dir"},
-	{ID: "epsilon@example-market", Source: snapshot.InstalledPlugin, Scopes: []string{"project"}, Runs: []string{},
+	{ID: "lambda@skills-dir", Source: snapshot.SkillsDirPlugin, Scopes: []string{"user"}, Runs: []string{"monitors"},
+		MarketplaceSource: "skills-dir", Blocklisted: text("hand``edited")},
+	{ID: "epsilon@example-market", Source: snapshot.InstalledPlugin, Scopes: []string{"pro`ject"}, Runs: []string{},
 		UnknownBecause: text("no marketplace entry"), MarketplaceSource: "git example.com/team/market.git"},
+	{ID: "iota@claude-plugins-official", Source: snapshot.InstalledPlugin, Scopes: []string{"user"}, Runs: []string{},
+		UnknownBecause: text("no marketplace entry"), Official: true,
+		MarketplaceSource: "github anthropics/claude-plugins-official"},
+}
+
+// counted is a synced count.
+func counted(n int) *int {
+	return &n
 }
 
 const notCounted = "`bin/` executables, skill shell lines and workflows run only when invoked and are not counted."
@@ -75,11 +84,11 @@ func TestThePluginsSectionListsWhatTheScanRead(t *testing.T) {
 		inventory snapshot.PluginInventory
 		want      []string
 	}{
-		{"a plugin of each kind", snapshot.PluginInventory{Plugins: examplePlugins, Synced: 3, UnreadableNames: 1,
-			Blocklist: snapshot.BlocklistRead}, []string{
+		{"a plugin of each kind", snapshot.PluginInventory{Plugins: examplePlugins, Synced: counted(3),
+			SkillsDir: snapshot.SkillsDirRead, UnreadableNames: 1, Blocklist: snapshot.BlocklistRead}, []string{
 			"## Claude Code plugins",
 			"",
-			"Installed plugins: 8; run code: 3; unknown: 3; not official: 5; blocklisted: 2. Plugins in `~/.claude/skills`: 2.",
+			"Plugins: 9 installed, 2 in `~/.claude/skills`. Of these, run code: 5; unknown: 4; not official: 7; blocklisted: 3.",
 			"",
 			"3 plugins synced from claude.ai, not inspected (their layout is not documented).",
 			"",
@@ -94,21 +103,23 @@ func TestThePluginsSectionListsWhatTheScanRead(t *testing.T) {
 			"| Plugin | Source | Scopes | Runs | Marketplace source | Flags |",
 			"| --- | --- | --- | --- | --- | --- |",
 			"| `gamma@claude-plugins-official` | `installed` | `user` | none | `github anthropics/claude-plugins-official` | blocklisted: `security` |",
+			"| `lambda@skills-dir` | `skills-dir` | `user` | `monitors` | `skills-dir` | blocklisted: ``` hand``edited ```, not official |",
 			"| `mu@example-market` | `installed` | `local` | `command source` | `unreadable source` | blocklisted: `unreadable reason`, not official |",
 			"| `alpha@example-market` | `installed` | `user`, `project x2` | `hooks`, `MCP servers`, unknown: `.mcp.json too large` | `git example.com/team/market.git` | not official |",
-			"| `epsilon@example-market` | `installed` | `project` | unknown: `no marketplace entry` | `git example.com/team/market.git` | not official |",
+			"| `epsilon@example-market` | `installed` | `` pro`ject `` | unknown: `no marketplace entry` | `git example.com/team/market.git` | not official |",
 			"| `kappa@skills-dir` | `skills-dir` | `user x2` | `hooks` | `skills-dir` | not official |",
-			"| `theta@example-market` | `installed` | `user` | unknown: `` hand-edited `value` \\| here `` | `git example.com/team/market.git` | not official |",
-			"| `lambda@skills-dir` | `skills-dir` | `user` | none | `skills-dir` | not official |",
+			"| `theta@example-market` | `installed` | `user` | unknown: `` hand-edited `value` \\| here\\u000d\\| forged \\|\\u000arow `` | `git example.com/team/market.git` | not official |",
+			"| `iota@claude-plugins-official` | `installed` | `user` | unknown: `no marketplace entry` | `github anthropics/claude-plugins-official` | none |",
 			"| `omega@gone-market` | `installed` | `user` | none | `missing` | not official |",
 			"| `zeta@claude-plugins-official` | `installed` | `user` | `LSP servers` | `github anthropics/claude-plugins-official` | none |",
 			"",
 		}},
-		{"nothing installed and no blocklist", snapshot.PluginInventory{Blocklist: snapshot.BlocklistMissing}, []string{
+		{"nothing installed and no blocklist", snapshot.PluginInventory{Synced: counted(0), SkillsDir: snapshot.SkillsDirMissing,
+			Blocklist: snapshot.BlocklistMissing}, []string{
 			"## Claude Code plugins",
 			"",
-			"Installed plugins: 0; run code: 0; unknown: 0; not official: 0; blocklisted: none, there is no `blocklist.json`. " +
-				"Plugins in `~/.claude/skills`: 0.",
+			"Plugins: 0 installed, 0 in `~/.claude/skills`. Of these, run code: 0; unknown: 0; not official: 0; " +
+				"blocklisted: none, there is no `blocklist.json`.",
 			"",
 			notCounted,
 			"",
@@ -118,15 +129,33 @@ func TestThePluginsSectionListsWhatTheScanRead(t *testing.T) {
 			"",
 		}},
 		{"one synced, two unreadable names, an unreadable blocklist", snapshot.PluginInventory{
-			Plugins: []snapshot.Plugin{officialRunningNothing}, Synced: 1, UnreadableNames: 2, Blocklist: snapshot.BlocklistUnreadable}, []string{
+			Plugins: []snapshot.Plugin{officialRunningNothing}, Synced: counted(1), SkillsDir: snapshot.SkillsDirRead,
+			UnreadableNames: 2, Blocklist: snapshot.BlocklistUnreadable}, []string{
 			"## Claude Code plugins",
 			"",
-			"Installed plugins: 1; run code: 0; unknown: 0; not official: 0; blocklisted: unknown, `blocklist.json` is unreadable. " +
-				"Plugins in `~/.claude/skills`: 0.",
+			"Plugins: 1 installed, 0 in `~/.claude/skills`. Of these, run code: 0; unknown: 0; not official: 0; " +
+				"blocklisted: unknown, `blocklist.json` is unreadable.",
 			"",
 			"1 plugin synced from claude.ai, not inspected (its layout is not documented).",
 			"",
 			"Not listed: 2 plugins with unreadable names.",
+			"",
+			notCounted,
+			"",
+			mayBeDisabled,
+			"",
+			"No plugin is blocklisted, comes from a marketplace other than the official ones, or runs code or may.",
+			"",
+		}},
+		{"synced not counted and the skills folder unreadable", snapshot.PluginInventory{
+			Plugins: []snapshot.Plugin{officialRunningNothing}, SkillsDir: snapshot.SkillsDirUnreadable,
+			Blocklist: snapshot.BlocklistRead}, []string{
+			"## Claude Code plugins",
+			"",
+			"Plugins: 1 installed, unknown in `~/.claude/skills` (the folder cannot be listed). Of these, run code: 0; " +
+				"unknown: 0; not official: 0; blocklisted: 0.",
+			"",
+			"Plugins synced from claude.ai: not counted, a folder in `~/.claude/plugins/synced` cannot be listed.",
 			"",
 			notCounted,
 			"",
@@ -181,5 +210,19 @@ func TestASnapshotThePythonWroteGetsNoPluginsSection(t *testing.T) {
 
 	if want := "| Homebrew | not installed |\n\n" + sectionsAfterPlugins; !strings.Contains(report, want) {
 		t.Errorf("Machine state is not followed by the new findings, as the Python wrote it:\n%s", report)
+	}
+}
+
+func TestATableCellEscapesPipesAndKeepsItsValueOnOneLine(t *testing.T) {
+	cases := []struct {
+		name, got, want string
+	}{
+		{"Cell, as the Python wrote it", Cell("a|b\nc\rd"), "a\\|b c\rd"},
+		{"the plugins table's cell", tableCell("a|b\nc\rd\te"), "a\\|b\\u000ac\\u000dd\\u0009e"},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s gives %q, want %q", c.name, c.got, c.want)
+		}
 	}
 }

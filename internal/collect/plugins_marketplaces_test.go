@@ -82,11 +82,18 @@ func TestOnlyAReservedNameFromAnthropicsOnGitHubIsOfficial(t *testing.T) {
 	}
 }
 
-func TestARepoPathThatLeavesTheAnthropicsOrganizationIsNotOfficial(t *testing.T) {
+func TestASourceThatIsNotAnAnthropicsRepositoryOnGitHubIsNotOfficial(t *testing.T) {
 	cases := []struct{ source, shown string }{
-		{`{"source": "github", "repo": "anthropics/../example/market"}`, "github anthropics/../example/market"},
-		{`{"source": "github", "repo": "anthropics/./market"}`, "github anthropics/./market"},
-		{`{"source": "github", "repo": "anthropics"}`, "github anthropics"},
+		{`{"source": "github", "repo": "anthropics/../example/market"}`, "unreadable source"},
+		{`{"source": "github", "repo": "anthropics/./market"}`, "unreadable source"},
+		{`{"source": "github", "repo": "anthropics"}`, "unreadable source"},
+		{`{"source": "github", "repo": "anthropics/"}`, "unreadable source"},
+		{`{"source": "github", "repo": "anthropics/.."}`, "github anthropics/.."},
+		{`{"source": "github", "repo": "https://user:s3cret@github.com/anthropics/market"}`, "unreadable source"},
+		{`{"source": "git", "url": "https://github.com/anthropics/"}`, "git github.com/anthropics/"},
+		{`{"source": "git", "url": "https://github.com/anthropics/.."}`, "git github.com/anthropics/.."},
+		{`{"source": "url", "url": "https://github.com/anthropics/claude-plugins-official"}`,
+			"url github.com/anthropics/claude-plugins-official"},
 		{`{"source": "git", "url": "https://github.com/anthropics/../example/market.git"}`,
 			"git github.com/anthropics/../example/market.git"},
 		{`{"source": "git", "url": "https://github.com/anthropics/market/extra.git"}`, "git github.com/anthropics/market/extra.git"},
@@ -103,6 +110,37 @@ func TestARepoPathThatLeavesTheAnthropicsOrganizationIsNotOfficial(t *testing.T)
 		if plugin.Official || plugin.MarketplaceSource != c.shown {
 			t.Errorf("source %s: official %v, shown %q; want not official, shown %q", c.source, plugin.Official,
 				plugin.MarketplaceSource, c.shown)
+		}
+	}
+}
+
+func TestEveryReservedNameFromAnthropicsOnGitHubIsOfficial(t *testing.T) {
+	names := []string{"claude-code-marketplace", "claude-code-plugins", "claude-plugins-official", "anthropic-marketplace",
+		"anthropic-plugins", "agent-skills", "anthropic-agent-skills", "life-sciences", "knowledge-work-plugins",
+		"claude-for-legal", "claude-for-financial-services", "financial-services-plugins", "first-party-plugins",
+		"claude-tag-plugins"}
+	sources := map[string]string{
+		"github":            `{"source": "github", "repo": "anthropics/%s"}`,
+		"git, host in caps": `{"source": "git", "url": "https://GitHub.COM/anthropics/%s.git"}`,
+	}
+	for kind, source := range sources {
+		h := newPluginHome(t)
+		var known, installs []string
+		for _, name := range names {
+			known = append(known, fmt.Sprintf(`%q: {"source": %s, "installLocation": %q}`, name, fmt.Sprintf(source, name),
+				h.path(".claude/plugins/marketplaces/"+name)))
+			installs = append(installs, fmt.Sprintf(`"example@%s": [{"scope": "user", "installPath": %q}]`, name,
+				h.path(".claude/plugins/cache/"+name)))
+		}
+		h.file(".claude/plugins/known_marketplaces.json", "{"+strings.Join(known, ", ")+"}")
+		h.file(".claude/plugins/installed_plugins.json", `{"version": 2, "plugins": {`+strings.Join(installs, ", ")+`}}`)
+
+		plugins := byID(t, h.inventory())
+
+		for _, name := range names {
+			if !plugins["example@"+name].Official {
+				t.Errorf("%s from %s is not official, want official", name, kind)
+			}
 		}
 	}
 }

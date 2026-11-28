@@ -5,7 +5,6 @@ package collect
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -68,11 +67,21 @@ func readBlocklist(path string) (state string, reasons map[string]string) {
 	return snapshot.BlocklistRead, reasons
 }
 
-// install is one install record of installed_plugins.json.
+// Why a plugin's runs are unknown when its install record or its folder cannot be read.
+const (
+	installMalformed  = "install record malformed"
+	folderMissing     = "plugin folder missing"
+	folderUnreadable  = "plugin folder unreadable"
+	folderNotAbsolute = "plugin folder not an absolute path"
+)
+
+// install is one install record of installed_plugins.json; malformed when it is not of the shape Claude Code writes,
+// keeping its scope when that is text.
 type install struct {
 	scope         string
 	installPath   string
 	sourceCommand string
+	malformed     bool
 }
 
 // collectPlugins reads the plugins under the sources' plugins root and home folder. When the section cannot be read at
@@ -93,9 +102,9 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 	switch {
 	case absent(err):
 	case err != nil:
-		return inventory, fmt.Errorf("cannot read the plugins folder %s: %s", store.HomeRelative(root, home), osText(err))
+		return inventory, fmt.Errorf("cannot read %s: %s", shownRoot(root, home), osText(err))
 	case !info.IsDir():
-		return inventory, fmt.Errorf("the plugins folder %s is not a folder", store.HomeRelative(root, home))
+		return inventory, fmt.Errorf("%s is not a folder", shownRoot(root, home))
 	}
 	installs, err := readInstalls(store.Join(root, "installed_plugins.json"), home)
 	if err != nil {
@@ -109,6 +118,9 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 	}
 	var reasons map[string]string
 	inventory.Blocklist, reasons = readBlocklist(store.Join(root, "blocklist.json"))
+	skills, unreadable, skillsDir := readSkillsDir(home)
+	inventory.SkillsDir = skillsDir
+	inventory.UnreadableNames += unreadable
 	for _, id := range slices.Sorted(maps.Keys(installs)) {
 		if !pluginText(id) {
 			inventory.UnreadableNames++
@@ -120,6 +132,9 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 		for _, record := range installs[id] {
 			finds = append(finds, found{record.scope, assessInstall(record, name, market)})
 		}
+		// An install record can name a skills-dir id: its one row is the install's, running what either runs.
+		finds = append(finds, skills[id]...)
+		delete(skills, id)
 		plugin := row(id, snapshot.InstalledPlugin, finds)
 		plugin.MarketplaceSource = missingSource
 		if market != nil {
@@ -128,14 +143,7 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 		plugin.Blocklisted = blocklistReason(reasons, id)
 		inventory.Plugins = append(inventory.Plugins, plugin)
 	}
-	if inventory.Synced, err = countSynced(home); err != nil {
-		return inventory, err
-	}
-	skills, unreadable, err := readSkillsDir(home)
-	if err != nil {
-		return inventory, err
-	}
-	inventory.UnreadableNames += unreadable
+	inventory.Synced = countSynced(home)
 	for _, id := range slices.Sorted(maps.Keys(skills)) {
 		plugin := row(id, snapshot.SkillsDirPlugin, skills[id])
 		plugin.MarketplaceSource = snapshot.SkillsDirPlugin
@@ -147,24 +155,28 @@ func readPlugins(home, root string) (snapshot.PluginInventory, error) {
 }
 
 // countSynced counts the plugins synced from claude.ai: the .claude-plugin/plugin.json files at any depth below
-// ~/.claude/plugins/synced, which stays there wherever the plugins root is. A folder there that cannot be listed is a
-// whole-section error.
-func countSynced(home string) (int, error) {
-	folder := store.Join(home, ".claude/plugins/synced")
+// ~/.claude/plugins/synced, which stays there wherever the plugins root is. It is nil when a folder there cannot be
+// listed, since the count would then be short.
+func countSynced(home string) *int {
+	// The trailing separator makes the walk follow synced itself when it is a symbolic link to a folder.
+	folder := store.Join(home, ".claude/plugins/synced") + "/"
 	count := 0
 	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if path == folder && absent(err) {
 				return fs.SkipAll
 			}
-			return fmt.Errorf("cannot list %s: %s", store.HomeRelative(path, home), osText(err))
+			return err
 		}
 		if !entry.IsDir() && entry.Name() == "plugin.json" && filepath.Base(filepath.Dir(path)) == ".claude-plugin" {
 			count++
 		}
 		return nil
 	})
-	return count, err
+	if err != nil {
+		return nil
+	}
+	return &count
 }
 
 // found is one install, or one skills-dir folder, of a plugin: its scope and what it runs.
@@ -211,18 +223,18 @@ func scopesOf(counts map[string]int) []string {
 }
 
 // readSkillsDir reads the plugins in ~/.claude/skills: each folder, or symlink to one, holding .claude-plugin/plugin.json,
-// by its manifest's name and @skills-dir, with what it runs. A plugin.json that cannot be read, or whose name gives an id
-// that fails the text check, counts as an unreadable name. A skills folder that cannot be listed is a whole-section
-// error.
-func readSkillsDir(home string) (plugins map[string][]found, unreadable int, err error) {
-	folder := store.Join(home, ".claude/skills")
-	entries, err := os.ReadDir(folder)
+// by its manifest's name and @skills-dir, with what it runs, and the folder's state. A plugin.json that cannot be read,
+// or whose name gives an id that fails the text check, counts as an unreadable name. A skills folder that cannot be
+// listed lists no plugin and is unreadable.
+func readSkillsDir(home string) (plugins map[string][]found, unreadable int, state string) {
+	entries, err := os.ReadDir(store.Join(home, ".claude/skills"))
 	if absent(err) {
-		return nil, 0, nil
+		return nil, 0, snapshot.SkillsDirMissing
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("cannot list %s: %s", store.HomeRelative(folder, home), osText(err))
+		return nil, 0, snapshot.SkillsDirUnreadable
 	}
+	folder := store.Join(home, ".claude/skills")
 	plugins = map[string][]found{}
 	for _, entry := range entries {
 		pluginFolder := store.Join(folder, entry.Name())
@@ -242,7 +254,7 @@ func readSkillsDir(home string) (plugins map[string][]found, unreadable int, err
 		folderKinds(pluginFolder, &r)
 		plugins[id] = append(plugins[id], found{"user", r})
 	}
-	return plugins, unreadable, nil
+	return plugins, unreadable, snapshot.SkillsDirRead
 }
 
 // blocklistReason is the reason the blocklist gives for id, or nil when it does not name it.
@@ -278,8 +290,9 @@ func splitID(id string) (name, market string) {
 	return id[:at], id[at+1:]
 }
 
-// readInstalls reads installed_plugins.json: each id's install records, ids with none left out. A missing file holds no
-// installs; one that cannot be read or is not of the version 2 shape Claude Code writes is a whole-section error.
+// readInstalls reads installed_plugins.json: each id's install records, ids with none left out, and one malformed
+// record for an id whose records are not a list. A missing file holds no installs; one that cannot be read or is not of
+// the version 2 shape Claude Code writes is a whole-section error.
 func readInstalls(path, home string) (map[string][]install, error) {
 	installs := map[string][]install{}
 	read := readJSON(path, fileCap)
@@ -308,44 +321,36 @@ func readInstalls(path, home string) (map[string][]install, error) {
 	for _, id := range slices.Sorted(maps.Keys(plugins)) {
 		records, isList := plugins[id].([]any)
 		if !isList {
-			return nil, malformedFile(path, home, fmt.Sprintf("the plugin %s is %s, not an array", shownName(id),
-				jsonKind(plugins[id])))
+			installs[id] = []install{{malformed: true}}
+			continue
 		}
-		for i, item := range records {
-			record, err := installOf(item)
-			if err != nil {
-				return nil, malformedFile(path, home, fmt.Sprintf("install %d of the plugin %s %v", i, shownName(id), err))
-			}
-			installs[id] = append(installs[id], record)
+		for _, item := range records {
+			installs[id] = append(installs[id], installOf(item))
 		}
 	}
 	return installs, nil
 }
 
-func installOf(item any) (install, error) {
+// installOf is one install record: an object with a scope and an installPath that are text, and a sourceCommand that is
+// text or null when it has one.
+func installOf(item any) install {
 	record, isObject := item.(map[string]any)
-	if !isObject {
-		return install{}, fmt.Errorf("is %s, not an object", jsonKind(item))
-	}
-	scope, isText := record["scope"].(string)
-	if !isText {
-		return install{}, errors.New("has no scope")
-	}
-	path, isText := record["installPath"].(string)
-	if !isText {
-		return install{}, errors.New("has no installPath")
-	}
+	scope, hasScope := record["scope"].(string)
+	path, hasPath := record["installPath"].(string)
 	command, isText := record["sourceCommand"].(string)
-	if value := record["sourceCommand"]; value != nil && !isText {
-		return install{}, fmt.Errorf("has a sourceCommand that is %s, not text", jsonKind(value))
-	}
-	return install{scope: scope, installPath: path, sourceCommand: command}, nil
+	commandShaped := isText || record["sourceCommand"] == nil
+	return install{scope: scope, installPath: path, sourceCommand: command,
+		malformed: !isObject || !hasScope || !hasPath || !commandShaped}
 }
 
 // assessInstall is what one install runs: its plugin.json, its marketplace entry and its component files, read from
 // its install folder, or from its marketplace's folder when it loads in place there, and its source command.
 func assessInstall(record install, name string, market *marketplace) runs {
 	var r runs
+	if record.malformed {
+		r.fail(installMalformed)
+		return r
+	}
 	folder := record.installPath
 	var entry map[string]any
 	strict := true
@@ -370,6 +375,13 @@ func assessInstall(record install, name string, market *marketplace) runs {
 			}
 		}
 	}
+	if record.sourceCommand != "" {
+		r.add(runsCommand)
+	}
+	if problem := folderProblem(folder); problem != "" {
+		r.fail(problem)
+		return r
+	}
 	manifest, withManifest := readObject(store.Join(folder, ".claude-plugin/plugin.json"), ".claude-plugin/plugin.json", &r)
 	if manifest != nil {
 		manifestKinds(manifest, &r)
@@ -378,8 +390,21 @@ func assessInstall(record install, name string, market *marketplace) runs {
 		entryKinds(entry, strict, withManifest, &r)
 	}
 	folderKinds(folder, &r)
-	if record.sourceCommand != "" {
-		r.add(runsCommand)
-	}
 	return r
+}
+
+// folderProblem is why a plugin's folder cannot be read, or "" when it is a folder. A missing folder would otherwise
+// read as one that runs nothing, and a relative path would be read from wherever the scan runs.
+func folderProblem(folder string) string {
+	if !filepath.IsAbs(folder) {
+		return folderNotAbsolute
+	}
+	info, err := os.Stat(folder)
+	switch {
+	case absent(err):
+		return folderMissing
+	case err != nil || !info.IsDir():
+		return folderUnreadable
+	}
+	return ""
 }

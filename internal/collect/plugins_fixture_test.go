@@ -35,6 +35,14 @@ func (h *pluginHome) file(path, text string) {
 	}
 }
 
+// dir makes the folder at path, under the home folder unless it is absolute, with its parents.
+func (h *pluginHome) dir(path string) {
+	h.t.Helper()
+	if err := os.MkdirAll(h.path(path), 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 // link makes path a symbolic link to target, each under the home folder unless absolute.
 func (h *pluginHome) link(path, target string) {
 	h.t.Helper()

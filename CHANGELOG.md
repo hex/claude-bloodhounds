@@ -9,7 +9,7 @@ Notable changes to claude-bloodhounds, in the
 `bloodhounds` rewritten in Go. The hooks and skills still run the Python version until the Go build replaces it. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
 
 ### Added
-- `report.md` has a Claude Code plugins section after Machine state. It lists each plugin that runs code on its own (hooks, mods, MCP servers, language servers, monitors or a command source), each plugin from a marketplace other than the official ones, and each installed plugin that `blocklist.json` names. It reads only Claude Code's plugin and marketplace files. It reads no settings, so a plugin it lists may be one you have turned off. It counts the plugins synced from claude.ai and doesn't inspect them. It offers no fix and checks for no updates.
+- `report.md` has a Claude Code plugins section after Machine state. It lists each plugin that runs code on its own (hooks, mods, MCP servers, language servers, monitors or a command source) or might, when it can't tell what the plugin runs, each plugin from a marketplace other than the official ones, and each plugin that `blocklist.json` names. Plugins in `~/.claude/skills` come from no marketplace, so it lists every one. It reads only Claude Code's plugin, marketplace and blocklist files and the plugins in `~/.claude/skills`. It reads no settings, so a plugin it lists may be one you have turned off. It counts the plugins synced from claude.ai and doesn't inspect them. It offers no fix and checks for no updates.
 
 ### Changed
 - `report.md` has one more section, Claude Code plugins, and `snapshot.json` one more key, `claude_plugins`, which the Python version ignores. `snapshot.json` stays schema 3.

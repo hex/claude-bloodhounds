@@ -72,7 +72,7 @@ func TestNullPluginsReadAsUnknownAndWriteNull(t *testing.T) {
 }
 
 func TestPluginsReadWriteBackWhatWasRead(t *testing.T) {
-	because, reason := ".mcp.json malformed", "security"
+	because, reason, three := ".mcp.json malformed", "security", 3
 	inventory := PluginInventory{
 		Plugins: []Plugin{
 			{ID: "alpha@example-market", Source: InstalledPlugin, Scopes: []string{"user", "project x2"},
@@ -81,7 +81,7 @@ func TestPluginsReadWriteBackWhatWasRead(t *testing.T) {
 			{ID: "beta@skills-dir", Source: SkillsDirPlugin, Scopes: []string{"user"}, Runs: []string{},
 				MarketplaceSource: "skills-dir"},
 		},
-		Synced: 3, UnreadableNames: 1, Blocklist: BlocklistRead,
+		Synced: &three, SkillsDir: SkillsDirRead, UnreadableNames: 1, Blocklist: BlocklistRead,
 	}
 	value, present := written(t, Snapshot{ClaudePlugins: ReadPlugins(inventory)})
 	want := `{"plugins":[{"id":"alpha@example-market","source":"installed","scopes":["user","project x2"],` +
@@ -89,7 +89,7 @@ func TestPluginsReadWriteBackWhatWasRead(t *testing.T) {
 		`"marketplace_source":"git example.com/team/market.git","blocklisted":"security"},` +
 		`{"id":"beta@skills-dir","source":"skills-dir","scopes":["user"],"runs":[],"unknown_because":null,` +
 		`"official":false,"marketplace_source":"skills-dir","blocklisted":null}],` +
-		`"synced":3,"unreadable_names":1,"blocklist":"read"}`
+		`"synced":3,"skills_dir":"read","unreadable_names":1,"blocklist":"read"}`
 	if !present || value != want {
 		t.Fatalf("read plugins write claude_plugins\n%s\nwant\n%s", value, want)
 	}
@@ -103,10 +103,23 @@ func TestPluginsReadWriteBackWhatWasRead(t *testing.T) {
 	}
 }
 
-func TestNoPluginsReadWriteEmptyLists(t *testing.T) {
-	value, _ := written(t, Snapshot{ClaudePlugins: ReadPlugins(PluginInventory{Blocklist: BlocklistMissing})})
-	if want := `{"plugins":[],"synced":0,"unreadable_names":0,"blocklist":"missing"}`; value != want {
-		t.Errorf("no plugins write claude_plugins %s, want %s", value, want)
+func TestListsLeftNilWriteAsEmptyListsAndAnUncountedSyncedAsNull(t *testing.T) {
+	cases := []struct {
+		inventory PluginInventory
+		want      string
+	}{
+		{PluginInventory{Synced: new(int), SkillsDir: SkillsDirMissing, Blocklist: BlocklistMissing},
+			`{"plugins":[],"synced":0,"skills_dir":"missing","unreadable_names":0,"blocklist":"missing"}`},
+		{PluginInventory{Plugins: []Plugin{{ID: "a@b", Source: InstalledPlugin, MarketplaceSource: "missing"}},
+			SkillsDir: SkillsDirUnreadable, Blocklist: BlocklistMissing},
+			`{"plugins":[{"id":"a@b","source":"installed","scopes":[],"runs":[],"unknown_because":null,"official":false,` +
+				`"marketplace_source":"missing","blocklisted":null}],"synced":null,"skills_dir":"unreadable",` +
+				`"unreadable_names":0,"blocklist":"missing"}`},
+	}
+	for _, c := range cases {
+		if value, _ := written(t, Snapshot{ClaudePlugins: ReadPlugins(c.inventory)}); value != c.want {
+			t.Errorf("%+v writes claude_plugins\n%s\nwant\n%s", c.inventory, value, c.want)
+		}
 	}
 }
 
@@ -114,10 +127,12 @@ func TestPluginsOfAnotherShapeAreRefused(t *testing.T) {
 	for _, text := range []string{
 		`[]`,
 		`"none"`,
-		`{"plugins": [], "synced": 0, "unreadable_names": 0, "blocklist": "fetched"}`,
+		`{"plugins": [], "synced": 0, "skills_dir": "read", "unreadable_names": 0, "blocklist": "fetched"}`,
 		`{"plugins": [{"id": "a@b", "source": "synced", "scopes": [], "runs": [], "unknown_because": null,
-			"official": false, "marketplace_source": "missing", "blocklisted": null}], "synced": 0, "unreadable_names": 0,
-			"blocklist": "read"}`,
+			"official": false, "marketplace_source": "missing", "blocklisted": null}], "synced": 0, "skills_dir": "read",
+			"unreadable_names": 0, "blocklist": "read"}`,
+		`{"plugins": [], "synced": 0, "skills_dir": "listed", "unreadable_names": 0, "blocklist": "read"}`,
+		`{"plugins": [], "synced": 0, "unreadable_names": 0, "blocklist": "read"}`,
 	} {
 		var snap Snapshot
 		if err := json.Unmarshal([]byte(`{"claude_plugins": `+text+`}`), &snap); err == nil {

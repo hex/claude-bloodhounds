@@ -49,12 +49,36 @@ const (
 // scpAddress is a git address of the form user@host:path, which has no scheme.
 var scpAddress = regexp.MustCompile(`^[^@/:]+@([^@/:]+):(.+)$`)
 
+// githubRepo is a github source's repo as Claude Code takes it: owner/repo.
+var githubRepo = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
+
 // sourceField is the field of a source object that says where each kind of marketplace comes from.
 var sourceField = map[string]string{"github": "repo", "git": "url", "url": "url", "directory": "path", "file": "path"}
 
+// rootFailsCheck stands in an error for the plugins folder's path when it fails the text check, since that path comes
+// from the environment.
+const rootFailsCheck = "the plugins folder (its path fails the text check)"
+
+// shownRoot is the plugins folder as an error names it.
+func shownRoot(root, home string) string {
+	if shown := store.HomeRelative(root, home); pluginText(shown) {
+		return "the plugins folder " + shown
+	}
+	return rootFailsCheck
+}
+
+// shownFile is a file of the plugins folder as an error names it: its path, or its name, which is one the collector
+// chose, in the plugins folder when the path fails the text check.
+func shownFile(path, home string) string {
+	if shown := store.HomeRelative(path, home); pluginText(shown) {
+		return shown
+	}
+	return filepath.Base(path) + " in " + rootFailsCheck
+}
+
 // fileFailure is the whole-section error for a file the plugin section cannot do without.
 func fileFailure(path, home string, read jsonRead) error {
-	shown := store.HomeRelative(path, home)
+	shown := shownFile(path, home)
 	switch read.problem {
 	case fileUnreadable:
 		return fmt.Errorf("cannot read %s: %s", shown, read.detail)
@@ -142,6 +166,9 @@ func (m *marketplace) shown(home string) string {
 	where := m.where
 	switch m.kind {
 	case "github":
+		if !githubRepo.MatchString(m.where) {
+			return unreadableSource
+		}
 	case "git", "url":
 		var ok bool
 		if where, ok = addressWhere(m.where); !ok {
@@ -159,7 +186,7 @@ func (m *marketplace) shown(home string) string {
 }
 
 // official reports whether the marketplace, listed under name, is Anthropic's: a reserved name from a github source
-// whose repo is anthropics/<repo>, or from a git source at https://github.com/anthropics/<repo> with no user in its URL,
+// whose repo is anthropics/<repo> in owner/repo form, or from a git source at https://github.com/anthropics/<repo> with no user in its URL,
 // owner and host compared without case. A user in the URL, even one GitHub accepts, and a path of other than two parts,
 // or with a . or .. part that could lead out of the organization, read as not official.
 func (m *marketplace) official(name string) bool {
@@ -172,7 +199,7 @@ func (m *marketplace) official(name string) bool {
 	}
 	switch m.kind {
 	case "github":
-		return anthropics(m.where)
+		return githubRepo.MatchString(m.where) && anthropics(m.where)
 	case "git":
 		parsed, err := url.Parse(m.where)
 		return err == nil && parsed.Scheme == "https" && parsed.User == nil && strings.EqualFold(parsed.Host, "github.com") &&
@@ -187,18 +214,18 @@ func (m *marketplace) local() bool {
 }
 
 // catalogPath is where the marketplace's marketplace.json is, and the folder its relative plugin paths start from. A
-// file marketplace is its marketplace.json; its folder is the one holding that file's .claude-plugin folder, or the
-// file's own when it is not in one.
+// file marketplace is its marketplace.json, and its folder is the one two levels above that file, as marketplace-reference
+// says ("Fields by type"), wherever the file is.
 func (m *marketplace) catalogPath() (path, root string) {
 	if m.kind == "file" {
-		root = filepath.Dir(m.where)
-		if filepath.Base(root) == ".claude-plugin" {
-			root = filepath.Dir(root)
-		}
-		return m.where, root
+		return m.where, filepath.Dir(filepath.Dir(m.where))
 	}
 	return store.Join(m.location, ".claude-plugin/marketplace.json"), m.location
 }
+
+// catalogNotAbsolute is why a marketplace's plugins are unknown when its marketplace.json is at a relative path, which
+// would be read from wherever the scan runs.
+const catalogNotAbsolute = "marketplace.json not at an absolute path"
 
 // catalog reads the marketplace's marketplace.json once. A missing one has no entries.
 func (m *marketplace) catalog() *catalog {
@@ -206,6 +233,10 @@ func (m *marketplace) catalog() *catalog {
 		return m.listing
 	}
 	path, _ := m.catalogPath()
+	if !filepath.IsAbs(path) {
+		m.listing = &catalog{problem: catalogNotAbsolute}
+		return m.listing
+	}
 	m.listing = readCatalog(path)
 	return m.listing
 }
@@ -250,16 +281,17 @@ func readCatalog(path string) *catalog {
 	return listing
 }
 
-// inPlace is the folder a plugin of a local marketplace loads from when its entry names it by a relative path: from the
-// marketplace's folder, or under the catalog's pluginRoot when it is a bare name. ok is false for any other plugin, an
-// absolute path among them, which loads from its install folder.
+// inPlace is the folder a plugin of a local marketplace loads from when its entry names it by a relative path: the path
+// from the marketplace's folder, "." being that folder itself, or, for a bare name (one with no /) when the catalog has a
+// pluginRoot, the name under the pluginRoot (marketplace-reference, "Bare names under pluginRoot"). ok is false for any
+// other plugin, an absolute path among them, which loads from its install folder.
 func (m *marketplace) inPlace(entry map[string]any, listing *catalog) (folder string, ok bool) {
 	source, isPath := entry["source"].(string)
 	if !m.local() || !isPath || filepath.IsAbs(source) {
 		return "", false
 	}
 	_, root := m.catalogPath()
-	if listing.pluginRoot != "" && !strings.HasPrefix(source, "./") && !strings.HasPrefix(source, "../") {
+	if listing.pluginRoot != "" && source != "." && !strings.Contains(source, "/") {
 		return filepath.Join(root, listing.pluginRoot, source), true
 	}
 	return filepath.Join(root, source), true

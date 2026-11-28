@@ -22,6 +22,13 @@ const (
 	BlocklistUnreadable = "unreadable"
 )
 
+// What the scan made of the ~/.claude/skills folder: listed, absent, or not listable, which leaves its plugins unknown.
+const (
+	SkillsDirRead       = "read"
+	SkillsDirMissing    = "missing"
+	SkillsDirUnreadable = "unreadable"
+)
+
 // Plugin is one plugin id with every install of it. Scopes name each scope once, with " x<n>" when it has n installs
 // there; Runs are the kinds of code it runs, and UnknownBecause, when set, why more may run than Runs lists.
 // MarketplaceSource is "<kind> <where>", "missing", "unreadable source" or "skills-dir"; Blocklisted is the blocklist's
@@ -38,11 +45,13 @@ type Plugin struct {
 }
 
 // PluginInventory is what the scan read of Claude Code's plugins: one Plugin per id, by id, the count of plugins synced
-// from claude.ai, which it does not inspect, the count it left out because their names fail the text check, and the
-// state of blocklist.json.
+// from claude.ai, which it does not inspect, or nil when a folder there could not be listed, the state of the
+// ~/.claude/skills folder, the count it left out because their names fail the text check, and the state of
+// blocklist.json.
 type PluginInventory struct {
 	Plugins         []Plugin `json:"plugins"`
-	Synced          int      `json:"synced"`
+	Synced          *int     `json:"synced"`
+	SkillsDir       string   `json:"skills_dir"`
 	UnreadableNames int      `json:"unreadable_names"`
 	Blocklist       string   `json:"blocklist"`
 }
@@ -122,6 +131,10 @@ func (c *ClaudePlugins) UnmarshalJSON(data []byte) error {
 	if !slices.Contains([]string{BlocklistRead, BlocklistMissing, BlocklistUnreadable}, inventory.Blocklist) {
 		return fmt.Errorf("claude_plugins.blocklist is %q, not %q, %q or %q", inventory.Blocklist, BlocklistRead,
 			BlocklistMissing, BlocklistUnreadable)
+	}
+	if !slices.Contains([]string{SkillsDirRead, SkillsDirMissing, SkillsDirUnreadable}, inventory.SkillsDir) {
+		return fmt.Errorf("claude_plugins.skills_dir is %q, not %q, %q or %q", inventory.SkillsDir, SkillsDirRead,
+			SkillsDirMissing, SkillsDirUnreadable)
 	}
 	for i, plugin := range inventory.Plugins {
 		if plugin.Source != InstalledPlugin && plugin.Source != SkillsDirPlugin {

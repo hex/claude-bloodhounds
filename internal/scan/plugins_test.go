@@ -33,7 +33,7 @@ func TestAScanWritesThePluginsItFindsInTheHomeFolder(t *testing.T) {
 	c := newScanCase(t)
 	c.scan(now)
 	if got, want := c.snapshot()["claude_plugins"], map[string]any{"plugins": []any{}, "synced": 0.0,
-		"unreadable_names": 0.0, "blocklist": "missing"}; !reflect.DeepEqual(got, want) {
+		"skills_dir": "missing", "unreadable_names": 0.0, "blocklist": "missing"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("a home with no plugins gives claude_plugins %v, want %v", got, want)
 	}
 
@@ -43,7 +43,8 @@ func TestAScanWritesThePluginsItFindsInTheHomeFolder(t *testing.T) {
 
 	want := map[string]any{"plugins": []any{map[string]any{"id": "example-skills@skills-dir", "source": "skills-dir",
 		"scopes": []any{"user"}, "runs": []any{"hooks", "MCP servers"}, "unknown_because": nil, "official": false,
-		"marketplace_source": "skills-dir", "blocklisted": nil}}, "synced": 0.0, "unreadable_names": 0.0, "blocklist": "missing"}
+		"marketplace_source": "skills-dir", "blocklisted": nil}}, "synced": 0.0, "skills_dir": "read", "unreadable_names": 0.0,
+		"blocklist": "missing"}
 	if got := c.snapshot()["claude_plugins"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("claude_plugins = %v, want %v", got, want)
 	}

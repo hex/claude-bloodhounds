@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"claude-bloodhounds/internal/snapshot"
 )
@@ -49,16 +50,16 @@ func rank(plugin snapshot.Plugin) int {
 	return 2
 }
 
-// pluginCounts counts the installed plugins by what the table flags, and the ~/.claude/skills plugins apart, so a
-// skills-dir plugin adds to no other count.
+// pluginCounts counts the plugins by where they come from, and every plugin alike by what the table flags, so the counts
+// agree with the rows.
 func pluginCounts(inventory snapshot.PluginInventory) string {
-	installed, runCode, unknown, notOfficial, blocklisted, skillsDir := 0, 0, 0, 0, 0, 0
+	installed, skillsDir, runCode, unknown, notOfficial, blocklisted := 0, 0, 0, 0, 0, 0
 	for _, plugin := range inventory.Plugins {
 		if plugin.Source == snapshot.SkillsDirPlugin {
 			skillsDir++
-			continue
+		} else {
+			installed++
 		}
-		installed++
 		if len(plugin.Runs) > 0 {
 			runCode++
 		}
@@ -72,6 +73,15 @@ func pluginCounts(inventory snapshot.PluginInventory) string {
 			blocklisted++
 		}
 	}
+	var skills string
+	switch inventory.SkillsDir {
+	case snapshot.SkillsDirRead, snapshot.SkillsDirMissing:
+		skills = fmt.Sprintf("%d in `~/.claude/skills`", skillsDir)
+	case snapshot.SkillsDirUnreadable:
+		skills = "unknown in `~/.claude/skills` (the folder cannot be listed)"
+	default:
+		panic(fmt.Sprintf("claude_plugins.skills_dir is %q, which reading the snapshot refuses", inventory.SkillsDir))
+	}
 	var blocklist string
 	switch inventory.Blocklist {
 	case snapshot.BlocklistRead:
@@ -83,8 +93,22 @@ func pluginCounts(inventory snapshot.PluginInventory) string {
 	default:
 		panic(fmt.Sprintf("claude_plugins.blocklist is %q, which reading the snapshot refuses", inventory.Blocklist))
 	}
-	return fmt.Sprintf("Installed plugins: %d; run code: %d; unknown: %d; not official: %d; blocklisted: %s. "+
-		"Plugins in `~/.claude/skills`: %d.", installed, runCode, unknown, notOfficial, blocklist, skillsDir)
+	return fmt.Sprintf("Plugins: %d installed, %s. Of these, run code: %d; unknown: %d; not official: %d; blocklisted: %s.",
+		installed, skills, runCode, unknown, notOfficial, blocklist)
+}
+
+// tableCell is text fit for a cell of the plugins table: Cell, with each control character written as a \u escape
+// first, so a carriage return or a newline in a hand-edited snapshot.json cannot end the row.
+func tableCell(text string) string {
+	var escaped strings.Builder
+	for _, r := range text {
+		if unicode.IsControl(r) {
+			fmt.Fprintf(&escaped, "\\u%04x", r)
+		} else {
+			escaped.WriteRune(r)
+		}
+	}
+	return Cell(escaped.String())
 }
 
 func pluginRow(plugin snapshot.Plugin) string {
@@ -102,7 +126,7 @@ func pluginRow(plugin snapshot.Plugin) string {
 	cells := []string{codeSpan(plugin.ID), codeSpan(plugin.Source), strings.Join(codeSpans(plugin.Scopes), ", "),
 		orNone(runs), codeSpan(plugin.MarketplaceSource), orNone(flags)}
 	for i, cell := range cells {
-		cells[i] = Cell(cell)
+		cells[i] = tableCell(cell)
 	}
 	return "| " + strings.Join(cells, " | ") + " |"
 }
@@ -118,8 +142,12 @@ func pluginsSection(plugins snapshot.ClaudePlugins) []string {
 		return append(lines, "Unknown: the scan could not read Claude Code's plugin files. Coverage names the error.", "")
 	}
 	lines = append(lines, pluginCounts(inventory), "")
-	if inventory.Synced > 0 {
-		lines = append(lines, plural(inventory.Synced,
+	switch {
+	case inventory.Synced == nil:
+		lines = append(lines, "Plugins synced from claude.ai: not counted, a folder in `~/.claude/plugins/synced` "+
+			"cannot be listed.", "")
+	case *inventory.Synced > 0:
+		lines = append(lines, plural(*inventory.Synced,
 			"plugin synced from claude.ai, not inspected (its layout is not documented).",
 			"plugins synced from claude.ai, not inspected (their layout is not documented)."), "")
 	}
