@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 const Label = "com.github.hex.claude-bloodhounds"
@@ -58,9 +59,20 @@ const launchAgent = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
-// AgentPlist renders a daily 09:00 and login run using dataDir and the installation that owns the schedule.
-func AgentPlist(home, dataDir string, record InstallRecord) []byte {
-	argv := []string{RuntimePath(home), "scan", "--scheduled", "--data-dir", dataDir, "--installed-as", record.Path}
+// AgentPlist renders a daily 09:00 and login run. It refuses arguments XML cannot represent exactly.
+func AgentPlist(home, dataDir string, record InstallRecord) ([]byte, error) {
+	executable := RuntimePath(home)
+	for _, arg := range []struct{ name, value string }{
+		{"runtime executable", executable},
+		{"--data-dir", dataDir},
+		{"--installed-as", record.Path},
+		{"--plugin-id", record.PluginID},
+	} {
+		if err := validXMLText(arg.value); err != nil {
+			return nil, fmt.Errorf("%s %w", arg.name, err)
+		}
+	}
+	argv := []string{executable, "scan", "--scheduled", "--data-dir", dataDir, "--installed-as", record.Path}
 	if record.PluginID != "" {
 		argv = append(argv, "--plugin-id", record.PluginID)
 	}
@@ -70,7 +82,22 @@ func AgentPlist(home, dataDir string, record InstallRecord) []byte {
 	}
 	logs := LogsFolder(home)
 	return []byte(fmt.Sprintf(launchAgent, escapeXML(Label), arguments.String(),
-		escapeXML(filepath.Join(logs, "scan.err.log")), escapeXML(filepath.Join(logs, "scan.out.log"))))
+		escapeXML(filepath.Join(logs, "scan.err.log")), escapeXML(filepath.Join(logs, "scan.out.log")))), nil
+}
+
+// validXMLText checks XML 1.0 character ranges before EscapeText can replace a character.
+func validXMLText(text string) error {
+	for offset := 0; offset < len(text); {
+		r, width := utf8.DecodeRuneInString(text[offset:])
+		if r == utf8.RuneError && width == 1 {
+			return fmt.Errorf("contains invalid UTF-8 byte 0x%02x at byte %d", text[offset], offset)
+		}
+		if (r < 0x20 && r != '\t' && r != '\n' && r != '\r') || r == 0xfffe || r == 0xffff {
+			return fmt.Errorf("contains XML-invalid rune %U at byte %d", r, offset)
+		}
+		offset += width
+	}
+	return nil
 }
 
 func escapeXML(text string) string {

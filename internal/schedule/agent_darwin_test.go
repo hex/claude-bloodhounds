@@ -16,7 +16,10 @@ func TestGoAgentPlistEscapesStringsAndRoundTripsArguments(t *testing.T) {
 	const home = `/Users/Home & <"'`
 	const data = `/Users/Data & <"'`
 	const plugins = `/Users/Plugins & <"'`
-	got := AgentPlist(home, data, InstallRecord{Path: plugins, PluginID: `example&<"'@market`})
+	got, err := AgentPlist(home, data, InstallRecord{Path: plugins, PluginID: `example&<"'@market`})
+	if err != nil {
+		t.Fatal(err)
+	}
 	const want = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -66,8 +69,12 @@ func TestGoAgentPlistEscapesStringsAndRoundTripsArguments(t *testing.T) {
 }
 
 func TestSkillsAgentAndPythonAgentHaveDifferentProgramArguments(t *testing.T) {
-	path := writeAgent(t, AgentPlist("/Users/example", "/Users/example/data",
-		InstallRecord{Path: "/Users/example/.claude/skills/example"}))
+	data, err := AgentPlist("/Users/example", "/Users/example/data",
+		InstallRecord{Path: "/Users/example/.claude/skills/example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := writeAgent(t, data)
 	goArgs, _, err := plist.Read(path, "ProgramArguments", "EnvironmentVariables")
 	wantGo := []string{"/Users/example/Library/Application Support/claude-bloodhounds/runtime/bloodhounds",
 		"scan", "--scheduled", "--data-dir", "/Users/example/data", "--installed-as", "/Users/example/.claude/skills/example"}
@@ -90,4 +97,42 @@ func writeAgent(t *testing.T, data []byte) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestAgentPlistRejectsUnrepresentableArguments(t *testing.T) {
+	for _, test := range []struct {
+		name, home, data string
+		record           InstallRecord
+		want             string
+	}{
+		{"control rune", "/home", "/data\x01", InstallRecord{Path: "/skills/example"},
+			"--data-dir contains XML-invalid rune U+0001 at byte 5"},
+		{"invalid UTF-8", "/home", "/data", InstallRecord{Path: "/plugins\xff", PluginID: "example@market"},
+			"--installed-as contains invalid UTF-8 byte 0xff at byte 8"},
+		{"U+FFFE", "/home", "/data", InstallRecord{Path: "/plugins", PluginID: "example@market\ufffe"},
+			"--plugin-id contains XML-invalid rune U+FFFE at byte 14"},
+		{"U+FFFF", "/home\uffff", "/data", InstallRecord{Path: "/skills/example"},
+			"runtime executable contains XML-invalid rune U+FFFF at byte 5"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			data, err := AgentPlist(test.home, test.data, test.record)
+			if data != nil || err == nil || err.Error() != test.want {
+				t.Fatalf("AgentPlist = %q, %v, want nil, %q", data, err, test.want)
+			}
+		})
+	}
+}
+
+func TestAgentPlistPreservesAllowedXMLWhitespace(t *testing.T) {
+	const folder = "/data\t\n\r"
+	data, err := AgentPlist("/home", folder, InstallRecord{Path: "/skills/example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _, err := plist.Read(writeAgent(t, data), "ProgramArguments", "EnvironmentVariables")
+	want := []string{"/home/Library/Application Support/claude-bloodhounds/runtime/bloodhounds", "scan", "--scheduled",
+		"--data-dir", folder, "--installed-as", "/skills/example"}
+	if err != nil || !reflect.DeepEqual(args, want) {
+		t.Fatalf("ProgramArguments = %q, %v, want %q, nil", args, err, want)
+	}
 }
