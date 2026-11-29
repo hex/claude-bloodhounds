@@ -20,13 +20,7 @@ func (m Manager) Uninstall(data string) (string, error) {
 		return "", err
 	}
 	if !exists {
-		loaded, err := m.loaded()
-		if err != nil {
-			return "", err
-		}
-		if !loaded {
-			return absent, nil
-		}
+		return absent, nil
 	}
 	var message string
 	err = m.withRuntimeLock(true, func() error {
@@ -34,18 +28,12 @@ func (m Manager) Uninstall(data string) (string, error) {
 		if err != nil {
 			return err
 		}
-		loaded, err := m.loaded()
-		if err != nil {
-			return err
-		}
-		if !exists && !loaded {
+		if !exists {
 			message = absent
 			return nil
 		}
-		if loaded {
-			if err := m.bootout(); err != nil {
-				return err
-			}
+		if err := m.bootout(); err != nil {
+			return err
 		}
 		previous, readErr := m.readAgent()
 		if err := m.removeLegacyCopies(data, previous); err != nil {
@@ -77,6 +65,7 @@ func (m Manager) Uninstall(data string) (string, error) {
 	return message, err
 }
 
+// hasSchedule consults launchd only when no schedule artifacts are on disk.
 func (m Manager) hasSchedule(data string) (bool, error) {
 	for _, path := range []string{m.agentPath(), RuntimeFolder(m.Home), LogsFolder(m.Home)} {
 		if _, err := os.Lstat(path); err == nil {
@@ -85,14 +74,16 @@ func (m Manager) hasSchedule(data string) (bool, error) {
 			return false, err
 		}
 	}
-	if data == "" {
-		return false, nil
+	if data != "" {
+		entries, err := os.ReadDir(data)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		if hasLegacyCopy(entries) {
+			return true, nil
+		}
 	}
-	entries, err := os.ReadDir(data)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return hasLegacyCopy(entries), err
+	return m.loaded()
 }
 
 func (m Manager) removeRuntime(home *os.Root) error {

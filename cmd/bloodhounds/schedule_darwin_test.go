@@ -84,8 +84,8 @@ func TestScheduleUninstallReportsMalformedAgentOnOneStdoutLine(t *testing.T) {
 		t.Errorf("malformed agent still exists: %v", err)
 	}
 	if got, err := os.ReadFile(calls); err != nil ||
-		string(got) != "print gui/702/com.github.hex.claude-bloodhounds\nbootout gui/702/com.github.hex.claude-bloodhounds\n" {
-		t.Errorf("launchctl calls = %q, %v; want print then bootout", got, err)
+		string(got) != "bootout gui/702/com.github.hex.claude-bloodhounds\n" {
+		t.Errorf("launchctl calls = %q, %v; want only bootout", got, err)
 	}
 }
 
