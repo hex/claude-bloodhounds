@@ -13,6 +13,7 @@ import (
 
 	"claude-bloodhounds/internal/brief"
 	"claude-bloodhounds/internal/guard"
+	"claude-bloodhounds/internal/schedule"
 	"claude-bloodhounds/internal/status"
 	"claude-bloodhounds/internal/store"
 )
@@ -77,6 +78,14 @@ func utcNow() time.Time {
 // statusCommand prints the SessionStart note for the last scan at now, or nothing when there is nothing to say. It
 // never scans.
 func statusCommand(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time) int {
+	m, err := localSchedule(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	return statusWithSchedule(args, env, stdout, stderr, now, m)
+}
+
+func statusWithSchedule(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time, m schedule.Manager) int {
 	args, option, ok := dataDirOption(args)
 	if !ok || len(args) > 0 {
 		return failure(&store.UsageError{Message: usage}, stderr)
@@ -85,11 +94,11 @@ func statusCommand(args []string, env map[string]string, stdout, stderr io.Write
 	if err != nil {
 		return failure(err, stderr)
 	}
-	home, err := homeFolder(env)
+	notice, err := m.Session(dataDir, env["CLAUDE_PLUGIN_ROOT"])
 	if err != nil {
 		return failure(err, stderr)
 	}
-	if err := status.Print(dataDir, now, home, stdout); err != nil {
+	if err := status.PrintWithSchedule(dataDir, now, m.Home, notice, stdout); err != nil {
 		return failure(err, stderr)
 	}
 	return 0

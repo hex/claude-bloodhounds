@@ -1,0 +1,42 @@
+// ABOUTME: Checks the schedule CLI and its SessionStart output without invoking a hook.
+// ABOUTME: Lifecycle subprocesses in tests use a fixture path in the temporary home.
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"claude-bloodhounds/internal/schedule"
+	"claude-bloodhounds/internal/status"
+)
+
+func TestStatusPrintsThePythonScheduleNoticeInTheSessionNote(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home with spaces")
+	data := filepath.Join(home, "scan data")
+	agent := filepath.Join(home, "Library", "LaunchAgents", schedule.Label+".plist")
+	if err := os.MkdirAll(filepath.Dir(agent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../internal/schedule/testdata/python-agent.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.ReplaceAll(raw, []byte("/Users/example/.claude/plugins/data/claude-bloodhounds-inline"), []byte(data))
+	if err = os.WriteFile(agent, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := schedule.Manager{Home: home, Label: schedule.Label, Launchctl: filepath.Join(home, "fake-launchctl")}
+	var stdout, stderr bytes.Buffer
+	code := statusWithSchedule(nil, map[string]string{"BLOODHOUNDS_DATA_DIR": data, "HOME": home}, &stdout, &stderr, scanTime, m)
+	var note status.Note
+	err = json.Unmarshal(stdout.Bytes(), &note)
+	want := "claude-bloodhounds: no scan report yet. Run /claude-bloodhounds:scan, or /claude-bloodhounds:schedule to scan daily.\n" +
+		"the daily scan still runs the old Python command; run /claude-bloodhounds:schedule install"
+	if code != 0 || stderr.Len() != 0 || err != nil || note.SystemMessage != want {
+		t.Fatalf("status = %d, stderr %q, note %q, %v; want 0, empty stderr, %q, nil", code, stderr.String(), note.SystemMessage, err, want)
+	}
+}

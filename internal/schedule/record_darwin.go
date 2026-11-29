@@ -23,37 +23,54 @@ const (
 
 // CheckInstall determines whether Claude Code still lists record. The reason is empty only for Listed.
 func CheckInstall(home string, record InstallRecord) (InstallState, string) {
+	state, err := checkInstall(home, record)
+	if err != nil {
+		return state, fmt.Sprintf("cannot tell whether %s is installed (%s)", record.name(), err)
+	}
+	if state == NotListed && record.PluginID == "" {
+		return state, record.Path + " no longer exists"
+	}
+	if state == NotListed {
+		return state, "Claude Code no longer lists " + record.PluginID + " as installed"
+	}
+	return state, ""
+}
+
+func (record InstallRecord) name() string {
+	if record.PluginID != "" {
+		return record.PluginID
+	}
+	return record.Path
+}
+
+func checkInstall(home string, record InstallRecord) (InstallState, error) {
 	if record.PluginID == "" {
 		skills := filepath.Join(home, ".claude", "skills")
 		if !filepath.IsAbs(record.Path) || record.Path != filepath.Join(skills, filepath.Base(record.Path)) ||
 			filepath.Dir(record.Path) != skills {
-			return unknownInstall(record.Path, fmt.Errorf("expected a skills path under %s", skills))
+			return CannotTell, fmt.Errorf("expected a skills path under %s", skills)
 		}
 		_, err := os.Stat(record.Path)
 		switch {
 		case err == nil:
-			return Listed, ""
+			return Listed, nil
 		case errors.Is(err, os.ErrNotExist):
-			return NotListed, record.Path + " no longer exists"
+			return NotListed, nil
 		default:
-			return unknownInstall(record.Path, err)
+			return CannotTell, err
 		}
 	}
 	if !filepath.IsAbs(record.Path) {
-		return unknownInstall(record.PluginID, fmt.Errorf("plugins folder %q is not absolute", record.Path))
+		return CannotTell, fmt.Errorf("plugins folder %q is not absolute", record.Path)
 	}
 	listed, err := marketplaceListed(filepath.Join(record.Path, "installed_plugins.json"), record.PluginID)
 	if err != nil {
-		return unknownInstall(record.PluginID, err)
+		return CannotTell, err
 	}
 	if !listed {
-		return NotListed, "Claude Code no longer lists " + record.PluginID + " as installed"
+		return NotListed, nil
 	}
-	return Listed, ""
-}
-
-func unknownInstall(record string, err error) (InstallState, string) {
-	return CannotTell, fmt.Sprintf("cannot tell whether %s is installed (%s)", record, err)
+	return Listed, nil
 }
 
 func marketplaceListed(path, id string) (bool, error) {
