@@ -42,6 +42,19 @@ ten times. It checks that:
 It prints counts and the names of failed checks only, never machine data, and removes the temp
 folder. It needs the network and takes two to three minutes. It never installs the schedule.
 
+The Go successor makes the same checks on a built binary:
+
+```bash
+scripts/build.sh
+go test -count=1 -v -tags e2e ./e2e -args -bloodhounds "$PWD/build/bin/bloodhounds"
+```
+
+The `e2e` build tag keeps it out of a plain `go test ./...`. It takes the binary's absolute path as
+`-bloodhounds`, so it can run on a Mac with no checkout: build the test with
+`GOARCH=amd64 go test -c -tags e2e -o e2e.test ./e2e` for an Intel Mac, copy it there with the
+binary, and run `./e2e.test -test.v -bloodhounds "$PWD/bloodhounds"`. It starts no Python. On
+2026-11-29 the release 2026.11.2 binary passed on an Intel Mac with macOS 15.8.3 and on this Mac.
+
 ## Go tests
 
 ```bash
@@ -51,7 +64,7 @@ go test ./...
 It runs the Go build's tests in under two minutes. They open no sockets: the feeds answer from
 fixture files through the HTTP client's transport, and the collectors run against a fake Mac whose
 commands are scripts that answer from files. The scan and command-line tests build only on macOS.
-Each Python test but `e2e.sh` has a Go successor, listed below.
+Each Python test has a Go successor, listed below.
 
 `internal/schedule/testdata/python-agent.plist` holds the LaunchAgent file the Python `schedule install`
 writes, for the migration tests. Python 3.14's `plistlib` made it once on another Mac, never
@@ -76,7 +89,7 @@ mise exec python@3.14 -- python -I -c 'import sys; sys.path.insert(0, sys.argv[1
 | `test_brief.py` | `internal/scan/brief_test.go`, and the command-line and suppression cases in `cmd/bloodhounds/brief_darwin_test.go` |
 | `test_band.py` | `internal/brief/band_test.go`, which reads `mods/bloodhounds-band/hooks/report.ts` as the Python test does |
 | `test_schedule.py` | `internal/schedule/*_test.go`, and the command line in `cmd/bloodhounds/schedule_darwin_test.go`, `scheduled_darwin_test.go` and `schedule_cost_darwin_test.go` |
-| `e2e.sh` | None yet: deferred to phase 5 of the port. |
+| `e2e.sh` | `e2e/e2e_test.go`, behind the `e2e` build tag: see End to end, on this Mac. |
 
 The Claude Code plugins section exists only in the Go build, so its tests have no Python predecessor. The collector and scan tests build their plugin folders in a temp home folder and never read the real `~/.claude`.
 
