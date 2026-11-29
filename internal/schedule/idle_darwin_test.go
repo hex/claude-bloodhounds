@@ -7,6 +7,7 @@ import "testing"
 
 func TestShellQuoteMatchesShlex(t *testing.T) {
 	for _, test := range []struct{ word, want string }{
+		{"AZaz09", "AZaz09"},
 		{"/Users/example-1/agent.plist", "/Users/example-1/agent.plist"},
 		{"~/agent", "'~/agent'"},
 		{"a'b", `'a'"'"'b'`},

@@ -105,6 +105,10 @@ func TestAgentPlistRejectsUnrepresentableArguments(t *testing.T) {
 		record           InstallRecord
 		want             string
 	}{
+		{"NUL", "/home", "/data\x00", InstallRecord{Path: "/skills/example"},
+			"--data-dir contains XML-invalid rune U+0000 at byte 5"},
+		{"last C0 control", "/home", "/data\x1f", InstallRecord{Path: "/skills/example"},
+			"--data-dir contains XML-invalid rune U+001F at byte 5"},
 		{"control rune", "/home", "/data\x01", InstallRecord{Path: "/skills/example"},
 			"--data-dir contains XML-invalid rune U+0001 at byte 5"},
 		{"invalid UTF-8", "/home", "/data", InstallRecord{Path: "/plugins\xff", PluginID: "example@market"},
@@ -124,7 +128,7 @@ func TestAgentPlistRejectsUnrepresentableArguments(t *testing.T) {
 }
 
 func TestAgentPlistPreservesAllowedXMLWhitespace(t *testing.T) {
-	const folder = "/data\t\n\r"
+	const folder = "/data\t\n\r\ufffd"
 	data, err := AgentPlist("/home", folder, InstallRecord{Path: "/skills/example"})
 	if err != nil {
 		t.Fatal(err)
