@@ -79,6 +79,10 @@ func TestScheduledScanRequiresExplicitFlags(t *testing.T) {
 		{"--scheduled", "--data-dir", data, "--installed-as", record, "--plugin-id="},
 		{"--scheduled", "--installed-as", "--data-dir", data, record},
 		{"--scheduled", "--data-dir", data, "--installed-as", record, "--data-dir", data},
+		{"--scheduled", "--data-dir", data, "--installed-as", "-x"},
+		{"--scheduled", "--data-dir", "-x", "--installed-as", record},
+		{"--scheduled", "--data-dir", data, "--installed-as", "relative"},
+		{"--scheduled", "--data-dir", data, "--scheduled", "--installed-as", record},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(append([]string{"scan"}, args...), env, &bytes.Buffer{}, &stdout, &stderr)
