@@ -6,12 +6,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"claude-bloodhounds/internal/schedule"
 	"claude-bloodhounds/internal/status"
+	"claude-bloodhounds/internal/store"
 )
 
 func TestStatusPrintsThePythonScheduleNoticeInTheSessionNote(t *testing.T) {
@@ -87,7 +89,7 @@ func TestScheduleUninstallReportsMalformedAgentOnOneStdoutLine(t *testing.T) {
 	}
 }
 
-func TestScheduleUninstallWithoutAnAgentCreatesNothing(t *testing.T) {
+func TestScheduleUninstallWithoutAnAgentCreatesOnlyTheDataFolder(t *testing.T) {
 	home := t.TempDir()
 	fake, calls := recordingLaunchctl(t, home)
 	handle, err := os.OpenFile(fake, os.O_WRONLY|os.O_APPEND, 0700)
@@ -103,21 +105,65 @@ func TestScheduleUninstallWithoutAnAgentCreatesNothing(t *testing.T) {
 	}
 	m := schedule.Manager{Home: home, Launchctl: fake, Label: schedule.Label, UID: 702}
 	data := filepath.Join(home, "not created")
-	for _, args := range [][]string{{"uninstall", "--data-dir", data}, {"uninstall"}} {
-		var stdout, stderr bytes.Buffer
-		code := scheduleAction(args, nil, &stdout, &stderr, m)
-		if code != 0 || stdout.String() != "bloodhounds: no daily scan is installed\n" || stderr.Len() != 0 {
-			t.Errorf("uninstall without an agent = %d, %q, %q; want 0 and the no-schedule line", code, stdout.String(), stderr.String())
-		}
+	var stdout, stderr bytes.Buffer
+	code := scheduleAction([]string{"uninstall", "--data-dir", data}, nil, &stdout, &stderr, m)
+	if code != 0 || stdout.String() != "bloodhounds: no daily scan is installed\n" || stderr.Len() != 0 {
+		t.Errorf("uninstall without an agent = %d, %q, %q; want 0 and the no-schedule line", code, stdout.String(), stderr.String())
+	}
+	info, err := os.Stat(data)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+		t.Errorf("uninstall data folder = %v, %v; want a directory with mode 0700", info, err)
 	}
 	if got, err := os.ReadFile(calls); err != nil ||
-		string(got) != "print gui/702/com.github.hex.claude-bloodhounds\nprint gui/702/com.github.hex.claude-bloodhounds\n" {
-		t.Errorf("launchctl calls = %q, %v; want two prints", got, err)
+		string(got) != "print gui/702/com.github.hex.claude-bloodhounds\n" {
+		t.Errorf("launchctl calls = %q, %v; want one print", got, err)
 	}
-	for _, path := range []string{data, filepath.Join(home, "Library")} {
+	for _, path := range []string{filepath.Join(data, "runtime.lock"), filepath.Join(home, "Library")} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Errorf("uninstall without an agent created %s: %v", path, err)
 		}
+	}
+}
+
+func TestScheduleUninstallUsesTheStandardDataFolderCheck(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	if err := os.Mkdir(data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	wantCode := 2
+	if err := os.Chown(data, os.Getuid()+1, -1); err != nil {
+		t.Logf("cannot assign the test directory to another UID: %v; comparing the shared folder check on a plain file", err)
+		if err := os.Remove(data); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(data, []byte("not a directory"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		wantCode = 1
+	}
+	env := map[string]string{"BLOODHOUNDS_DATA_DIR": data}
+	_, err := store.DataDir(env, "")
+	if err == nil {
+		t.Fatal("the ordinary data folder check accepted the fixture")
+	}
+	var refusal *store.UsageError
+	if (wantCode == 2) != errors.As(err, &refusal) {
+		t.Fatalf("ordinary data folder check = %T %v, want exit %d", err, err, wantCode)
+	}
+	want := err.Error() + "\n"
+	if wantCode == 1 {
+		want = "bloodhounds: " + want
+	}
+	fake, calls := recordingLaunchctl(t, home)
+	m := schedule.Manager{Home: home, Label: schedule.Label, Launchctl: fake}
+	var stdout, stderr bytes.Buffer
+	code := scheduleAction([]string{"uninstall"}, env, &stdout, &stderr, m)
+	if code != wantCode || stdout.Len() != 0 || stderr.String() != want {
+		t.Errorf("uninstall data folder refusal = %d, %q, %q; want %d, empty stdout, %q", code, stdout.String(), stderr.String(), wantCode, want)
+	}
+	if _, err := os.Lstat(calls); !os.IsNotExist(err) {
+		t.Errorf("data folder refusal called launchctl: %v", err)
 	}
 }
 

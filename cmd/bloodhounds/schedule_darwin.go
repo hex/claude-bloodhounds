@@ -61,13 +61,9 @@ func scheduleAction(args []string, env map[string]string, stdout, stderr io.Writ
 	default:
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
-	data := store.ConfiguredDataDir(env, option)
-	var err error
-	if action != "uninstall" {
-		data, err = store.DataDir(env, option)
-		if err != nil {
-			return failure(err, stderr)
-		}
+	data, err := store.DataDir(env, option)
+	if err != nil {
+		return failure(err, stderr)
 	}
 	var message string
 	switch action {
