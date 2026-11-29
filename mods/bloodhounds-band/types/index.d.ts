@@ -5,8 +5,8 @@
 export type OpenCount = { severity: string; count: number }
 
 // null until the first poll; 'no-scan' with no findings.json; 'unreadable' when findings.json or the data folder
-// can't be read, with the reason; 'report' with the counts of the last scan, its age in whole hours, the time it ran and
-// whether Dismiss hid that scan.
+// can't be read, with the reason; 'report' with the counts of the last scan, its age in whole hours, the time it ran,
+// whether Dismiss hid that scan, and whether a scan could help: false when bloodhounds refuses the data folder (it exits 2).
 export type Band =
   | null
   | { kind: 'no-scan' }
@@ -20,6 +20,7 @@ export type Band =
       ageHours: number
       scannedAtMs: number
       dismissed: boolean
+      offersScan: boolean
     }
 
 // A name and the page it links to: an https url the CLI built from a checked id, or null when the id did not pass.

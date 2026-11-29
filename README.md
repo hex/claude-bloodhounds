@@ -205,8 +205,9 @@ as the session-start note prints nothing when nothing is new, and `/bloodhounds`
 The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. Once the scan is over 26 h old its
 age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
 session until a scan writes a new report: the mod keeps the time of the dismissed scan in its own
-store, and each session reads it once a minute. A report over 26 h old shows anyway, with no
-Dismiss. While a dismissal hides the row, the pane has a Show band button that brings it back in every session. With no report yet the row says
+store, and each session reads it once a minute. A report over 26 h old shows anyway, with Scan in place of
+Dismiss: it runs `/claude-bloodhounds:scan`. When `bloodhounds` refuses the data folder, a stale row offers no
+Scan, as the pane does. While a dismissal hides the row, the pane has a Show band button that brings it back in every session. With no report yet the row says
 so and Scan runs `/claude-bloodhounds:scan`. When it can't read `findings.json`, for example one
 written in another schema, the row says why, and the band reads it again a minute later.
 

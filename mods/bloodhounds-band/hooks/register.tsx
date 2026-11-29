@@ -1,5 +1,6 @@
 // ABOUTME: Draws one row above the prompt from the last scan's findings.json, and the bloodhounds pane with its brief.
 // ABOUTME: Brief runs /claude-bloodhounds:brief, Details or /bloodhounds opens the pane, Dismiss hides one scan's band,
+// ABOUTME: Scan runs /claude-bloodhounds:scan with no report or a stale one, and
 // ABOUTME: Suppress hands a finding to the suppress skill; the mod reads findings.json, never scans or writes it.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
@@ -28,7 +29,7 @@ export const PANE_ID = 'bloodhounds'
 const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
-const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-2' })
+const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-3' })
 const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-5' })
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
@@ -131,8 +132,15 @@ export const register: Register = on => {
             const said = await openPane($)
             if (said !== 'bloodhounds pane opened.') $.ui.toast(said)
           })}
-          {/* Dismiss stands last, a column further off, so a press meant for Details does not hide the band. */}
-          {isStale ? null : (
+          {/* Dismiss, or Scan once the report is stale, stands last, a column further off, so a press meant for Details
+              neither hides the band nor starts a scan. */}
+          {isStale ? (
+            shown.offersScan ? (
+              <Box marginLeft={1}>
+                {actionButton(ui, e.surface, 'scan', 'Scan', () => $.command.run({ command: SCAN_COMMAND }))}
+              </Box>
+            ) : null
+          ) : (
             <Box marginLeft={1}>
               {actionButton(ui, e.surface, 'dismiss', 'Dismiss', async () => {
                 await $.store.set(DISMISSED_KEY, shown.scannedAtMs)
@@ -260,7 +268,7 @@ export const register: Register = on => {
       // Read each poll, so a Dismiss pressed in another session hides this one's band within a minute.
       const dismissed = (await $.store.get(DISMISSED_KEY)) === scannedAtMs
       await show(
-        { kind: 'report', ...counts, ageHours, scannedAtMs, dismissed },
+        { kind: 'report', ...counts, ageHours, scannedAtMs, dismissed, offersScan: brief.kind === 'read' || !brief.refused },
         brief.kind === 'read'
           ? { kind: 'brief', brief: brief.brief, ageHours }
           : { kind: 'unreadable', reason: brief.reason, offersScan: !brief.refused },

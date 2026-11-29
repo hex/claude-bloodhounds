@@ -315,9 +315,9 @@ test('a scan 26 hours old shows its age in yellow at the front of the row, and t
   expect(stale[3]).toEqual({ text: 'scanned 26 h ago · ', color: 'warning', weight: undefined, dimColor: undefined })
 })
 
-test('Dismiss hides the band until a scan writes a new report; a stale report shows anyway, with no Dismiss', async ($, on) => {
+test('Dismiss hides the band until a scan writes a new report; a stale report shows anyway, with Scan in place of Dismiss', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS + HOUR_MS })
-  const { write } = world(on)
+  const { state, write } = world(on)
   write(findings())
   await start($)
   let ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -342,8 +342,10 @@ test('Dismiss hides the band until a scan writes a new report; a stale report sh
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text)[2]).toBe(
     'scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match)',
   )
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Details'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Details', 'Scan'])
+  await ui.press({ key: 'scan' })
   await ui.unmount()
+  expect(state.commands).toEqual([SCAN_COMMAND])
 })
 
 test('a dismissal made in another session hides the same report, and only that report', async ($, on) => {
@@ -647,7 +649,7 @@ test('a brief read that failed is tried again on the next poll, with no new scan
   expect(state.runs.length).toBe(2)
 })
 
-test('a brief --json that refuses the data folder runs again only once findings.json changes, and the pane offers no Scan', async ($, on) => {
+test('a brief --json that refuses the data folder runs again only once findings.json changes, and neither the pane nor the stale band offers Scan', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
   state.brief = { exitCode: 2, stdout: '', stderr: 'bloodhounds: the data folder /data/claude-bloodhounds belongs to uid 502, not to you (uid 501).\n' }
@@ -665,6 +667,12 @@ test('a brief --json that refuses the data folder runs again only once findings.
   write(findings())
   await clock.advance(MINUTE_MS)
   expect(state.runs.length).toBe(2)
+
+  await clock.set(SCANNED_MS + 26 * HOUR_MS)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.findAll({ type: 'Text' })).map(t => t.text)[2]).toMatch(/^scanned 26 h ago · /)
+  expect((await band.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Brief', 'Details'])
+  await band.unmount()
 })
 
 test('brief output of another version, or with a link that is not https, is refused naming what is wrong', async ($, on) => {
