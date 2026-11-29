@@ -92,6 +92,7 @@ GOARCH=amd64 CC="$amd64_cc" go build ${build_flags[*]} -o build/slices/amd64 ./c
 EOF
 
 git archive "$commit" | tar -xf - -C build/plugin
+mkdir -p build/plugin/bin
 cp -p build/bin/* build/plugin/bin/
 
 read -r sha256 _ < build/bin/SHA256SUMS
