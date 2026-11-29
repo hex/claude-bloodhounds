@@ -51,7 +51,7 @@ func scheduleAction(args []string, env map[string]string, stdout, stderr io.Writ
 		if root == "" {
 			return failure(&store.UsageError{Message: usage}, stderr)
 		}
-	case "status":
+	case "status", "uninstall":
 		if len(args) != 1 {
 			return failure(&store.UsageError{Message: usage}, stderr)
 		}
@@ -68,10 +68,14 @@ func scheduleAction(args []string, env map[string]string, stdout, stderr io.Writ
 		message, err = m.Install(data, root)
 	case "status":
 		message, err = m.Status(data, env["CLAUDE_PLUGIN_ROOT"])
+	case "uninstall":
+		message, err = m.Uninstall(data)
+	}
+	if message != "" {
+		fmt.Fprintln(stdout, "bloodhounds: "+message)
 	}
 	if err != nil {
 		return failure(err, stderr)
 	}
-	fmt.Fprintln(stdout, "bloodhounds: "+message)
 	return 0
 }

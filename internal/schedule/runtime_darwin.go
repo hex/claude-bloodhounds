@@ -97,6 +97,10 @@ func ownedRegular(path string, info os.FileInfo) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file", path)
 	}
+	return owned(path, info)
+}
+
+func owned(path string, info os.FileInfo) error {
 	owner := info.Sys().(*syscall.Stat_t).Uid
 	if int(owner) != os.Getuid() {
 		return &store.UsageError{Message: fmt.Sprintf("bloodhounds: %s belongs to uid %d, not to you (uid %d).", path, owner, os.Getuid())}
