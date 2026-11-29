@@ -16,14 +16,15 @@ if [[ -z $toolchain ]]; then
     exit 1
 fi
 
-export GOTOOLCHAIN=local GOPROXY=off GOFLAGS=''
+export GOTOOLCHAIN=local GOPROXY=off GOENV=off GOWORK=off GOFLAGS=''
 go_version=$(go env GOVERSION)
 if [[ $go_version != "$toolchain" ]]; then
     printf 'Go version mismatch: go.mod pins %s, installed Go is %s\n' "$toolchain" "$go_version" >&2
     exit 1
 fi
 
-export CGO_ENABLED=1 GOOS=darwin MACOSX_DEPLOYMENT_TARGET=15.0
+export CGO_ENABLED=1 GOOS=darwin GOAMD64=v1 GOARM64=v8.0 MACOSX_DEPLOYMENT_TARGET=15.0
+export GOEXPERIMENT='' GOFIPS140=off CGO_CPPFLAGS='' CGO_CXXFLAGS=''
 export CGO_CFLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 export CGO_LDFLAGS="$CGO_CFLAGS"
 build_flags=(-trimpath -buildvcs=false)
@@ -66,12 +67,20 @@ Xcode: $xcode_version ($xcode_build)
 macOS SDK: $sdk_version
 GOTOOLCHAIN=$GOTOOLCHAIN
 GOPROXY=$GOPROXY
+GOENV=$GOENV
+GOWORK=$GOWORK
 GOFLAGS=$GOFLAGS
 CGO_ENABLED=$CGO_ENABLED
 GOOS=$GOOS
+GOAMD64=$GOAMD64
+GOARM64=$GOARM64
+GOEXPERIMENT=$GOEXPERIMENT
+GOFIPS140=$GOFIPS140
 MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET
 CGO_CFLAGS=$CGO_CFLAGS
 CGO_LDFLAGS=$CGO_LDFLAGS
+CGO_CPPFLAGS=$CGO_CPPFLAGS
+CGO_CXXFLAGS=$CGO_CXXFLAGS
 GOARCH=arm64 CC="$arm64_cc" go build ${build_flags[*]} -o build/slices/arm64 ./cmd/bloodhounds
 GOARCH=amd64 CC="$amd64_cc" go build ${build_flags[*]} -o build/slices/amd64 ./cmd/bloodhounds
 EOF
