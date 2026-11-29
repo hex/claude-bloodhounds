@@ -53,6 +53,16 @@ fixture files through the HTTP client's transport, and the collectors run agains
 commands are scripts that answer from files. The scan and command-line tests build only on macOS.
 Each Python test but `test_schedule.py` and `e2e.sh` has a Go successor, listed below.
 
+`internal/schedule/testdata/python-agent.plist` holds the LaunchAgent file the Python `schedule install`
+writes, for the migration tests. Python 3.14's `plistlib` made it once on another Mac, never
+`/usr/bin/python3` (Macs run 3.9.6; the tests parse the file and never compare it with 3.9
+output), from `lib/bloodhounds` at 358af7f:
+
+```bash
+git archive 358af7f lib/bloodhounds | tar -xf - -C "$dir"
+mise exec python@3.14 -- python -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import plistlib; from bloodhounds import schedule; sys.stdout.buffer.write(plistlib.dumps(schedule.agent("/Users/example/.claude/plugins/data/claude-bloodhounds-inline", "/Users/example", 501)))' "$dir/lib" > internal/schedule/testdata/python-agent.plist
+```
+
 | Python test | Go successor |
 | --- | --- |
 | `test_kev_join.py` | `internal/scan/kev_join_test.go` |
