@@ -51,7 +51,7 @@ func (o object) read(t *testing.T, key string, nullable bool, into any) bool {
 		return true
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
-		t.Fatalf("%s.%s: %v", o.where, key, err)
+		t.Fatalf("%s.%s is not a %T", o.where, key, into)
 	}
 	return false
 }
@@ -60,6 +60,28 @@ func (o object) object(t *testing.T, key string) object {
 	var raw json.RawMessage
 	o.read(t, key, false, &raw)
 	return decodeObject(t, o.where+"."+key, raw)
+}
+
+// states reads key as an object holding exactly the given settings, each on, off or unknown, and returns how many
+// are not unknown.
+func (o object) states(t *testing.T, key string, settings ...string) int {
+	section := o.object(t, key)
+	if len(section.fields) != len(settings) {
+		t.Fatalf("%s.%s has %d settings, want %d", o.where, key, len(section.fields), len(settings))
+	}
+	known := 0
+	for _, setting := range settings {
+		var state string
+		section.read(t, setting, false, &state)
+		switch state {
+		case "on", "off":
+			known++
+		case "unknown":
+		default:
+			t.Fatalf("%s.%s.%s is not on, off or unknown", o.where, key, setting)
+		}
+	}
+	return known
 }
 
 func (o object) status(t *testing.T, key string) string {
@@ -109,13 +131,9 @@ func scan(t *testing.T, data string, run int) {
 		t.Fatalf("scan %d: report.md is missing or empty: %v", run, err)
 	}
 
-	var posture, sharing map[string]string
-	var updates, listeners, apps, newKEV []json.RawMessage
-	var errors []struct {
-		Collector string `json:"collector"`
-	}
-	snapshot.read(t, "posture", false, &posture)
-	snapshot.read(t, "sharing", false, &sharing)
+	posture := snapshot.states(t, "posture", "filevault", "sip", "gatekeeper", "firewall", "stealth")
+	sharing := snapshot.states(t, "sharing", "remote_login", "screen_sharing", "file_sharing", "remote_management")
+	var updates, listeners, apps, errors, newKEV []json.RawMessage
 	updatesUnknown := snapshot.read(t, "pending_updates", true, &updates)
 	listenersUnknown := snapshot.read(t, "listeners", true, &listeners)
 	snapshot.read(t, "apps", false, &apps)
@@ -125,14 +143,14 @@ func scan(t *testing.T, data string, run int) {
 	brew.read(t, "present", false, &present)
 	var vulns json.RawMessage
 	vulnsUnknown := brew.read(t, "vulns", true, &vulns)
-	brewText := "absent"
-	if present {
-		brewText = "vulns unknown"
-		if !vulnsUnknown {
-			var complete bool
-			decodeObject(t, "snapshot.json.brew.vulns", vulns).read(t, "complete", false, &complete)
-			brewText = map[bool]string{true: "vulns complete", false: "vulns incomplete"}[complete]
-		}
+	brewText := "vulns unknown"
+	if !vulnsUnknown {
+		var complete bool
+		decodeObject(t, "snapshot.json.brew.vulns", vulns).read(t, "complete", false, &complete)
+		brewText = map[bool]string{true: "vulns complete", false: "vulns incomplete"}[complete]
+	}
+	if !present {
+		brewText = "absent"
 	}
 
 	counts := findings.object(t, "counts")
@@ -146,12 +164,17 @@ func scan(t *testing.T, data string, run int) {
 	kev, epss, zeroWire := findings.status(t, "kev"), findings.status(t, "epss"), findings.status(t, "zero_wire")
 
 	t.Logf("scan %d: %d s; posture known %d/5, sharing known %d/4, updates %s, listeners %s, apps %d, brew %s",
-		run, seconds, known(posture), known(sharing), length(updates, updatesUnknown),
+		run, seconds, posture, sharing, length(updates, updatesUnknown),
 		length(listeners, listenersUnknown), len(apps), brewText)
 	names := []string{}
-	for _, e := range errors {
-		if !slices.Contains(names, e.Collector) {
-			names = append(names, e.Collector)
+	for i, raw := range errors {
+		var collector string
+		decodeObject(t, fmt.Sprintf("snapshot.json.errors[%d]", i), raw).read(t, "collector", false, &collector)
+		if collector == "" {
+			t.Fatalf("snapshot.json.errors[%d].collector is empty", i)
+		}
+		if !slices.Contains(names, collector) {
+			names = append(names, collector)
 		}
 	}
 	slices.Sort(names)
@@ -204,16 +227,6 @@ func readFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return body
-}
-
-func known(section map[string]string) int {
-	n := 0
-	for _, value := range section {
-		if value != "unknown" {
-			n++
-		}
-	}
-	return n
 }
 
 func length(list []json.RawMessage, unknown bool) string {
