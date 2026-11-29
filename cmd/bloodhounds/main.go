@@ -18,6 +18,7 @@ import (
 )
 
 const usage = `usage: bloodhounds scan [--data-dir DIR]
+       bloodhounds scan --scheduled --data-dir DIR --installed-as PATH [--plugin-id ID]
        bloodhounds status [--data-dir DIR]
        bloodhounds brief [--json] [--data-dir DIR]
        bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]
