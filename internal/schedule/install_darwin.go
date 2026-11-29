@@ -244,14 +244,7 @@ func (m Manager) loaded() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	switch result.Code {
-	case 0:
-		return true, nil
-	case 3, 113:
-		return false, nil
-	default:
-		return false, launchFailure(result, args...)
-	}
+	return result.Code == 0, nil
 }
 
 func (m Manager) bootout() error {

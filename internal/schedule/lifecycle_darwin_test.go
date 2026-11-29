@@ -262,3 +262,28 @@ func expectedPhysicalData(t *testing.T, path string) string {
 	}
 	return physical
 }
+
+func TestNonzeroPrintMeansUnloadedForInstallAndStatus(t *testing.T) {
+	for _, code := range []string{"3", "113", "125"} {
+		t.Run(code, func(t *testing.T) {
+			f := newScheduleFixture(t)
+			f.put(filepath.Join(f.m.Home, "print.failure"), code+"\n", 0600)
+			service := "gui/702/com.github.hex.claude-bloodhounds"
+			message, err := f.m.Install(f.data, f.root)
+			want := "installed the daily scan: " + f.agentPath() + " runs at 09:00 and at login"
+			if err != nil || message != want {
+				t.Errorf("Install with print exit %s = %q, %v; want %q, nil", code, message, err, want)
+				f.goAgent(expectedPhysicalData(t, f.data), InstallRecord{Path: f.root})
+			}
+			message, err = f.m.Status(f.data, f.root)
+			want = "the daily scan is installed at " + f.agentPath() + "; loaded: no; runs at 09:00 and at login; data folder: " +
+				expectedPhysicalData(t, f.data) + "; copy of the CLI: current; logs: " + LogsFolder(f.m.Home)
+			if err != nil || message != want {
+				t.Errorf("Status with print exit %s = %q, %v; want %q, nil", code, message, err, want)
+			}
+			if !t.Failed() {
+				f.calls("print "+service, "bootstrap gui/702 "+f.agentPath(), "print "+service)
+			}
+		})
+	}
+}
