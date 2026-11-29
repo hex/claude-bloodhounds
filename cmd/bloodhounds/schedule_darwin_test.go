@@ -168,6 +168,16 @@ func TestScheduleUninstallUsesTheStandardDataFolderCheck(t *testing.T) {
 }
 
 func TestStatusKeepsItsNoteWhenRefreshFails(t *testing.T) {
+	t.Run("refresh only", func(t *testing.T) {
+		assertStatusNotesWhenRefreshFails(t, false)
+	})
+	t.Run("another version", func(t *testing.T) {
+		assertStatusNotesWhenRefreshFails(t, true)
+	})
+}
+
+func assertStatusNotesWhenRefreshFails(t *testing.T, changedTemplate bool) {
+	t.Helper()
 	home := t.TempDir()
 	root := filepath.Join(home, ".claude", "skills", "example")
 	data := filepath.Join(home, "scan data")
@@ -189,6 +199,9 @@ func TestStatusKeepsItsNoteWhenRefreshFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if changedTemplate {
+		raw = append(raw, '\n')
+	}
 	put(agent, raw)
 	fake, calls := recordingLaunchctl(t, home)
 	m := schedule.Manager{Home: home, Executable: executable, Launchctl: fake, Label: schedule.Label}
@@ -197,8 +210,11 @@ func TestStatusKeepsItsNoteWhenRefreshFails(t *testing.T) {
 	code := statusWithSchedule(nil, env, &stdout, &stderr, scanTime, m)
 	var note status.Note
 	decodeErr := json.Unmarshal(stdout.Bytes(), &note)
-	want := "claude-bloodhounds: no scan report yet. Run /claude-bloodhounds:scan, or /claude-bloodhounds:schedule to scan daily.\n" +
-		"the daily scan's copy could not be refreshed: " + runtime + " is not a directory"
+	want := "claude-bloodhounds: no scan report yet. Run /claude-bloodhounds:scan, or /claude-bloodhounds:schedule to scan daily.\n"
+	if changedTemplate {
+		want += "the daily scan's agent file is from another version; run /claude-bloodhounds:schedule install\n"
+	}
+	want += "the daily scan's copy could not be refreshed: " + runtime + " is not a directory"
 	if code != 0 || stderr.Len() != 0 || decodeErr != nil || note.SystemMessage != want {
 		t.Errorf("status with failed refresh = %d, stderr %q, note %q, decode %v; want 0 and %q", code, stderr.String(), note.SystemMessage, decodeErr, want)
 	}
