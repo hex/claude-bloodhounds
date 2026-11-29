@@ -5,6 +5,12 @@ set -euo pipefail
 
 CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
+worktree_status=$(git status --porcelain --untracked-files=all)
+if [[ -n $worktree_status ]]; then
+    printf 'Build requires a clean worktree: %s\n' "${worktree_status%%$'\n'*}" >&2
+    exit 1
+fi
+
 if ! command -v go >/dev/null; then
     printf 'go is not available on PATH\n' >&2
     exit 1
