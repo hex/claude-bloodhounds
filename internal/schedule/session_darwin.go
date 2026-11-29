@@ -62,7 +62,7 @@ func (m Manager) notice(agent *installedAgent, data string, own InstallRecord, k
 	}
 	state, err := checkInstall(m.Home, agent.record)
 	if !known || agent.record != own {
-		if state != Listed {
+		if known && state == NotListed {
 			return foreignNotice, state
 		}
 		return "", state

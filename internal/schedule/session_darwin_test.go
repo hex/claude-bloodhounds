@@ -208,3 +208,28 @@ func TestSessionRefreshChild(t *testing.T) {
 	}
 	t.Fatal("refresh did not reach the requested step")
 }
+
+func TestForeignNoticeNeedsAnAcceptedRootAndAConfirmedRemoval(t *testing.T) {
+	f := newScheduleFixture(t)
+	missing := InstallRecord{Path: filepath.Join(f.m.Home, ".claude", "skills", "missing")}
+	for _, test := range []struct {
+		name   string
+		root   string
+		record InstallRecord
+		want   string
+	}{
+		{"no root", "", missing, ""},
+		{"unaccepted root", filepath.Join(f.m.Home, "checkout"), missing, ""},
+		{"unreadable foreign", f.root, InstallRecord{Path: filepath.Join(f.m.Home, "no plugins"), PluginID: "example@market"}, ""},
+		{"confirmed removal", f.root, missing, "the daily scan belongs to an install Claude Code no longer lists, so it skips its scans; run /claude-bloodhounds:schedule install"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f.goAgent(f.data, test.record)
+			if got, err := f.m.Session(f.data, test.root); got != test.want || err != nil {
+				t.Errorf("foreign notice = %q, %v; want %q, nil", got, err, test.want)
+			}
+			requireAbsent(t, RuntimeFolder(f.m.Home))
+			f.calls()
+		})
+	}
+}
