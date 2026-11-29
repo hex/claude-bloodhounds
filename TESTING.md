@@ -46,7 +46,7 @@ The Go successor makes the same checks on a built binary:
 
 ```bash
 scripts/build.sh
-go test -count=1 -v -tags e2e ./e2e -args -bloodhounds "$PWD/build/bin/bloodhounds"
+go test -count=1 -v -timeout 30m -tags e2e ./e2e -args -bloodhounds "$PWD/build/bin/bloodhounds"
 ```
 
 The `e2e` build tag keeps it out of a plain `go test ./...`. It takes the binary's absolute path as
