@@ -1,4 +1,7 @@
 # The scripts run on macOS; a CRLF checkout would break their shebangs.
 *.sh text eol=lf
 *.py text eol=lf
-bin/bloodhounds text eol=lf
+
+# The release tree carries binaries at these paths.
+bin/bloodhounds binary
+bin/*.exe binary
