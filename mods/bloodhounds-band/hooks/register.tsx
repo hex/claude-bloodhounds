@@ -61,10 +61,11 @@ function plural(n: number, one: string, many: string): string {
 
 // The guard and the session note are hooks that run bin/bloodhounds, and a hook that cannot run lets the session go
 // on without a word, so the band says it: a missing file, or one that does not start. data-dir needs no scan, and
-// bloodhounds always writes something when it runs it: the folder on stdout with exit 0, or one line on stderr with
-// exit 1 or 2 (a data folder it cannot use or refuses, which the brief run then reports). Any other ending means it
-// did not run: the run rejects, or the process ends with another code or in silence, as when macOS kills a binary it
-// will not run (a run reads a signal as exit 1). A run still going at the timeout proves neither, so the band goes on.
+// bloodhounds always writes something when it runs it: the folder on stdout with exit 0, or with exit 1 or 2 one
+// stderr line that starts with "bloodhounds" or "usage: bloodhounds" (a data folder it cannot use or refuses, which
+// the brief run then reports). Any other ending means it did not run: the run rejects, or the process ends with another
+// code, in silence or with someone else's words, as when dyld aborts it or macOS kills a binary it will not run (a run
+// reads a signal as exit 1). A run still going at the timeout proves neither, so the band goes on.
 async function binaryProblem($: EngineInterface, root: string, dir: string): Promise<string | null> {
   const off = 'the guard and the session note are off'
   const binary = `${root}/bin/bloodhounds`
@@ -80,11 +81,13 @@ async function binaryProblem($: EngineInterface, root: string, dir: string): Pro
   try {
     ran = await $.process.run([binary, 'data-dir'], { env: { BLOODHOUNDS_DATA_DIR: dir }, timeoutMs: DATA_DIR_TIMEOUT_MS })
   } catch (error) {
-    if ((await $.clock.now()) - startedMs >= DATA_DIR_TIMEOUT_MS) return null
+    const isTimeout =
+      (await $.clock.now()) - startedMs >= DATA_DIR_TIMEOUT_MS || (error as Error).message.startsWith('aborted: still running')
+    if (isTimeout) return null
     return `${off}: bin/bloodhounds does not start (${(error as Error).message})`
   }
   const isAnswer =
-    (ran.exitCode === 0 && ran.stdout.trim() !== '') || ((ran.exitCode === 1 || ran.exitCode === 2) && ran.stderr.trim() !== '')
+    (ran.exitCode === 0 && ran.stdout.trim() !== '') || ((ran.exitCode === 1 || ran.exitCode === 2) && /^(usage: )?bloodhounds\b/.test(ran.stderr))
   if (isAnswer) return null
   const said = ran.stderr.trim()
   return `${off}: bin/bloodhounds does not start (it exited ${ran.exitCode} ${said ? `and said: ${said}` : 'with no output'})`

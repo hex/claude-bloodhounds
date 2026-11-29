@@ -124,6 +124,7 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     // Whether bin/bloodhounds is there, and what its data-dir run at load answers, or 'cannot start' for a run that
     // rejects; data-dir runs are kept apart from the brief and open runs the other tests count.
     isBinaryMissing: false,
+    isExistsRefused: false,
     dataDir: { exitCode: 0, stdout: `${DATA}\n`, stderr: '' } as { exitCode: number; stdout: string; stderr: string } | 'cannot start' | 'times out',
     dataDirRuns: [] as (Run & { timeoutMs?: number })[],
     // The test's mocked clock, for a data-dir run that takes as long as the mod waits.
@@ -156,9 +157,13 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     state.toasts.push(e.text)
     return { value: undefined }
   })
-  on('fs.exists', (_, e) => ({
-    value: e.path === `${ROOT}/bin/bloodhounds` ? !state.isBinaryMissing : e.path === FINDINGS && state.text !== undefined,
-  }))
+  on('fs.exists', (_, e) => {
+    // A hook that throws is skipped, so the check rejects as one nothing answers does.
+    if (e.path === `${ROOT}/bin/bloodhounds` && state.isExistsRefused) throw new Error('refused')
+    return {
+      value: e.path === `${ROOT}/bin/bloodhounds` ? !state.isBinaryMissing : e.path === FINDINGS && state.text !== undefined,
+    }
+  })
   on('fs.stat', (_, e) => {
     if (e.path !== FINDINGS || state.text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: { kind: 'file' as const, size: state.text.length, mtimeMs: state.mtimeMs, isLink: false } }
@@ -904,4 +909,26 @@ test('a bin/bloodhounds that refuses the data folder with exit 2 and a line star
 test('a data-dir run still going at the timeout proves nothing, so the band goes on to the report', async ($, on) => {
   const { band } = await saysAtStart($, on, state => { state.dataDir = 'times out' })
   expect(band[2]).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+})
+
+test('a bin/bloodhounds killed after dyld wrote its line, read as exit 1, does not start', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => {
+    state.dataDir = { exitCode: 1, stdout: '', stderr: 'dyld[4242]: Symbol not found: _example\n' }
+  })
+  expect(band[2]).toBe('the guard and the session note are off: bin/bloodhounds does not start (it exited 1 and said: dyld[4242]: Symbol not found: _example)')
+})
+
+test('a bin/bloodhounds that prints its usage text with exit 2 starts', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => {
+    state.dataDir = { exitCode: 2, stdout: '', stderr: 'usage: bloodhounds scan [--data-dir DIR]\n' }
+  })
+  expect(band[2]).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+})
+
+test('a check for bin/bloodhounds that is refused says the guard and the session note may be off', async ($, on) => {
+  const { band, state } = await saysAtStart($, on, state => { state.isExistsRefused = true })
+  expect(band[2]).toBe(
+    'the guard and the session note are off if bin/bloodhounds is missing; it could not be checked (no implementation for fs.exists)',
+  )
+  expect(state.dataDirRuns).toEqual([])
 })
