@@ -226,9 +226,24 @@ func Render(dataDir string, now time.Time, home string) (*Note, error) {
 
 // Print writes what the status command prints: the note as one line of JSON, or nothing when there is no note.
 func Print(dataDir string, now time.Time, home string, out io.Writer) error {
+	return PrintWithSchedule(dataDir, now, home, "", out)
+}
+
+// PrintWithSchedule adds the human-facing daily-scan line to the ordinary SessionStart note.
+func PrintWithSchedule(dataDir string, now time.Time, home, scheduleNote string, out io.Writer) error {
 	result, err := Render(dataDir, now, home)
-	if result == nil || err != nil {
+	if err != nil {
 		return err
+	}
+	if scheduleNote != "" {
+		if result == nil {
+			result = note(scheduleNote, "")
+		} else {
+			result.SystemMessage += "\n" + scheduleNote
+		}
+	}
+	if result == nil {
+		return nil
 	}
 	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)

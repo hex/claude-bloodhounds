@@ -95,6 +95,7 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 		{"id missing", `{"version":2,"plugins":{"other@market":[{}]}}`, "Claude Code no longer lists example@market as installed"},
 		{"empty entry", `{"version":2,"plugins":{"example@market":[]}}`, "Claude Code no longer lists example@market as installed"},
 		{"skills missing", "", "%s no longer exists"},
+		{"skills home missing .claude", "", "%s no longer exists"},
 		{"plugins missing", "", "cannot tell whether example@market is installed (stat %s: no such file or directory)"},
 		{"file missing", "", "cannot tell whether example@market is installed (stat %s: no such file or directory)"},
 		{"file unreadable", `{"version":2,"plugins":{}}`, "cannot tell whether example@market is installed (open %s: permission denied)"},
@@ -111,14 +112,14 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 			id := []string{"--plugin-id", "example@market"}
 			reason := test.reason
 			switch test.name {
-			case "skills missing":
+			case "skills missing", "skills home missing .claude":
 				record = filepath.Join(home, ".claude", "skills", "example")
 				id = nil
 				reason = fmt.Sprintf(test.reason, record)
 			case "plugins missing", "file missing", "file unreadable":
 				reason = fmt.Sprintf(test.reason, path)
 			}
-			if test.name != "plugins missing" && test.name != "skills missing" {
+			if len(id) != 0 && test.name != "plugins missing" {
 				if err := os.MkdirAll(record, 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -168,8 +169,8 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 				name, path string
 				present    bool
 			}{
-				{".claude", claudeDir, test.name != "plugins missing"},
-				{"plugins", filepath.Join(claudeDir, "plugins"), test.name != "plugins missing" && test.name != "skills missing"},
+				{".claude", claudeDir, test.name != "plugins missing" && test.name != "skills home missing .claude"},
+				{"plugins", filepath.Join(claudeDir, "plugins"), len(id) != 0 && test.name != "plugins missing"},
 				{"skills", filepath.Join(claudeDir, "skills"), test.name == "skills missing"},
 			} {
 				info, err := os.Lstat(folder.path)

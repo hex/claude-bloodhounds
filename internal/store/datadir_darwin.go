@@ -31,19 +31,32 @@ import (
 // stat'ed or chmod'ed, it returns the OS error as it is; when /bin/chmod -N cannot be run, it returns that error wrapped.
 // Neither is a *UsageError.
 func DataDir(env map[string]string, option string) (string, error) {
-	for _, path := range []string{env["BLOODHOUNDS_DATA_DIR"], option, env["CLAUDE_PLUGIN_DATA"]} {
-		if path == "" {
-			continue
-		}
-		if err := makeFolder(path); err != nil {
-			return "", err
-		}
-		if err := makePrivate(path); err != nil {
-			return "", err
-		}
-		return path, nil
+	path := ConfiguredDataDir(env, option)
+	if path == "" {
+		return "", &UsageError{"bloodhounds: no data folder. Set BLOODHOUNDS_DATA_DIR, or run it from Claude Code, which sets CLAUDE_PLUGIN_DATA."}
 	}
-	return "", &UsageError{"bloodhounds: no data folder. Set BLOODHOUNDS_DATA_DIR, or run it from Claude Code, which sets CLAUDE_PLUGIN_DATA."}
+	if err := PrivateDirectory(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ConfiguredDataDir selects the data folder without creating or changing anything.
+func ConfiguredDataDir(env map[string]string, option string) string {
+	for _, path := range []string{env["BLOODHOUNDS_DATA_DIR"], option, env["CLAUDE_PLUGIN_DATA"]} {
+		if path != "" {
+			return path
+		}
+	}
+	return ""
+}
+
+// PrivateDirectory creates path and enforces the data folder's ownership, mode and ACL rules.
+func PrivateDirectory(path string) error {
+	if err := makeFolder(path); err != nil {
+		return err
+	}
+	return makePrivate(path)
 }
 
 // makeFolder creates the folder with mode 0700 and any missing parents with mode 0777 (both less the umask), as Python's
