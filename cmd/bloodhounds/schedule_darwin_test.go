@@ -222,3 +222,13 @@ func assertStatusNotesWhenRefreshFails(t *testing.T, changedTemplate bool) {
 		t.Errorf("status called launchctl: %v", err)
 	}
 }
+
+func TestLocalSessionStatusHasNoLaunchctlExecutable(t *testing.T) {
+	m, err := localSchedule(map[string]string{"HOME": t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Launchctl != "" {
+		t.Errorf("session status carries launchctl executable %q, want an empty path", m.Launchctl)
+	}
+}

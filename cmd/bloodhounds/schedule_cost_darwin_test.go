@@ -27,12 +27,7 @@ func TestMeasureSessionStatusSHA256(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home with spaces")
 	root := filepath.Join(home, ".claude", "skills", "example")
 	executable := filepath.Join(root, "bin", "bloodhounds")
-	if err := os.Mkdir(home, 0700); err != nil {
-		t.Fatal(err)
-	}
-	fake, calls := recordingLaunchctl(t, home)
-	linkerFlags := "-X 'main.scheduleLaunchctlPath=" + fake + "'"
-	buildUniversalStatus(t, executable, linkerFlags)
+	buildUniversalStatus(t, executable)
 	if !t.Run("universal_build", func(t *testing.T) {
 		out, err := exec.Command("/usr/bin/lipo", "-archs", executable).CombinedOutput()
 		arches := strings.Fields(string(out))
@@ -44,11 +39,11 @@ func TestMeasureSessionStatusSHA256(t *testing.T) {
 		return
 	}
 	t.Run("timing", func(t *testing.T) {
-		measureUniversalStatus(t, home, executable, calls)
+		measureUniversalStatus(t, home, executable)
 	})
 }
 
-func buildUniversalStatus(t *testing.T, destination, linkerFlags string) {
+func buildUniversalStatus(t *testing.T, destination string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
 		t.Fatal(err)
@@ -60,7 +55,7 @@ func buildUniversalStatus(t *testing.T, destination, linkerFlags string) {
 		{"amd64", "/usr/bin/clang -arch x86_64"},
 	} {
 		binary := filepath.Join(slicesDir, target.arch)
-		build := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", linkerFlags,
+		build := exec.Command("go", "build", "-trimpath", "-buildvcs=false",
 			"-o", binary, "./cmd/bloodhounds")
 		build.Dir = "../.."
 		build.Env = append(os.Environ(),
@@ -82,7 +77,7 @@ func buildUniversalStatus(t *testing.T, destination, linkerFlags string) {
 	}
 }
 
-func measureUniversalStatus(t *testing.T, home, executable, calls string) {
+func measureUniversalStatus(t *testing.T, home, executable string) {
 	t.Helper()
 	root := filepath.Dir(filepath.Dir(executable))
 	data := filepath.Join(home, "scan data")
@@ -144,9 +139,6 @@ func measureUniversalStatus(t *testing.T, home, executable, calls string) {
 	var worst time.Duration
 	for i := 1; i <= 9; i++ {
 		worst = max(worst, measure(fmt.Sprintf("steady %02d", i)))
-	}
-	if _, err := os.Lstat(calls); !os.IsNotExist(err) {
-		t.Fatalf("session status called fake launchctl: %v", err)
 	}
 	t.Logf("worst steady: %.3f ms, budget: 300 ms", float64(worst)/float64(time.Millisecond))
 	if worst > 300*time.Millisecond {
