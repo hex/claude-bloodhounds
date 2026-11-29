@@ -58,3 +58,30 @@ func TestScheduleInstallRequiresPluginRootFlag(t *testing.T) {
 		})
 	}
 }
+
+func TestScheduleUninstallReportsMalformedAgentOnOneStdoutLine(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home with spaces")
+	agent := filepath.Join(home, "Library", "LaunchAgents", schedule.Label+".plist")
+	if err := os.MkdirAll(filepath.Dir(agent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agent, []byte("bad plist"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fake, calls := recordingLaunchctl(t, home)
+	m := schedule.Manager{Home: home, Launchctl: fake, Label: schedule.Label, UID: 702}
+	data := filepath.Join(home, "data")
+	var stdout, stderr bytes.Buffer
+	code := scheduleAction([]string{"uninstall", "--data-dir", data}, nil, &stdout, &stderr, m)
+	want := "bloodhounds: removed the daily scan; scan results stay in " + data +
+		"; could not read the agent file: property list \"" + agent + "\": it is neither an XML nor a binary property list\n"
+	if code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("uninstall malformed agent = %d, %q, %q; want 0, %q, empty stderr", code, stdout.String(), stderr.String(), want)
+	}
+	if _, err := os.Lstat(agent); !os.IsNotExist(err) {
+		t.Errorf("malformed agent still exists: %v", err)
+	}
+	if got, err := os.ReadFile(calls); err != nil || string(got) != "bootout gui/702/com.github.hex.claude-bloodhounds\n" {
+		t.Errorf("launchctl calls = %q, %v; want a single bootout", got, err)
+	}
+}

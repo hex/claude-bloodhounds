@@ -20,9 +20,6 @@ func (m Manager) Uninstall(data string) (string, error) {
 			return err
 		}
 		previous, readErr := m.readAgent()
-		if readErr != nil && previous == nil {
-			return readErr
-		}
 		if err := m.removeLegacyCopies(data, previous); err != nil {
 			return err
 		}
@@ -39,9 +36,12 @@ func (m Manager) Uninstall(data string) (string, error) {
 		if previous != nil && previous.data != "" && previous.data != data && !sameFolder(previous.data, data) {
 			message = "removed the daily scan; it belonged to " + previous.data + "; scan results stay there"
 		}
+		if readErr != nil {
+			message += "; could not read the agent file: " + strings.NewReplacer("\n", "\\n", "\r", "\\r").Replace(readErr.Error())
+		}
 		runtimeErr := m.removeRuntime(home)
 		logsErr := home.RemoveAll(filepath.Join("Library", "Logs", "claude-bloodhounds"))
-		return errors.Join(readErr, runtimeErr, logsErr)
+		return errors.Join(runtimeErr, logsErr)
 	})
 	return message, err
 }
