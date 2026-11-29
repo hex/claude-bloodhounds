@@ -40,3 +40,21 @@ func TestStatusPrintsThePythonScheduleNoticeInTheSessionNote(t *testing.T) {
 		t.Fatalf("status = %d, stderr %q, note %q, %v; want 0, empty stderr, %q, nil", code, stderr.String(), note.SystemMessage, err, want)
 	}
 }
+
+func TestScheduleInstallRequiresPluginRootFlag(t *testing.T) {
+	for _, tail := range [][]string{{"/path"}, {"--bogus"}, {"--plugin-root="}, {"--plugin-root", "-x"}} {
+		t.Run(tail[0], func(t *testing.T) {
+			home := t.TempDir()
+			data := filepath.Join(home, "not created")
+			env := map[string]string{"HOME": home, "BLOODHOUNDS_DATA_DIR": data}
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"schedule", "install"}, tail...), env, &bytes.Buffer{}, &stdout, &stderr)
+			if code != 2 || stdout.Len() != 0 || stderr.String() != usage+"\n" {
+				t.Errorf("schedule install %q = %d, %q, %q; want 2, empty stdout and usage", tail, code, stdout.String(), stderr.String())
+			}
+			if _, err := os.Lstat(data); !os.IsNotExist(err) {
+				t.Errorf("invalid install touched the data folder: %v", err)
+			}
+		})
+	}
+}

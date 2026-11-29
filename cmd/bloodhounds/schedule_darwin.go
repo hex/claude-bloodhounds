@@ -48,7 +48,7 @@ func scheduleAction(args []string, env map[string]string, stdout, stderr io.Writ
 		switch {
 		case len(args) == 3 && args[1] == "--plugin-root" && !strings.HasPrefix(args[2], "-"):
 			root = args[2]
-		case len(args) == 2:
+		case len(args) == 2 && strings.HasPrefix(args[1], "--plugin-root="):
 			root, _ = strings.CutPrefix(args[1], "--plugin-root=")
 		}
 		if root == "" {
