@@ -13,7 +13,7 @@ import (
 func IdleMessage(home string, uid int, reason string) string {
 	agent := filepath.Join(home, "Library", "LaunchAgents", Label+".plist")
 	return fmt.Sprintf("claude-bloodhounds: skipped the daily scan: %s. To remove the daily scan, run "+
-		"/claude-bloodhounds:schedule uninstall from an installed bloodhounds; its logs stay in %s. "+
+		"/claude-bloodhounds:schedule uninstall from an installed bloodhounds; its logs are in %s. "+
 		"Or run: launchctl bootout gui/%d/%s; rm -f %s; rm -rf %s", reason, LogsFolder(home), uid, Label,
 		shellQuote(agent), shellQuote(RuntimeFolder(home)))
 }
