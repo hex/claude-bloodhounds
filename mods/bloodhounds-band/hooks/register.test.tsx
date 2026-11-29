@@ -125,7 +125,7 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     // rejects; data-dir runs are kept apart from the brief and open runs the other tests count.
     isBinaryMissing: false,
     isExistsRefused: false,
-    dataDir: { exitCode: 0, stdout: `${DATA}\n`, stderr: '' } as { exitCode: number; stdout: string; stderr: string } | 'cannot start' | 'times out',
+    dataDir: { exitCode: 0, stdout: `${DATA}\n`, stderr: '' } as { exitCode: number; stdout: string; stderr: string } | 'cannot start' | { rejectsAfterMs: number },
     dataDirRuns: [] as (Run & { timeoutMs?: number })[],
     // The test's mocked clock, for a data-dir run that takes as long as the mod waits.
     clock: undefined as { advance(ms: number): Promise<unknown> } | undefined,
@@ -136,13 +136,13 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
   on('process.run', async (_, e) => {
     if (e.argv[1] === 'data-dir') {
       state.dataDirRuns.push({ argv: e.argv, env: e.init?.env, timeoutMs: e.init?.timeoutMs })
-      if (state.dataDir === 'times out') {
-        await state.clock?.advance(10_000)
-        throw new Error('aborted: still running after 10000ms')
+      if (typeof state.dataDir === 'object' && 'rejectsAfterMs' in state.dataDir) {
+        await state.clock?.advance(state.dataDir.rejectsAfterMs)
+        throw new Error('aborted: still running')
       }
       // A process.run hook that throws is skipped, so the run rejects as one that cannot start does.
       if (state.dataDir === 'cannot start') throw new Error('bloodhounds could not start')
-      return { value: { ...state.dataDir, isStdoutTruncated: false, isStderrTruncated: false } }
+      return { value: { ...(state.dataDir as { exitCode: number; stdout: string; stderr: string }), isStdoutTruncated: false, isStderrTruncated: false } }
     }
     state.runs.push({ argv: e.argv, env: e.init?.env })
     if (e.argv[0] === '/usr/bin/open' && state.openFails) throw new Error('open could not start')
@@ -906,9 +906,14 @@ test('a bin/bloodhounds that refuses the data folder with exit 2 and a line star
   expect(state.runs.length).toBeGreaterThan(0)
 })
 
-test('a data-dir run still going at the timeout proves nothing, so the band goes on to the report', async ($, on) => {
-  const { band } = await saysAtStart($, on, state => { state.dataDir = 'times out' })
+test('a data-dir run that rejects after more than half the wait timed out, which proves nothing, so the band goes on', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => { state.dataDir = { rejectsAfterMs: 6_000 } })
   expect(band[2]).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+})
+
+test('a data-dir run that rejects before half the wait does not start', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => { state.dataDir = { rejectsAfterMs: 4_000 } })
+  expect(band[2]).toBe('the guard and the session note are off: bin/bloodhounds does not start (no implementation for process.run)')
 })
 
 test('a bin/bloodhounds killed after dyld wrote its line, read as exit 1, does not start', async ($, on) => {

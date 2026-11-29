@@ -81,7 +81,8 @@ async function binaryProblem($: EngineInterface, root: string, dir: string): Pro
   try {
     ran = await $.process.run([binary, 'data-dir'], { env: { BLOODHOUNDS_DATA_DIR: dir }, timeoutMs: DATA_DIR_TIMEOUT_MS })
   } catch (error) {
-    // A binary that cannot start fails at once; one that rejects after half the wait timed out, whatever the clocks say.
+    // The engine rejects a binary it cannot start at once and a run it stops at the timeout, so a rejection after half
+    // the wait is the timeout, unless the clock moved by more than half the wait during the run.
     if ((await $.clock.now()) - startedMs >= DATA_DIR_TIMEOUT_MS / 2) return null
     return `${off}: bin/bloodhounds does not start (${(error as Error).message})`
   }
