@@ -17,18 +17,11 @@ import (
 func TestScheduledScanRefusesAnExecutableOutsideTheRuntimeCopy(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home with spaces")
 	copy := scheduledCopy(t, home)
-	data := filepath.Join(home, "scan data")
-	skills := filepath.Join(home, ".claude", "skills", "example")
-	args := []string{"scan", "--scheduled", "--data-dir", data, "--installed-as", skills}
-	var stdout, stderr bytes.Buffer
-	code := run(args, map[string]string{"HOME": home}, &bytes.Buffer{}, &stdout, &stderr)
-	want := "claude-bloodhounds: scan --scheduled must run from " + copy + ".\n"
-	if code != 2 || stdout.Len() != 0 || stderr.String() != want {
-		t.Fatalf("scheduled scan stderr = %q, want %q (exit %d, stdout %q)", stderr.String(), want, code, stdout.String())
+	executable := filepath.Join(home, "outside binary")
+	if err := os.WriteFile(executable, []byte("outside executable fixture\n"), 0700); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(data); !os.IsNotExist(err) {
-		t.Fatalf("refused scan's data path: %v, want no such file", err)
-	}
+	requireScheduledCopyRefusal(t, home, copy, executable)
 }
 
 func TestScheduledScanRefusesASymlinkInPlaceOfTheRuntimeCopy(t *testing.T) {
