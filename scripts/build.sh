@@ -52,7 +52,7 @@ done
 
 (cd build && shasum -a 256 bin/bloodhounds > bin/SHA256SUMS)
 commit=$(git rev-parse HEAD)
-clang_version=$(clang --version)
+clang_version=$(clang --version | sed -n '1p')
 sdk_version=$(xcrun --show-sdk-version)
 developer_dir=$(xcode-select -p)
 xcode_version=$(plutil -extract CFBundleShortVersionString raw -o - "$developer_dir/../Info.plist")
@@ -61,7 +61,7 @@ xcode_build=$(plutil -extract ProductBuildVersion raw -o - "$developer_dir/../ve
 cat > build/bin/BUILDINFO <<EOF
 Commit: $commit
 Go: $go_version
-Clang: ${clang_version%%$'\n'*}
+Clang: $clang_version
 Xcode: $xcode_version ($xcode_build)
 macOS SDK: $sdk_version
 GOTOOLCHAIN=$GOTOOLCHAIN
