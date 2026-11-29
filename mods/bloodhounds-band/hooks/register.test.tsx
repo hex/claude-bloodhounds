@@ -124,15 +124,21 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     // Whether bin/bloodhounds is there, and what its data-dir run at load answers, or 'cannot start' for a run that
     // rejects; data-dir runs are kept apart from the brief and open runs the other tests count.
     isBinaryMissing: false,
-    dataDir: { exitCode: 0, stdout: `${DATA}\n`, stderr: '' } as { exitCode: number; stdout: string; stderr: string } | 'cannot start',
-    dataDirRuns: [] as Run[],
+    dataDir: { exitCode: 0, stdout: `${DATA}\n`, stderr: '' } as { exitCode: number; stdout: string; stderr: string } | 'cannot start' | 'times out',
+    dataDirRuns: [] as (Run & { timeoutMs?: number })[],
+    // The test's mocked clock, for a data-dir run that takes as long as the mod waits.
+    clock: undefined as { advance(ms: number): Promise<unknown> } | undefined,
   }
   mock.env(on, env)
   mock.store(on, store)
   on('process.hookEnv', () => ({ value: state.hookEnv }))
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     if (e.argv[1] === 'data-dir') {
-      state.dataDirRuns.push({ argv: e.argv, env: e.init?.env })
+      state.dataDirRuns.push({ argv: e.argv, env: e.init?.env, timeoutMs: e.init?.timeoutMs })
+      if (state.dataDir === 'times out') {
+        await state.clock?.advance(10_000)
+        throw new Error('aborted: still running after 10000ms')
+      }
       // A process.run hook that throws is skipped, so the run rejects as one that cannot start does.
       if (state.dataDir === 'cannot start') throw new Error('bloodhounds could not start')
       return { value: { ...state.dataDir, isStdoutTruncated: false, isStderrTruncated: false } }
@@ -621,7 +627,9 @@ test("the pane runs the plugin's brief --json on the data folder once per scan, 
   expect(state.runs).toEqual([
     { argv: [`${ROOT}/bin/bloodhounds`, 'brief', '--json'], env: { BLOODHOUNDS_DATA_DIR: DATA } },
   ])
-  expect(state.dataDirRuns).toEqual([{ argv: [`${ROOT}/bin/bloodhounds`, 'data-dir'], env: { BLOODHOUNDS_DATA_DIR: DATA } }])
+  expect(state.dataDirRuns).toEqual([
+    { argv: [`${ROOT}/bin/bloodhounds`, 'data-dir'], env: { BLOODHOUNDS_DATA_DIR: DATA }, timeoutMs: 10_000 },
+  ])
   expect(seen(await paneNow($), 'scanned 26 h ago (stale: scan again)')).toEqual({
     text: 'scanned 26 h ago (stale: scan again)', color: 'warning', weight: undefined, dimColor: false,
   })
@@ -829,58 +837,71 @@ test('nothing opens the pane at session start; /bloodhounds and Details open it 
   expect(state.toasts).toEqual(['bloodhounds pane: the terminal is 80 columns wide'])
 })
 
-test('with bin/bloodhounds missing the band and the pane say the guard and the session note are off, not "no scan yet"', async ($, on) => {
+// The band's and the pane's text once the session has started with the binary as `set` leaves it.
+async function saysAtStart($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], set: (state: ReturnType<typeof world>['state']) => void) {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
-  state.isBinaryMissing = true
+  state.clock = clock
+  set(state)
   write(findings())
   await start($)
   await clock.advance(MINUTE_MS)
-
-  const said = 'bin/bloodhounds is missing, so the guard and the session note are off'
-  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', said])
+  const band = (await bandNow($)).map(t => t.text)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([said])
+  const pane = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   await ui.unmount()
+  return { band, pane, state }
+}
+
+test('with bin/bloodhounds missing the band and the pane say the guard and the session note are off, and nothing runs', async ($, on) => {
+  const { band, pane, state } = await saysAtStart($, on, state => { state.isBinaryMissing = true })
+  const said = 'the guard and the session note are off: bin/bloodhounds is missing'
+  expect(band).toEqual(['◉ bloodhounds', '│', said])
+  expect(pane).toEqual([said])
   expect(state.dataDirRuns).toEqual([])
   expect(state.runs).toEqual([])
 })
 
-test('a bin/bloodhounds that cannot start says so with its error, apart from a missing one', async ($, on) => {
-  const clock = mock.clock(on, { now: SCANNED_MS })
-  const { state, write } = world(on)
-  state.dataDir = 'cannot start'
-  write(findings())
-  await start($)
-  await clock.advance(MINUTE_MS)
-
-  const said = 'bin/bloodhounds does not start (no implementation for process.run), so the guard and the session note are off'
-  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', said])
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([said])
-  await ui.unmount()
-  expect(state.dataDirRuns.length).toBe(1)
+test('a bin/bloodhounds whose run rejects does not start, and the band names the error', async ($, on) => {
+  const { band, pane, state } = await saysAtStart($, on, state => { state.dataDir = 'cannot start' })
+  const said = 'the guard and the session note are off: bin/bloodhounds does not start (no implementation for process.run)'
+  expect(band).toEqual(['◉ bloodhounds', '│', said])
+  expect(pane).toEqual([said])
   expect(state.runs).toEqual([])
 })
 
-test('a bin/bloodhounds stopped before it answers, as macOS stops a binary it will not run, does not start', async ($, on) => {
-  mock.clock(on, { now: SCANNED_MS })
-  const { state, write } = world(on)
-  state.dataDir = { exitCode: 137, stdout: '', stderr: 'Killed: 9\n' }
-  write(findings())
-  await start($)
-
-  expect((await bandNow($))[2]?.text).toBe(
-    'bin/bloodhounds does not start (it exited 137: Killed: 9), so the guard and the session note are off',
-  )
+test('a bin/bloodhounds that ends in silence, as one macOS kills reads, does not start', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => { state.dataDir = { exitCode: 1, stdout: '', stderr: '' } })
+  expect(band[2]).toBe('the guard and the session note are off: bin/bloodhounds does not start (it exited 1 with no output)')
 })
 
-test('a bin/bloodhounds that refuses the data folder starts, so the band goes on to the report', async ($, on) => {
-  mock.clock(on, { now: SCANNED_MS })
-  const { state, write } = world(on)
-  state.dataDir = { exitCode: 2, stdout: '', stderr: 'bloodhounds: the data folder is not private\n' }
-  write(findings())
-  await start($)
+test('a bin/bloodhounds that ends with a code bloodhounds never exits with does not start, and the band shows what it said', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => { state.dataDir = { exitCode: 3, stdout: '', stderr: 'dyld: missing symbol\n' } })
+  expect(band[2]).toBe('the guard and the session note are off: bin/bloodhounds does not start (it exited 3 and said: dyld: missing symbol)')
+})
 
-  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+test('a bin/bloodhounds that prints nothing with exit 0 does not start', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => { state.dataDir = { exitCode: 0, stdout: '', stderr: '' } })
+  expect(band[2]).toBe('the guard and the session note are off: bin/bloodhounds does not start (it exited 0 with no output)')
+})
+
+test('a bin/bloodhounds that refuses the data folder with exit 1 and a line starts, so the band goes on to the report', async ($, on) => {
+  const { band, state } = await saysAtStart($, on, state => {
+    state.dataDir = { exitCode: 1, stdout: '', stderr: 'bloodhounds: the data folder is not private\n' }
+  })
+  expect(band[2]).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+  expect(state.runs.length).toBeGreaterThan(0)
+})
+
+test('a bin/bloodhounds that refuses the data folder with exit 2 and a line starts, so the band goes on to the report', async ($, on) => {
+  const { band, state } = await saysAtStart($, on, state => {
+    state.dataDir = { exitCode: 2, stdout: '', stderr: 'bloodhounds: the data folder is not private\n' }
+  })
+  expect(band[2]).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
+  expect(state.runs.length).toBeGreaterThan(0)
+})
+
+test('a data-dir run still going at the timeout proves nothing, so the band goes on to the report', async ($, on) => {
+  const { band } = await saysAtStart($, on, state => { state.dataDir = 'times out' })
+  expect(band[2]).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
 })

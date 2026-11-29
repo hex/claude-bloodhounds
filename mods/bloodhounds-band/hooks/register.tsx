@@ -60,23 +60,34 @@ function plural(n: number, one: string, many: string): string {
 }
 
 // The guard and the session note are hooks that run bin/bloodhounds, and a hook that cannot run lets the session go
-// on without a word, so the band says it: a missing file, or one that does not start (the run rejects, or the process
-// ends with a code bloodhounds never exits with, as when macOS stops a binary it will not run). data-dir needs no scan;
-// its exit 1 or 2 (a data folder it cannot use or refuses) means it ran, and the brief run reports those.
+// on without a word, so the band says it: a missing file, or one that does not start. data-dir needs no scan, and
+// bloodhounds always writes something when it runs it: the folder on stdout with exit 0, or one line on stderr with
+// exit 1 or 2 (a data folder it cannot use or refuses, which the brief run then reports). Any other ending means it
+// did not run: the run rejects, or the process ends with another code or in silence, as when macOS kills a binary it
+// will not run (a run reads a signal as exit 1). A run still going at the timeout proves neither, so the band goes on.
 async function binaryProblem($: EngineInterface, root: string, dir: string): Promise<string | null> {
-  const off = 'so the guard and the session note are off'
-  if (!(await $.fs.exists(`${root}/bin/bloodhounds`))) return `bin/bloodhounds is missing, ${off}`
+  const off = 'the guard and the session note are off'
+  const binary = `${root}/bin/bloodhounds`
+  let isThere: boolean
   try {
-    const ran = await $.process.run([`${root}/bin/bloodhounds`, 'data-dir'], {
-      env: { BLOODHOUNDS_DATA_DIR: dir },
-      timeoutMs: DATA_DIR_TIMEOUT_MS,
-    })
-    if (ran.exitCode <= 2) return null
-    const said = ran.stderr.trim()
-    return `bin/bloodhounds does not start (it exited ${ran.exitCode}${said ? `: ${said}` : ''}), ${off}`
+    isThere = await $.fs.exists(binary)
   } catch (error) {
-    return `bin/bloodhounds does not start (${(error as Error).message}), ${off}`
+    return `${off} if bin/bloodhounds is missing; it could not be checked (${(error as Error).message})`
   }
+  if (!isThere) return `${off}: bin/bloodhounds is missing`
+  const startedMs = await $.clock.now()
+  let ran: Awaited<ReturnType<EngineInterface['process']['run']>>
+  try {
+    ran = await $.process.run([binary, 'data-dir'], { env: { BLOODHOUNDS_DATA_DIR: dir }, timeoutMs: DATA_DIR_TIMEOUT_MS })
+  } catch (error) {
+    if ((await $.clock.now()) - startedMs >= DATA_DIR_TIMEOUT_MS) return null
+    return `${off}: bin/bloodhounds does not start (${(error as Error).message})`
+  }
+  const isAnswer =
+    (ran.exitCode === 0 && ran.stdout.trim() !== '') || ((ran.exitCode === 1 || ran.exitCode === 2) && ran.stderr.trim() !== '')
+  if (isAnswer) return null
+  const said = ran.stderr.trim()
+  return `${off}: bin/bloodhounds does not start (it exited ${ran.exitCode} ${said ? `and said: ${said}` : 'with no output'})`
 }
 
 // Opens the pane, or says why the surface did not draw it.
