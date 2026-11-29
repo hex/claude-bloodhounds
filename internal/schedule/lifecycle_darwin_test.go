@@ -154,7 +154,7 @@ func TestInstallMigratesPythonAndConverges(t *testing.T) {
 		t.Fatalf("runtime copy mode: %v, %v; want 0700", info, err)
 	}
 	args, env, err := plist.Read(f.agentPath(), "ProgramArguments", "EnvironmentVariables")
-	wantArgs := []string{copy, "scan", "--scheduled", "--data-dir", f.data, "--installed-as", f.root}
+	wantArgs := []string{copy, "scan", "--scheduled", "--data-dir", expectedPhysicalData(t, f.data), "--installed-as", f.root}
 	if !reflect.DeepEqual(args, wantArgs) || env != nil || err != nil {
 		t.Fatalf("agent = %q, %v, %v; want %q, nil, nil", args, env, err, wantArgs)
 	}
@@ -246,10 +246,19 @@ func TestInstallUsesMarketplaceAndResolvedSkillsRecords(t *testing.T) {
 				t.Fatal(err)
 			}
 			args, _, err := plist.Read(f.agentPath(), "ProgramArguments", "EnvironmentVariables")
-			want := append([]string{RuntimePath(f.m.Home), "scan", "--scheduled", "--data-dir", f.data, "--installed-as"}, record...)
+			want := append([]string{RuntimePath(f.m.Home), "scan", "--scheduled", "--data-dir", expectedPhysicalData(t, f.data), "--installed-as"}, record...)
 			if err != nil || !reflect.DeepEqual(args, want) {
 				t.Fatalf("ProgramArguments = %q, %v; want %q, nil", args, err, want)
 			}
 		})
 	}
+}
+
+func expectedPhysicalData(t *testing.T, path string) string {
+	t.Helper()
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return physical
 }
