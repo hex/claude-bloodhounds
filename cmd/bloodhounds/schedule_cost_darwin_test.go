@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,8 +26,66 @@ func TestMeasureSessionStatusSHA256(t *testing.T) {
 	}
 	home := filepath.Join(t.TempDir(), "home with spaces")
 	root := filepath.Join(home, ".claude", "skills", "example")
-	data := filepath.Join(home, "scan data")
 	executable := filepath.Join(root, "bin", "bloodhounds")
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	fake, calls := recordingLaunchctl(t, home)
+	linkerFlags := "-X 'main.scheduleLaunchctlPath=" + fake + "'"
+	buildUniversalStatus(t, executable, linkerFlags)
+	if !t.Run("universal_build", func(t *testing.T) {
+		out, err := exec.Command("/usr/bin/lipo", "-archs", executable).CombinedOutput()
+		arches := strings.Fields(string(out))
+		slices.Sort(arches)
+		if err != nil || !slices.Equal(arches, []string{"arm64", "x86_64"}) {
+			t.Fatalf("standalone executable architectures = %q, %v; want arm64 and x86_64", arches, err)
+		}
+	}) {
+		return
+	}
+	t.Run("timing", func(t *testing.T) {
+		measureUniversalStatus(t, home, executable, calls)
+	})
+}
+
+func buildUniversalStatus(t *testing.T, destination, linkerFlags string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+		t.Fatal(err)
+	}
+	slicesDir := t.TempDir()
+	var binaries []string
+	for _, target := range []struct{ arch, cc string }{
+		{"arm64", "/usr/bin/clang"},
+		{"amd64", "/usr/bin/clang -arch x86_64"},
+	} {
+		binary := filepath.Join(slicesDir, target.arch)
+		build := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", linkerFlags,
+			"-o", binary, "./cmd/bloodhounds")
+		build.Dir = "../.."
+		build.Env = append(os.Environ(),
+			"GOTOOLCHAIN=local", "GOPROXY=off", "GOENV=off", "GOWORK=off", "GOFLAGS=",
+			"CGO_ENABLED=1", "GOOS=darwin", "GOARCH="+target.arch, "CC="+target.cc,
+			"GOAMD64=v1", "GOARM64=v8.0", "GOEXPERIMENT=", "GOFIPS140=off",
+			"MACOSX_DEPLOYMENT_TARGET=15.0", "CGO_CFLAGS=-mmacosx-version-min=15.0", "CGO_LDFLAGS=-mmacosx-version-min=15.0",
+			"CGO_CPPFLAGS=", "CGO_CXXFLAGS=")
+		if output, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("go build %s: %v\n%s", target.arch, err, output)
+		}
+		binaries = append(binaries, binary)
+	}
+	if out, err := exec.Command("/usr/bin/lipo", "-create", binaries[0], binaries[1], "-output", destination).CombinedOutput(); err != nil {
+		t.Fatalf("lipo -create: %v\n%s", err, out)
+	}
+	if err := os.Chmod(destination, 0755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func measureUniversalStatus(t *testing.T, home, executable, calls string) {
+	t.Helper()
+	root := filepath.Dir(filepath.Dir(executable))
+	data := filepath.Join(home, "scan data")
 	runtime := schedule.RuntimePath(home)
 	agent := filepath.Join(home, "Library", "LaunchAgents", schedule.Label+".plist")
 	put := func(path string, content []byte, mode os.FileMode) {
@@ -36,16 +96,6 @@ func TestMeasureSessionStatusSHA256(t *testing.T) {
 		if err := os.WriteFile(path, content, mode); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.MkdirAll(filepath.Dir(executable), 0700); err != nil {
-		t.Fatal(err)
-	}
-	fake, calls := recordingLaunchctl(t, home)
-	linkerFlags := "-X 'main.scheduleLaunchctlPath=" + fake + "'"
-	build := exec.Command("go", "build", "-ldflags", linkerFlags, "-o", executable, "./cmd/bloodhounds")
-	build.Dir = "../.."
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, output)
 	}
 	built, err := os.ReadFile(executable)
 	if err != nil {
@@ -99,4 +149,7 @@ func TestMeasureSessionStatusSHA256(t *testing.T) {
 		t.Fatalf("session status called fake launchctl: %v", err)
 	}
 	t.Logf("worst steady: %.3f ms, budget: 300 ms", float64(worst)/float64(time.Millisecond))
+	if worst > 300*time.Millisecond {
+		t.Fatalf("steady status exceeded the 300 ms budget: %v", worst)
+	}
 }
