@@ -151,6 +151,7 @@ func TestOrdinaryCommandsPassSilently(t *testing.T) {
 
 func TestAnUnknownCommandPrintsTheUsage(t *testing.T) {
 	const usage = "usage: bloodhounds scan [--data-dir DIR]\n" +
+		"       bloodhounds scan --scheduled --data-dir DIR --installed-as PATH [--plugin-id ID]\n" +
 		"       bloodhounds status [--data-dir DIR]\n" +
 		"       bloodhounds brief [--json] [--data-dir DIR]\n" +
 		"       bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]\n" +
