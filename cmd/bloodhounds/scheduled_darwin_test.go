@@ -31,6 +31,42 @@ func TestScheduledScanRefusesAnExecutableOutsideTheRuntimeCopy(t *testing.T) {
 	}
 }
 
+func TestScheduledScanRefusesASymlinkInPlaceOfTheRuntimeCopy(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home with spaces")
+	copy := scheduledCopy(t, home)
+	if err := os.Remove(copy); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "outside binary")
+	if err := os.WriteFile(target, []byte("outside executable fixture\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, copy); err != nil {
+		t.Fatal(err)
+	}
+	requireScheduledCopyRefusal(t, home, copy, target)
+}
+
+func requireScheduledCopyRefusal(t *testing.T, home, copy, executable string) {
+	t.Helper()
+	data := filepath.Join(home, "scan data")
+	record := filepath.Join(home, ".claude", "skills", "example")
+	if err := os.MkdirAll(record, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mac := fakemac.New(t)
+	var stdout, stderr bytes.Buffer
+	code := scanScheduled([]string{"--scheduled", "--data-dir", data, "--installed-as", record},
+		executable, home, 501, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+	want := "claude-bloodhounds: scan --scheduled must run from " + copy + ".\n"
+	if code != 2 || stdout.Len() != 0 || stderr.String() != want {
+		t.Errorf("copy refusal = %d, %q, %q; want 2, empty stdout, %q", code, stdout.String(), stderr.String(), want)
+	}
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Errorf("refused scan's data path: %v, want no such file", err)
+	}
+}
+
 func TestScheduledScanRequiresExplicitFlags(t *testing.T) {
 	home := t.TempDir()
 	data := filepath.Join(home, "not created")
