@@ -45,13 +45,16 @@ git archive HEAD | tar -xf - -C build/plugin
 mkdir -p build/plugin/bin
 cp -p build/bin/* build/plugin/bin/
 if [[ ${RELEASE_TEST_BUILD:-} == extra ]]; then
-    printf 'not on main\n' > build/plugin/extra.txt
+    printf 'not on main\n' > build/plugin/bin.txt
 fi
 if [[ ${RELEASE_TEST_BUILD:-} == empty-folder ]]; then
     mkdir build/plugin/empty
 fi
 if [[ ${RELEASE_TEST_BUILD:-} == not-executable ]]; then
     chmod 644 build/plugin/bin/bloodhounds
+    # Without its last newline too, so the binary's line is one read sees only at end of file.
+    sums=$(cat build/plugin/bin/SHA256SUMS)
+    printf '%s' "$sums" > build/plugin/bin/SHA256SUMS
 fi
 if [[ ${RELEASE_TEST_BUILD:-} == move-release ]]; then
     git update-ref refs/heads/release "$(git commit-tree -p release -m moved 'release^{tree}')"
@@ -203,7 +206,7 @@ git -C "$dir" worktree remove --force "$scratch/release-checkout"
 RELEASE_TEST_BUILD=unlisted run_release "$dir" 2026.12.1
 expect_refusal 'unlisted binary' 1 "$built"$'\n''release.sh: bin/SHA256SUMS in the release commit does not list bin/helper' "$dir" "$tip"
 RELEASE_TEST_BUILD=extra run_release "$dir" 2026.12.1
-expect_refusal 'file outside bin' 1 "$built"$'\n'"release.sh: the release commit changes extra.txt, outside bin/, from main's tree" "$dir" "$tip"
+expect_refusal 'file outside bin' 1 "$built"$'\n'"release.sh: the release commit changes bin.txt, outside bin/, from main's tree" "$dir" "$tip"
 
 RELEASE_TEST_BUILD=empty-folder run_release "$dir" 2026.12.1
 expect_refusal 'empty folder' 1 "$built"$'\n''release.sh: the release commit differs from build/plugin' "$dir" "$tip"

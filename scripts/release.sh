@@ -114,7 +114,7 @@ for binary in "$work/check"/bin/*; do
         refuse "bin/SHA256SUMS in the release commit does not list $name"
     fi
 done
-while read -r _ name; do
+while read -r _ name || [[ -n $name ]]; do
     if [[ $(git ls-tree "$commit" -- "$name") != 100755* ]]; then
         refuse "$name in the release commit is not executable"
     fi
