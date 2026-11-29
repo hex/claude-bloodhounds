@@ -95,12 +95,6 @@ func TestCheckInstallRejectsUnusableSkillsPaths(t *testing.T) {
 }
 
 func TestCheckInstallFollowsSkillsSymlinks(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(home, ".claude", "skills", "example")
-	target := filepath.Join(home, "plugin")
-	makeRecordFolder(t, filepath.Dir(path))
-	record := InstallRecord{Path: path}
-
 	for _, test := range []struct {
 		step  string
 		state InstallState
@@ -110,14 +104,15 @@ func TestCheckInstallFollowsSkillsSymlinks(t *testing.T) {
 		{"dangling symlink", NotListed},
 	} {
 		t.Run(test.step, func(t *testing.T) {
-			switch test.step {
-			case "live symlink":
+			home := t.TempDir()
+			path := filepath.Join(home, ".claude", "skills", "example")
+			target := filepath.Join(home, "plugin")
+			makeRecordFolder(t, filepath.Dir(path))
+			if test.step == "live symlink" {
 				makeRecordFolder(t, target)
+			}
+			if test.step != "missing" {
 				if err := os.Symlink(target, path); err != nil {
-					t.Fatal(err)
-				}
-			case "dangling symlink":
-				if err := os.Remove(target); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -125,7 +120,7 @@ func TestCheckInstallFollowsSkillsSymlinks(t *testing.T) {
 			if test.state == NotListed {
 				wantReason = path + " no longer exists"
 			}
-			got, reason := CheckInstall(home, record)
+			got, reason := CheckInstall(home, InstallRecord{Path: path})
 			if got != test.state || reason != wantReason {
 				t.Fatalf("CheckInstall = %v, %q, want %v, %q", got, reason, test.state, wantReason)
 			}
