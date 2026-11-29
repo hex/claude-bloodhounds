@@ -126,3 +126,20 @@ number, brief version and stale age to the ones `bin/bloodhounds` uses.
 
 `tsc -p mods/bloodhounds-band` type-checks the mod once Claude Code has loaded the plugin with
 `claude --plugin-dir .`, which writes the API types into `.claude-plugin/types/`.
+
+## The release script
+
+```bash
+bash tests/release_test.sh
+```
+
+checks `scripts/release.sh` in throwaway repositories under `TMPDIR`, with a stand-in `build.sh` that
+writes `build/plugin/` without a Go build. It checks each refusal's exit code and message, and that the
+`release` branch does not move: a malformed version, a branch other than `main` or a detached
+`HEAD`, a tracked change or an untracked file, a missing tag or one on another commit, an annotated tag
+of another version, a `plugin.json` of another version, no `release` branch, a version that is not
+above the `release` tip's (equal, and `2026.11.9` against `2026.11.10`), a build that fails, and a
+`bin/SHA256SUMS` that does not match the binary. For a release it checks the one new commit: its
+parent, message and files, an executable `bin/bloodhounds`, a tracked file that `.gitignore` matches,
+`main` and the worktree left as they were, and nothing left in `TMPDIR`. It opens no socket and
+pushes nothing.
