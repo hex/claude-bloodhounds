@@ -36,7 +36,8 @@ func scanThisMac(args []string, env map[string]string, stdout, stderr io.Writer)
 		if err != nil {
 			return failure(&store.UsageError{Message: fmt.Sprintf("claude-bloodhounds: cannot identify the daily scan executable: %v", err)}, stderr)
 		}
-		return scanScheduled(args, executable, home, os.Getuid(), stdout, stderr, sources, now, feeds.DefaultEndpoints())
+		return scanScheduled(args, executable, sources.Launchctl.Argv[0], home, os.Getuid(),
+			stdout, stderr, sources, now, feeds.DefaultEndpoints())
 	}
 	return scanCommand(args, env, stdout, stderr, sources, now, feeds.DefaultEndpoints())
 }
@@ -60,7 +61,7 @@ func scanCommand(args []string, env map[string]string, stdout, stderr io.Writer,
 }
 
 // scanScheduled checks the runtime copy and install record before creating or securing the explicit data folder.
-func scanScheduled(args []string, executable, home string, uid int, stdout, stderr io.Writer,
+func scanScheduled(args []string, executable, launchctlPath, home string, uid int, stdout, stderr io.Writer,
 	sources collect.Sources, now time.Time, endpoints feeds.Endpoints) int {
 	option, record, ok := scheduledOptions(args)
 	if !ok {
@@ -81,6 +82,7 @@ func scanScheduled(args []string, executable, home string, uid int, stdout, stde
 	if err != nil {
 		return failure(err, stderr)
 	}
+	sources.Launchctl.Argv = []string{launchctlPath}
 	return scanData(dataDir, home, stdout, stderr, sources, now, endpoints)
 }
 

@@ -50,7 +50,7 @@ func requireScheduledCopyRefusal(t *testing.T, home, copy, executable string) {
 	mac := fakemac.New(t)
 	var stdout, stderr bytes.Buffer
 	code := scanScheduled([]string{"--scheduled", "--data-dir", data, "--installed-as", record},
-		executable, home, 501, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+		executable, mac.Sources.Launchctl.Argv[0], home, 501, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
 	want := "claude-bloodhounds: scan --scheduled must run from " + copy + ".\n"
 	if code != 2 || stdout.Len() != 0 || stderr.String() != want {
 		t.Errorf("copy refusal = %d, %q, %q; want 2, empty stdout, %q", code, stdout.String(), stderr.String(), want)
@@ -142,13 +142,14 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 				t.Fatalf("data path before scan: %v, want no such file", err)
 			}
 			mac := fakemac.New(t)
+			launchctl, callsFile := recordingLaunchctl(t, home)
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"--scheduled", "--data-dir", data, "--installed-as", record}, id...)
 			uid := 501
 			if test.name == "another version" {
 				uid = 702
 			}
-			code := scanScheduled(args, copy, home, uid, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+			code := scanScheduled(args, copy, launchctl, home, uid, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
 			quotedHome := "'" + root + `/home O'"'"'Brien`
 			want := "claude-bloodhounds: skipped the daily scan: " + reason +
 				". To remove the daily scan, run /claude-bloodhounds:schedule uninstall from an installed bloodhounds; its logs stay in " +
@@ -182,8 +183,24 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 			if calls := mac.Calls(); len(calls) != 0 {
 				t.Errorf("idle scan ran commands %q, want none", calls)
 			}
+			if _, err := os.Lstat(callsFile); !os.IsNotExist(err) {
+				t.Errorf("idle scan invoked fake launchctl: marker stat = %v, want no such file", err)
+			}
 		})
 	}
+}
+
+func recordingLaunchctl(t *testing.T, home string) (script, calls string) {
+	t.Helper()
+	script = filepath.Join(home, "fake-launchctl")
+	calls = filepath.Join(home, "launchctl.calls")
+	const contents = `#!/bin/sh
+printf '%s\n' "$*" >> "${0%/*}/launchctl.calls"
+`
+	if err := os.WriteFile(script, []byte(contents), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return script, calls
 }
 
 func TestListedScheduledScanUsesTheResolvedCopyAndScans(t *testing.T) {
@@ -199,9 +216,11 @@ func TestListedScheduledScanUsesTheResolvedCopyAndScans(t *testing.T) {
 		t.Fatal(err)
 	}
 	mac := fakemac.New(t)
+	sources := mac.Sources
+	sources.Launchctl.Argv = []string{filepath.Join(home, "unused launchctl")}
 	var stdout, stderr bytes.Buffer
 	code := scanScheduled([]string{"--installed-as=" + record, "--scheduled", "--data-dir=" + data},
-		alias, home, 501, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+		alias, mac.Sources.Launchctl.Argv[0], home, 501, &stdout, &stderr, sources, scanTime, downFeeds())
 	want := "bloodhounds: open findings 0 critical, 0 high, 0 medium, 0 low, 1 info; 1 new, 0 resolved, 0 suppressed. " +
 		"KEV unavailable, 0 new KEV entries. Report: ~/scan data/report.md\n"
 	if code != 0 || stdout.String() != want || stderr.Len() != 0 {
