@@ -90,6 +90,11 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if test.name == "skills missing" {
+				if err := os.MkdirAll(filepath.Dir(record), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if test.contents != "" {
 				if err := os.WriteFile(path, []byte(test.contents), 0600); err != nil {
 					t.Fatal(err)
@@ -119,6 +124,23 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 			}
 			if _, err := os.Stat(data); !os.IsNotExist(err) {
 				t.Errorf("data path after idle scan: %v, want no such file", err)
+			}
+			claudeDir := filepath.Join(home, ".claude")
+			for _, folder := range []struct {
+				name, path string
+				present    bool
+			}{
+				{".claude", claudeDir, test.name != "plugins missing"},
+				{"plugins", filepath.Join(claudeDir, "plugins"), test.name != "plugins missing" && test.name != "skills missing"},
+				{"skills", filepath.Join(claudeDir, "skills"), test.name == "skills missing"},
+			} {
+				info, err := os.Lstat(folder.path)
+				if folder.present && (err != nil || !info.IsDir()) {
+					t.Errorf("%s folder after idle scan should be a directory: %v", folder.name, err)
+				}
+				if !folder.present && !os.IsNotExist(err) {
+					t.Errorf("%s folder after idle scan should be absent: %v", folder.name, err)
+				}
 			}
 			if calls := mac.Calls(); len(calls) != 0 {
 				t.Errorf("idle scan ran commands %q, want none", calls)
