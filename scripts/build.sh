@@ -34,26 +34,26 @@ export GOEXPERIMENT='' GOFIPS140=off CGO_CPPFLAGS='' CGO_CXXFLAGS=''
 export CGO_CFLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 export CGO_LDFLAGS="$CGO_CFLAGS"
 build_flags=(-trimpath -buildvcs=false)
-arm64_cc=clang
-amd64_cc='clang -arch x86_64'
+arm64_cc=/usr/bin/clang
+amd64_cc='/usr/bin/clang -arch x86_64'
 binary=build/bin/bloodhounds
 
 commit=$(git rev-parse HEAD)
-clang_version=$(clang --version | sed -n '1p')
-sdk_version=$(xcrun --show-sdk-version)
+clang_version=$("$arm64_cc" --version | sed -n '1p')
+sdk_version=$(/usr/bin/xcrun --show-sdk-version)
 developer_dir=$(xcode-select -p)
-xcode_version=$(plutil -extract CFBundleShortVersionString raw -o - "$developer_dir/../Info.plist")
-xcode_build=$(plutil -extract ProductBuildVersion raw -o - "$developer_dir/../version.plist")
+xcode_version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$developer_dir/../Info.plist")
+xcode_build=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$developer_dir/../version.plist")
 
 rm -rf -- build
 mkdir -p build/bin build/slices build/plugin
 GOARCH=arm64 CC="$arm64_cc" go build "${build_flags[@]}" -o build/slices/arm64 ./cmd/bloodhounds
 GOARCH=amd64 CC="$amd64_cc" go build "${build_flags[@]}" -o build/slices/amd64 ./cmd/bloodhounds
-lipo -create build/slices/arm64 build/slices/amd64 -output "$binary"
+/usr/bin/lipo -create build/slices/arm64 build/slices/amd64 -output "$binary"
 chmod 755 "$binary"
 
 for arch in arm64 x86_64; do
-    minos=$(otool -arch "$arch" -l "$binary" | awk '
+    minos=$(/usr/bin/otool -arch "$arch" -l "$binary" | awk '
         $1 == "cmd" { build_version = ($2 == "LC_BUILD_VERSION") }
         build_version && $1 == "minos" { print $2 }
     ')
@@ -64,7 +64,7 @@ for arch in arm64 x86_64; do
     fi
 done
 
-(cd build && shasum -a 256 bin/bloodhounds > bin/SHA256SUMS)
+(cd build && /usr/bin/shasum -a 256 bin/bloodhounds > bin/SHA256SUMS)
 
 cat > build/bin/BUILDINFO <<EOF
 Commit: $commit
@@ -88,8 +88,9 @@ CGO_CFLAGS=$CGO_CFLAGS
 CGO_LDFLAGS=$CGO_LDFLAGS
 CGO_CPPFLAGS=$CGO_CPPFLAGS
 CGO_CXXFLAGS=$CGO_CXXFLAGS
-GOARCH=arm64 CC="$arm64_cc" go build ${build_flags[*]} -o build/slices/arm64 ./cmd/bloodhounds
-GOARCH=amd64 CC="$amd64_cc" go build ${build_flags[*]} -o build/slices/amd64 ./cmd/bloodhounds
+CC paths below are relative to the macOS filesystem root.
+GOARCH=arm64 CC="${arm64_cc#/}" go build ${build_flags[*]} -o build/slices/arm64 ./cmd/bloodhounds
+GOARCH=amd64 CC="${amd64_cc#/}" go build ${build_flags[*]} -o build/slices/amd64 ./cmd/bloodhounds
 EOF
 
 git archive "$commit" | tar -xf - -C build/plugin
@@ -97,5 +98,5 @@ mkdir -p build/plugin/bin
 cp -p build/bin/* build/plugin/bin/
 
 read -r sha256 _ < build/bin/SHA256SUMS
-size=$(stat -f '%z' "$binary")
+size=$(/usr/bin/stat -f '%z' "$binary")
 printf '%s (%s bytes) sha256 %s\n' "$binary" "$size" "$sha256"
