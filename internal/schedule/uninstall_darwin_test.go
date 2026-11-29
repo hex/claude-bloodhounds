@@ -81,10 +81,10 @@ func TestUninstallBootsOutBeforeRemovingEitherCopy(t *testing.T) {
 	if err := os.Remove(bootoutError); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.m.Uninstall(f.data); got != "removed the daily scan; scan results stay in "+f.data || err != nil {
+	if got, err := f.m.Uninstall(f.data); got != "no daily scan is installed" || err != nil {
 		t.Fatalf("repeat Uninstall = %q, %v", got, err)
 	}
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls()
 }
 
 func TestUninstallNamesAndLeavesUnexpectedRuntimeEntries(t *testing.T) {
@@ -124,4 +124,19 @@ func TestUninstallNamesAndLeavesUnexpectedRuntimeEntries(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "runtime.lock")); errors.Is(err, os.ErrNotExist) {
 		t.Fatal("runtime lock was removed")
 	}
+}
+
+func TestCleanDataNeverGetsAPythonRuntimeLock(t *testing.T) {
+	f := newScheduleFixture(t)
+	if _, err := f.m.Install(f.data, f.root); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(f.data, "runtime.lock")
+	requireAbsent(t, lock)
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds", "bootstrap gui/702 "+f.agentPath())
+	if _, err := f.m.Uninstall(f.data); err != nil {
+		t.Fatal(err)
+	}
+	requireAbsent(t, lock)
+	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
 }

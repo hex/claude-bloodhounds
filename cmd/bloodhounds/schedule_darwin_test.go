@@ -85,3 +85,22 @@ func TestScheduleUninstallReportsMalformedAgentOnOneStdoutLine(t *testing.T) {
 		t.Errorf("launchctl calls = %q, %v; want a single bootout", got, err)
 	}
 }
+
+func TestScheduleUninstallWithoutAnAgentCreatesNothing(t *testing.T) {
+	home := t.TempDir()
+	fake, calls := recordingLaunchctl(t, home)
+	m := schedule.Manager{Home: home, Launchctl: fake, Label: schedule.Label, UID: 702}
+	data := filepath.Join(home, "not created")
+	for _, args := range [][]string{{"uninstall", "--data-dir", data}, {"uninstall"}} {
+		var stdout, stderr bytes.Buffer
+		code := scheduleAction(args, nil, &stdout, &stderr, m)
+		if code != 0 || stdout.String() != "bloodhounds: no daily scan is installed\n" || stderr.Len() != 0 {
+			t.Errorf("uninstall without an agent = %d, %q, %q; want 0 and the no-schedule line", code, stdout.String(), stderr.String())
+		}
+	}
+	for _, path := range []string{data, calls, filepath.Join(home, "Library")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("uninstall without an agent created %s: %v", path, err)
+		}
+	}
+}

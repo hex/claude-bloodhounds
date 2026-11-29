@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -236,6 +237,9 @@ func (m Manager) removeLegacyCopies(data string, former *installedAgent) error {
 		return err
 	}
 	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
 		path, err := resolvedPath(dir)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -263,6 +267,16 @@ func removeLegacy(path string, alreadyLocked bool) error {
 		return err
 	}
 	defer folder.Close()
+	entries, err := fs.ReadDir(folder.FS(), ".")
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
+		return entry.Name() == "runtime" && entry.Type()&os.ModeSymlink != 0 ||
+			strings.HasPrefix(entry.Name(), ".runtime-") && entry.IsDir()
+	}) {
+		return nil
+	}
 	remove := func() error {
 		entries, err := fs.ReadDir(folder.FS(), ".")
 		if err != nil {
