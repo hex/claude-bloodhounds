@@ -14,6 +14,9 @@ import (
 	"claude-bloodhounds/internal/store"
 )
 
+// Standalone status tests link in a fake executable so a regression cannot call launchd.
+var scheduleLaunchctlPath = "/bin/launchctl"
+
 func localSchedule(env map[string]string) (schedule.Manager, error) {
 	home, err := homeFolder(env)
 	if err != nil {
@@ -23,7 +26,7 @@ func localSchedule(env map[string]string) (schedule.Manager, error) {
 	if err != nil {
 		return schedule.Manager{}, err
 	}
-	return schedule.Manager{Executable: executable, Launchctl: "/bin/launchctl", Home: home, Label: schedule.Label, UID: os.Getuid(), Sleep: time.Sleep}, nil
+	return schedule.Manager{Executable: executable, Launchctl: scheduleLaunchctlPath, Home: home, Label: schedule.Label, UID: os.Getuid(), Sleep: time.Sleep}, nil
 }
 
 func scheduleCommand(args []string, env map[string]string, stdout, stderr io.Writer) int {

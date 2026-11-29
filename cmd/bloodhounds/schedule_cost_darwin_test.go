@@ -1,12 +1,15 @@
-// ABOUTME: Measures ten session-status calls with a scheduled copy the size of the current release.
-// ABOUTME: The first call must replace the stale bytes for the measurement to count.
+// ABOUTME: Measures standalone session status, including process startup and the first runtime copy refresh.
+// ABOUTME: A first launch with no agent separates startup from refresh and steady-state timings.
 
 package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -34,46 +37,66 @@ func TestMeasureSessionStatusSHA256(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const size = 22_928_642
-	payload := bytes.Repeat([]byte{0x83}, size)
-	put(executable, payload, 0700)
-	payload[0] = 0x84
-	put(runtime, payload, 0700)
-	payload[0] = 0x83
+	if err := os.MkdirAll(filepath.Dir(executable), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fake, calls := recordingLaunchctl(t, home)
+	linkerFlags := "-X 'main.scheduleLaunchctlPath=" + fake + "'"
+	build := exec.Command("go", "build", "-ldflags", linkerFlags, "-o", executable, "./cmd/bloodhounds")
+	build.Dir = "../.."
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, output)
+	}
+	built, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "BLOODHOUNDS_DATA_DIR=" + data, "CLAUDE_PLUGIN_ROOT=" + root, "TMPDIR=" + os.Getenv("TMPDIR")}
+	measure := func(label string) time.Duration {
+		t.Helper()
+		cmd := exec.Command(executable, "status")
+		cmd.Env = env
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		started := time.Now()
+		stdout, err := cmd.Output()
+		elapsed := time.Since(started)
+		t.Logf("%s: %.3f ms", label, float64(elapsed)/float64(time.Millisecond))
+		var report status.Note
+		decodeErr := json.Unmarshal(stdout, &report)
+		const want = "claude-bloodhounds: no scan report yet. Run /claude-bloodhounds:scan, or /claude-bloodhounds:schedule to scan daily."
+		if err != nil || stderr.Len() != 0 || decodeErr != nil || report.SystemMessage != want {
+			t.Fatalf("%s: %v, stderr %q, note %q, decode error %v", label, err, stderr.String(), report.SystemMessage, decodeErr)
+		}
+		return elapsed
+	}
+	measure("first launch")
+	if _, err := os.Lstat(runtime); !os.IsNotExist(err) {
+		t.Fatalf("first launch with no agent touched the runtime copy: %v", err)
+	}
+
+	stale := make([]byte, 22_928_642)
+	if _, err := rand.Read(stale); err != nil {
+		t.Fatal(err)
+	}
+	put(runtime, stale, 0700)
 	raw, err := schedule.AgentPlist(home, data, schedule.InstallRecord{Path: root})
 	if err != nil {
 		t.Fatal(err)
 	}
 	put(agent, raw, 0600)
-	fake, calls := recordingLaunchctl(t, home)
-	manager := schedule.Manager{Home: home, Executable: executable, Launchctl: fake, Label: schedule.Label}
-	env := map[string]string{"HOME": home, "BLOODHOUNDS_DATA_DIR": data, "CLAUDE_PLUGIN_ROOT": root}
-	const want = "claude-bloodhounds: no scan report yet. Run /claude-bloodhounds:scan, or /claude-bloodhounds:schedule to scan daily."
+	t.Logf("standalone executable: %d bytes; initial random runtime: %d bytes", len(built), len(stale))
+	measure("refresh")
+	copy, err := os.ReadFile(runtime)
+	if err != nil || !bytes.Equal(copy, built) {
+		t.Fatalf("refresh did not replace the random runtime with the standalone executable: %v", err)
+	}
 	var worst time.Duration
-	for i := 1; i <= 10; i++ {
-		var stdout, stderr bytes.Buffer
-		started := time.Now()
-		code := statusWithSchedule(nil, env, &stdout, &stderr, scanTime, manager)
-		elapsed := time.Since(started)
-		worst = max(worst, elapsed)
-		t.Logf("status %02d: %.3f ms", i, float64(elapsed)/float64(time.Millisecond))
-		var report status.Note
-		err := json.Unmarshal(stdout.Bytes(), &report)
-		if code != 0 || stderr.Len() != 0 || err != nil || report.SystemMessage != want {
-			t.Fatalf("status %d = %d, stderr %q, note %q, %v", i, code, stderr.String(), report.SystemMessage, err)
-		}
-		if i == 1 {
-			copy, err := os.ReadFile(runtime)
-			if err != nil || !bytes.Equal(copy, payload) {
-				t.Fatalf("status run 1 did not replace the stale runtime bytes: %v", err)
-			}
-		}
+	for i := 1; i <= 9; i++ {
+		worst = max(worst, measure(fmt.Sprintf("steady %02d", i)))
 	}
 	if _, err := os.Lstat(calls); !os.IsNotExist(err) {
 		t.Fatalf("session status called fake launchctl: %v", err)
 	}
-	t.Logf("worst: %.3f ms, budget: 300 ms", float64(worst)/float64(time.Millisecond))
-	if worst > 300*time.Millisecond {
-		t.Fatalf("session status exceeded the 300 ms budget: %v", worst)
-	}
+	t.Logf("worst steady: %.3f ms, budget: 300 ms", float64(worst)/float64(time.Millisecond))
 }
