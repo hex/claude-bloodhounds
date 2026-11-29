@@ -141,8 +141,9 @@ of another version, a `plugin.json` of another version, no `release` branch, a v
 above the `release` tip's (equal, `2026.11.9` against `2026.11.10` and `2026.9.1` against
 `2026.10.1`), a `release` tip whose version is malformed, a `release` branch checked out in another
 worktree, a build that fails, a `bin/SHA256SUMS` that does not match the binary or leaves a binary
-out, a file outside `bin/` that differs from main's, and a `release` branch that moves while the
-script runs. For a release, from an annotated tag in a repository that records no file modes,
+out, a file outside `bin/` that differs from main's, a binary that is not executable, an empty folder the
+release commit cannot hold, a tracked dangling link `diff` cannot read, a `release` branch that
+moves while the script runs, and one whose lock file is in the way. For a release, from an annotated tag in a repository that records no file modes,
 it checks the one new commit: its parent, message and files, an executable `bin/bloodhounds`, a tracked file that `.gitignore` matches,
 `main` and the worktree left as they were, and nothing left in `TMPDIR`. It opens no socket and
 pushes nothing.

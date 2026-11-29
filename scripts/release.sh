@@ -73,7 +73,8 @@ if ! is_above "$version" "$release_version"; then
     refuse "$version is not above $release_version, the release branch's version"
 fi
 # Moving a branch another worktree has checked out would leave that worktree's files out of step.
-if git worktree list --porcelain | grep -qx 'branch refs/heads/release'; then
+worktrees=$(git worktree list --porcelain)
+if [[ $'\n'$worktrees$'\n' == *$'\nbranch refs/heads/release\n'* ]]; then
     refuse 'the release branch is checked out in another worktree'
 fi
 
@@ -92,10 +93,12 @@ tree=$(GIT_INDEX_FILE=$work/index git --git-dir="$git_dir" write-tree)
 commit=$(git commit-tree "$tree" -p "$release_tip" -m "Release $version from main $head")
 
 # The release is main's tree with only bin/ replaced: same files, contents and modes elsewhere.
-changed=$(git diff-tree -r --no-renames --name-only "$head" "$commit" | grep -v '^bin/' || true)
-if [[ -n $changed ]]; then
-    refuse "the release commit changes ${changed%%$'\n'*}, outside bin/, from main's tree"
-fi
+differences=$(git diff-tree -r --no-renames --name-only "$head" "$commit")
+while IFS= read -r path; do
+    if [[ -n $path && $path != bin/* ]]; then
+        refuse "the release commit changes $path, outside bin/, from main's tree"
+    fi
+done <<<"$differences"
 
 # Check the commit out into a new folder, and check its checksums and its files against build/plugin.
 mkdir "$work/check"
@@ -111,11 +114,27 @@ for binary in "$work/check"/bin/*; do
         refuse "bin/SHA256SUMS in the release commit does not list $name"
     fi
 done
-if ! diff -r "$plugin_tree" "$work/check" >/dev/null 2>"$work/diff-errors" || [[ -s $work/diff-errors ]]; then
+while read -r _ name; do
+    if [[ $(git ls-tree "$commit" -- "$name") != 100755* ]]; then
+        refuse "$name in the release commit is not executable"
+    fi
+done <"$work/check/bin/SHA256SUMS"
+# diff -r exits 0 past a file it cannot read, such as a dangling link, so its stderr counts too.
+compared=0
+diff -r "$plugin_tree" "$work/check" >/dev/null 2>"$work/diff-errors" || compared=$?
+if [[ -s $work/diff-errors ]]; then
+    diff_error=$(head -n 1 "$work/diff-errors")
+    refuse "diff could not read every file: $diff_error"
+fi
+if ((compared != 0)); then
     refuse 'the release commit differs from build/plugin'
 fi
 
-if ! git update-ref -m "release $version" refs/heads/release "$commit" "$release_tip" 2>/dev/null; then
-    refuse "the release branch moved from $release_tip while release.sh ran; run it again"
+if ! git update-ref -m "release $version" refs/heads/release "$commit" "$release_tip" 2>"$work/update-errors"; then
+    if [[ $(git rev-parse -q --verify refs/heads/release) != "$release_tip" ]]; then
+        refuse "the release branch moved from $release_tip while release.sh ran; run it again"
+    fi
+    update_error=$(head -n 1 "$work/update-errors")
+    refuse "could not move the release branch: $update_error"
 fi
 printf 'release.sh: committed %s on release for %s, from main %s; nothing is pushed\n' "$commit" "$version" "$head"

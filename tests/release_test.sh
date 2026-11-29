@@ -4,7 +4,7 @@
 set -euo pipefail
 
 repo_root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-test.XXXXXX")
+scratch=$(CDPATH='' cd -- "$(mktemp -d "${TMPDIR:-/tmp}/release-test.XXXXXX")" && pwd)
 trap 'rm -rf -- "$scratch"' EXIT
 failures=0
 
@@ -15,7 +15,8 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 # Writes a stand-in build.sh: it refuses a dirty worktree as the real one does, writes a binary and its
 # SHA256SUMS, and lays out build/plugin as main's tree with the binary in bin/. RELEASE_TEST_BUILD
 # makes it fail ("fail"), change the binary after its checksum ("corrupt"), add a binary SHA256SUMS
-# does not list ("unlisted"), add a file outside bin/ ("extra") or move the release branch ("move-release").
+# does not list ("unlisted"), add a file outside bin/ ("extra") or an empty folder ("empty-folder"), leave
+# the binary not executable ("not-executable") or move the release branch ("move-release").
 write_build() {
     cat > "$1/scripts/build.sh" <<'EOF'
 #!/bin/bash
@@ -45,6 +46,12 @@ mkdir -p build/plugin/bin
 cp -p build/bin/* build/plugin/bin/
 if [[ ${RELEASE_TEST_BUILD:-} == extra ]]; then
     printf 'not on main\n' > build/plugin/extra.txt
+fi
+if [[ ${RELEASE_TEST_BUILD:-} == empty-folder ]]; then
+    mkdir build/plugin/empty
+fi
+if [[ ${RELEASE_TEST_BUILD:-} == not-executable ]]; then
+    chmod 644 build/plugin/bin/bloodhounds
 fi
 if [[ ${RELEASE_TEST_BUILD:-} == move-release ]]; then
     git update-ref refs/heads/release "$(git commit-tree -p release -m moved 'release^{tree}')"
@@ -198,10 +205,28 @@ expect_refusal 'unlisted binary' 1 "$built"$'\n''release.sh: bin/SHA256SUMS in t
 RELEASE_TEST_BUILD=extra run_release "$dir" 2026.12.1
 expect_refusal 'file outside bin' 1 "$built"$'\n'"release.sh: the release commit changes extra.txt, outside bin/, from main's tree" "$dir" "$tip"
 
+RELEASE_TEST_BUILD=empty-folder run_release "$dir" 2026.12.1
+expect_refusal 'empty folder' 1 "$built"$'\n''release.sh: the release commit differs from build/plugin' "$dir" "$tip"
+RELEASE_TEST_BUILD=not-executable run_release "$dir" 2026.12.1
+expect_refusal 'binary not executable' 1 "$built"$'\n''release.sh: bin/bloodhounds in the release commit is not executable' "$dir" "$tip"
+: > "$dir/.git/refs/heads/release.lock"
+run_release "$dir" 2026.12.1
+rm "$dir/.git/refs/heads/release.lock"
+expect_refusal 'release locked' 1 "$built"$'\n'"release.sh: could not move the release branch: fatal: update_ref failed for ref 'refs/heads/release': cannot lock ref 'refs/heads/release': Unable to create '$dir/.git/refs/heads/release.lock': File exists." "$dir" "$tip"
+
 RELEASE_TEST_BUILD=move-release run_release "$dir" 2026.12.1
 moved=$(git -C "$dir" rev-parse release)
 [[ $(git -C "$dir" log -1 --format=%s release) == moved ]] || fail 'release moved' 'the moved commit is gone'
 expect_refusal 'release moved' 1 "$built"$'\n'"release.sh: the release branch moved from $tip while release.sh ran; run it again" "$dir" "$moved"
+
+dir=$(make_repo 2026.12.1 2026.11.1)
+tip=$(git -C "$dir" rev-parse release)
+ln -s missing "$dir/dangling"
+git -C "$dir" add dangling
+git -C "$dir" commit -q -m 'Track a dangling link'
+git -C "$dir" tag -f v2026.12.1 >/dev/null
+run_release "$dir" 2026.12.1
+expect_refusal 'dangling link' 1 "$built"$'\n'"release.sh: diff could not read every file: diff: $dir/build/plugin/dangling: No such file or directory" "$dir" "$tip"
 
 dir=$(make_repo 2026.11.10 2026.11.9)
 tip=$(git -C "$dir" rev-parse release)
