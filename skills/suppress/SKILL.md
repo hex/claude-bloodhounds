@@ -47,7 +47,7 @@ The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
 5. Suppress each chosen finding:
 
    ```bash
-   BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<reason>' --days <n>
+   "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<reason>' --days <n> --data-dir "${CLAUDE_PLUGIN_DATA}"
    ```
 
    Quote the fingerprint and the reason in single quotes, writing each `'` in the reason as

@@ -35,7 +35,7 @@ The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
    timeout 600000 ms):
 
    ```bash
-   BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan
+   "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan --data-dir "${CLAUDE_PLUGIN_DATA}"
    ```
 
    Exit 3 means a scan is already running: wait for it rather than starting another.
@@ -43,7 +43,7 @@ The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
    it:
 
    ```bash
-   BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" brief
+   "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" brief --data-dir "${CLAUDE_PLUGIN_DATA}"
    ```
 
    It opens with the counts by severity, new and resolved, and the KEV, EPSS and Zero Wire status
@@ -105,7 +105,7 @@ The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
 10. If the user accepts a risk, offer to suppress it for the days they name, with their reason:
 
     ```bash
-    BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<why>' --days <n>
+    "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" suppress '<fingerprint>' --reason '<why>' --days <n> --data-dir "${CLAUDE_PLUGIN_DATA}"
     ```
 
     A suppressed finding stays in the report and comes back as new when the suppression expires. It

@@ -10,7 +10,7 @@ and `brew vulns`.
 Give the Bash call a timeout of 600000 ms.
 
 ```bash
-BLOODHOUNDS_DATA_DIR="${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan
+"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" scan --data-dir "${CLAUDE_PLUGIN_DATA}"
 ```
 
 - Exit 0 prints one summary line: open findings by severity, new, resolved and suppressed counts, the

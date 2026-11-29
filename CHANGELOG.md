@@ -6,9 +6,11 @@ Notable changes to claude-bloodhounds, in the
 
 ## Unreleased (Go build)
 
-`bloodhounds` rewritten in Go. The hooks and skills still run the Python version until the Go build replaces it. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
+`bloodhounds` rewritten in Go. The hooks, skills and band run the binary at `bin/bloodhounds`, which in the repo stays the Python launcher until the release build puts the Go binary there. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
 
 ### Added
+- `schedule install`, `schedule status` and `schedule uninstall` in Go. The daily scan runs one copy of the binary at `~/Library/Application Support/claude-bloodhounds/runtime/bloodhounds`, outside the data folder, and `schedule install` takes over an agent the Python version installed. Once Claude Code no longer lists the plugin, the daily scan skips its scan and logs the commands that remove it; reinstalling the plugin makes it scan again. `schedule install` needs `--plugin-root`, which the schedule skill passes.
+- The band says when `bin/bloodhounds` is missing or does not start, and that the guard and the session note are off then, in place of "no scan yet".
 - `--data-dir DIR` on `scan`, `status`, `brief` and `suppress` names the data folder when `BLOODHOUNDS_DATA_DIR` is unset, ahead of `CLAUDE_PLUGIN_DATA`. `bloodhounds data-dir` prints the folder those commands use, after creating it.
 - `report.md` has a Claude Code plugins section after Machine state. It lists each plugin that runs code on its own (hooks, mods, MCP servers, language servers, monitors or a command source) or might, when it can't tell what the plugin runs, each plugin from a marketplace other than the official ones, and each plugin that `blocklist.json` names. Plugins in `~/.claude/skills` come from no marketplace, so it lists every one. It reads only Claude Code's plugin, marketplace and blocklist files and the plugins in `~/.claude/skills`. It reads no settings, so a plugin it lists may be one you have turned off. It counts the plugins synced from claude.ai and doesn't inspect them. It offers no fix and checks for no updates.
 
@@ -22,7 +24,6 @@ Notable changes to claude-bloodhounds, in the
 - A feed fetch gives the DNS lookup and the connection attempts 30 s in all, spread over the host's addresses. The Python version gave each address 30 s to connect and put no limit on the lookup. Each read or write still has 30 s, and a slow download that keeps arriving still finishes.
 - `suppress` and the scan refuse a `suppressions.json` that holds half of a UTF-16 surrogate pair as a `\u` escape, and exit 1. The Python version wrote one when `--reason` came in bytes that are not UTF-8. Delete that rule from the file and suppress the finding again.
 - `suppress` refuses `--reason=--` and `--days=--` with the usage text and exit 2, where the Python version could end in a traceback. A `suppress` command line it cannot parse, such as a missing or unknown argument, prints only the usage text.
-- The usage text leaves out `schedule`, which the Go build does not have yet.
 - An OS error the Python version left uncaught, such as a file it cannot write, prints one `bloodhounds: <error>` line and exits 1, in place of a traceback. Hook input that is JSON but not an object also gets one line and exit 1, such as `bloodhounds guard: the hook input is a JSON array, not an object`.
 - Error text that came from Python now comes from Go. Each message keeps its prefix, such as `could not fetch <url>: `, `<url> sent invalid JSON: ` or `brew outdated printed unexpected JSON: `, and Go's own text follows it: its OS error text, JSON type names (array, not list) and JSON values written as JSON. This text reaches `findings.json` and `report.md` as well as stderr.
 - The Go build is stricter or looser than the Python version on input that only a hand-edited file, an unusual `brew` output, an odd Info.plist or a malformed feed holds:

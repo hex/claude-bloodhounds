@@ -1,4 +1,5 @@
-// ABOUTME: Draws one row above the prompt from the last scan's findings.json, and the bloodhounds pane with its brief.
+// ABOUTME: Draws one row above the prompt from the last scan's findings.json, or says bin/bloodhounds is missing or does
+// ABOUTME: not start, and the bloodhounds pane with its brief.
 // ABOUTME: Brief runs /claude-bloodhounds:brief, Details or /bloodhounds opens the pane, Dismiss hides one scan's band,
 // ABOUTME: Scan runs /claude-bloodhounds:scan with no report or a stale one, and
 // ABOUTME: Suppress hands a finding to the suppress skill; the mod reads findings.json, never scans or writes it.
@@ -15,6 +16,8 @@ import type { Report } from './report'
 const POLL_MS = 60_000
 // How long bloodhounds brief --json may take; it reads findings.json and never scans.
 const BRIEF_TIMEOUT_MS = 30_000
+// How long bin/bloodhounds data-dir may take at load; it prints the data folder and never scans.
+const DATA_DIR_TIMEOUT_MS = 10_000
 // How long open may take to hand a System Settings address to macOS.
 const OPEN_TIMEOUT_MS = 10_000
 export const BRIEF_COMMAND = 'claude-bloodhounds:brief'
@@ -54,6 +57,26 @@ function isDismissedOut(shown: ShownReport): boolean {
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
+}
+
+// The guard and the session note are hooks that run bin/bloodhounds, and a hook that cannot run lets the session go
+// on without a word, so the band says it: a missing file, or one that does not start (the run rejects, or the process
+// ends with a code bloodhounds never exits with, as when macOS stops a binary it will not run). data-dir needs no scan;
+// its exit 1 or 2 (a data folder it cannot use or refuses) means it ran, and the brief run reports those.
+async function binaryProblem($: EngineInterface, root: string, dir: string): Promise<string | null> {
+  const off = 'so the guard and the session note are off'
+  if (!(await $.fs.exists(`${root}/bin/bloodhounds`))) return `bin/bloodhounds is missing, ${off}`
+  try {
+    const ran = await $.process.run([`${root}/bin/bloodhounds`, 'data-dir'], {
+      env: { BLOODHOUNDS_DATA_DIR: dir },
+      timeoutMs: DATA_DIR_TIMEOUT_MS,
+    })
+    if (ran.exitCode <= 2) return null
+    const said = ran.stderr.trim()
+    return `bin/bloodhounds does not start (it exited ${ran.exitCode}${said ? `: ${said}` : ''}), ${off}`
+  } catch (error) {
+    return `bin/bloodhounds does not start (${(error as Error).message}), ${off}`
+  }
 }
 
 // Opens the pane, or says why the surface did not draw it.
@@ -209,6 +232,12 @@ export const register: Register = on => {
       await update($, pane, (): PaneView => ({ kind: 'unreadable', reason, offersScan: false }))
       return next(e)
     }
+    const problem = await binaryProblem($, root, dir)
+    if (problem !== null) {
+      await update($, band, (): Band => ({ kind: 'unreadable', reason: problem }))
+      await update($, pane, (): PaneView => ({ kind: 'unreadable', reason: problem, offersScan: false }))
+      return next(e)
+    }
     const findings = `${dir}/findings.json`
     let readMtimeMs: number | undefined
     let report: Report | undefined
@@ -223,7 +252,7 @@ export const register: Register = on => {
     // The CLI groups and ranks the findings for the pane, as it does for the brief skill.
     const readBrief = async (): Promise<typeof brief> => {
       try {
-        const ran = await $.process.run(['/usr/bin/python3', '-I', '-S', `${root}/bin/bloodhounds`, 'brief', '--json'], {
+        const ran = await $.process.run([`${root}/bin/bloodhounds`, 'brief', '--json'], {
           env: { BLOODHOUNDS_DATA_DIR: dir },
           timeoutMs: BRIEF_TIMEOUT_MS,
         })

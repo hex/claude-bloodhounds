@@ -121,11 +121,22 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     // How many reads of findings.json fail before one answers.
     readFails: 0,
     hookEnv: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: ROOT } as Record<string, string>,
+    // Whether bin/bloodhounds is there, and what its data-dir run at load answers, or 'cannot start' for a run that
+    // rejects; data-dir runs are kept apart from the brief and open runs the other tests count.
+    isBinaryMissing: false,
+    dataDir: { exitCode: 0, stdout: `${DATA}\n`, stderr: '' } as { exitCode: number; stdout: string; stderr: string } | 'cannot start',
+    dataDirRuns: [] as Run[],
   }
   mock.env(on, env)
   mock.store(on, store)
   on('process.hookEnv', () => ({ value: state.hookEnv }))
   on('process.run', (_, e) => {
+    if (e.argv[1] === 'data-dir') {
+      state.dataDirRuns.push({ argv: e.argv, env: e.init?.env })
+      // A process.run hook that throws is skipped, so the run rejects as one that cannot start does.
+      if (state.dataDir === 'cannot start') throw new Error('bloodhounds could not start')
+      return { value: { ...state.dataDir, isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     state.runs.push({ argv: e.argv, env: e.init?.env })
     if (e.argv[0] === '/usr/bin/open' && state.openFails) throw new Error('open could not start')
     return { value: { ...state.brief, isStdoutTruncated: false, isStderrTruncated: false } }
@@ -139,7 +150,9 @@ function world(on: On, env: Record<string, string> = {}, store: Record<string, u
     state.toasts.push(e.text)
     return { value: undefined }
   })
-  on('fs.exists', (_, e) => ({ value: e.path === FINDINGS && state.text !== undefined }))
+  on('fs.exists', (_, e) => ({
+    value: e.path === `${ROOT}/bin/bloodhounds` ? !state.isBinaryMissing : e.path === FINDINGS && state.text !== undefined,
+  }))
   on('fs.stat', (_, e) => {
     if (e.path !== FINDINGS || state.text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: { kind: 'file' as const, size: state.text.length, mtimeMs: state.mtimeMs, isLink: false } }
@@ -606,8 +619,9 @@ test("the pane runs the plugin's brief --json on the data folder once per scan, 
   await clock.advance(MINUTE_MS)
 
   expect(state.runs).toEqual([
-    { argv: ['/usr/bin/python3', '-I', '-S', `${ROOT}/bin/bloodhounds`, 'brief', '--json'], env: { BLOODHOUNDS_DATA_DIR: DATA } },
+    { argv: [`${ROOT}/bin/bloodhounds`, 'brief', '--json'], env: { BLOODHOUNDS_DATA_DIR: DATA } },
   ])
+  expect(state.dataDirRuns).toEqual([{ argv: [`${ROOT}/bin/bloodhounds`, 'data-dir'], env: { BLOODHOUNDS_DATA_DIR: DATA } }])
   expect(seen(await paneNow($), 'scanned 26 h ago (stale: scan again)')).toEqual({
     text: 'scanned 26 h ago (stale: scan again)', color: 'warning', weight: undefined, dimColor: false,
   })
@@ -813,4 +827,60 @@ test('nothing opens the pane at session start; /bloodhounds and Details open it 
 
   expect(state.opened).toEqual([0, 1, 2].map(() => ({ id: PANE_ID, title: 'bloodhounds' })))
   expect(state.toasts).toEqual(['bloodhounds pane: the terminal is 80 columns wide'])
+})
+
+test('with bin/bloodhounds missing the band and the pane say the guard and the session note are off, not "no scan yet"', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.isBinaryMissing = true
+  write(findings())
+  await start($)
+  await clock.advance(MINUTE_MS)
+
+  const said = 'bin/bloodhounds is missing, so the guard and the session note are off'
+  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', said])
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([said])
+  await ui.unmount()
+  expect(state.dataDirRuns).toEqual([])
+  expect(state.runs).toEqual([])
+})
+
+test('a bin/bloodhounds that cannot start says so with its error, apart from a missing one', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.dataDir = 'cannot start'
+  write(findings())
+  await start($)
+  await clock.advance(MINUTE_MS)
+
+  const said = 'bin/bloodhounds does not start (no implementation for process.run), so the guard and the session note are off'
+  expect((await bandNow($)).map(t => t.text)).toEqual(['◉ bloodhounds', '│', said])
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual([said])
+  await ui.unmount()
+  expect(state.dataDirRuns.length).toBe(1)
+  expect(state.runs).toEqual([])
+})
+
+test('a bin/bloodhounds stopped before it answers, as macOS stops a binary it will not run, does not start', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.dataDir = { exitCode: 137, stdout: '', stderr: 'Killed: 9\n' }
+  write(findings())
+  await start($)
+
+  expect((await bandNow($))[2]?.text).toBe(
+    'bin/bloodhounds does not start (it exited 137: Killed: 9), so the guard and the session note are off',
+  )
+})
+
+test('a bin/bloodhounds that refuses the data folder starts, so the band goes on to the report', async ($, on) => {
+  mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  state.dataDir = { exitCode: 2, stdout: '', stderr: 'bloodhounds: the data folder is not private\n' }
+  write(findings())
+  await start($)
+
+  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 118 new · 2 new KEV entries (1 possible match) · scanned 0 h ago')
 })
