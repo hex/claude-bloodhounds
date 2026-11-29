@@ -104,3 +104,43 @@ func TestScheduleUninstallWithoutAnAgentCreatesNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusKeepsItsNoteWhenRefreshFails(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".claude", "skills", "example")
+	data := filepath.Join(home, "scan data")
+	executable := filepath.Join(root, "bin", "bloodhounds")
+	agent := filepath.Join(home, "Library", "LaunchAgents", schedule.Label+".plist")
+	runtime := schedule.RuntimeFolder(home)
+	put := func(path string, raw []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(executable, []byte("fixture"))
+	put(runtime, []byte("obstructing file"))
+	raw, err := schedule.AgentPlist(home, data, schedule.InstallRecord{Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(agent, raw)
+	fake, calls := recordingLaunchctl(t, home)
+	m := schedule.Manager{Home: home, Executable: executable, Launchctl: fake, Label: schedule.Label}
+	var stdout, stderr bytes.Buffer
+	env := map[string]string{"HOME": home, "CLAUDE_PLUGIN_ROOT": root, "BLOODHOUNDS_DATA_DIR": data}
+	code := statusWithSchedule(nil, env, &stdout, &stderr, scanTime, m)
+	var note status.Note
+	decodeErr := json.Unmarshal(stdout.Bytes(), &note)
+	want := "claude-bloodhounds: no scan report yet. Run /claude-bloodhounds:scan, or /claude-bloodhounds:schedule to scan daily.\n" +
+		"the daily scan's copy could not be refreshed: " + runtime + " is not a directory"
+	if code != 0 || stderr.Len() != 0 || decodeErr != nil || note.SystemMessage != want {
+		t.Errorf("status with failed refresh = %d, stderr %q, note %q, decode %v; want 0 and %q", code, stderr.String(), note.SystemMessage, decodeErr, want)
+	}
+	if _, err := os.Lstat(calls); !os.IsNotExist(err) {
+		t.Errorf("status called launchctl: %v", err)
+	}
+}

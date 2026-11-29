@@ -98,7 +98,10 @@ func statusWithSchedule(args []string, env map[string]string, stdout, stderr io.
 	}
 	notice, err := m.Session(dataDir, env["CLAUDE_PLUGIN_ROOT"])
 	if err != nil {
-		return failure(err, stderr)
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += "the daily scan's copy could not be refreshed: " + err.Error()
 	}
 	if err := status.PrintWithSchedule(dataDir, now, m.Home, notice, stdout); err != nil {
 		return failure(err, stderr)
