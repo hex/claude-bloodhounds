@@ -15,25 +15,37 @@ import (
 // Uninstall removes the per-user schedule and names the data folder it belonged to.
 func (m Manager) Uninstall(data string) (string, error) {
 	const absent = "no daily scan is installed"
-	exists, err := m.hasSchedule()
+	exists, err := m.hasSchedule(data)
 	if err != nil {
 		return "", err
 	}
 	if !exists {
-		return absent, nil
+		loaded, err := m.loaded()
+		if err != nil {
+			return "", err
+		}
+		if !loaded {
+			return absent, nil
+		}
 	}
 	var message string
 	err = m.withRuntimeLock(true, func() error {
-		exists, err := m.hasSchedule()
+		exists, err := m.hasSchedule(data)
 		if err != nil {
 			return err
 		}
-		if !exists {
+		loaded, err := m.loaded()
+		if err != nil {
+			return err
+		}
+		if !exists && !loaded {
 			message = absent
 			return nil
 		}
-		if err := m.bootout(); err != nil {
-			return err
+		if loaded {
+			if err := m.bootout(); err != nil {
+				return err
+			}
 		}
 		previous, readErr := m.readAgent()
 		if err := m.removeLegacyCopies(data, previous); err != nil {
@@ -65,15 +77,22 @@ func (m Manager) Uninstall(data string) (string, error) {
 	return message, err
 }
 
-func (m Manager) hasSchedule() (bool, error) {
-	for _, path := range []string{m.agentPath(), RuntimeFolder(m.Home)} {
+func (m Manager) hasSchedule(data string) (bool, error) {
+	for _, path := range []string{m.agentPath(), RuntimeFolder(m.Home), LogsFolder(m.Home)} {
 		if _, err := os.Lstat(path); err == nil {
 			return true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return false, err
 		}
 	}
-	return false, nil
+	if data == "" {
+		return false, nil
+	}
+	entries, err := os.ReadDir(data)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return hasLegacyCopy(entries), err
 }
 
 func (m Manager) removeRuntime(home *os.Root) error {

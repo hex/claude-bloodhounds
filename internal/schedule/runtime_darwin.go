@@ -261,6 +261,13 @@ func (m Manager) removeLegacyCopies(data string, former *installedAgent) error {
 	return nil
 }
 
+func hasLegacyCopy(entries []fs.DirEntry) bool {
+	return slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
+		return entry.Name() == "runtime" && entry.Type()&os.ModeSymlink != 0 ||
+			strings.HasPrefix(entry.Name(), ".runtime-") && entry.IsDir()
+	})
+}
+
 func removeLegacy(path string, alreadyLocked bool) error {
 	folder, err := os.OpenRoot(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -274,10 +281,7 @@ func removeLegacy(path string, alreadyLocked bool) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
-		return entry.Name() == "runtime" && entry.Type()&os.ModeSymlink != 0 ||
-			strings.HasPrefix(entry.Name(), ".runtime-") && entry.IsDir()
-	}) {
+	if !hasLegacyCopy(entries) {
 		return nil
 	}
 	remove := func() error {

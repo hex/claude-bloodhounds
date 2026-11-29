@@ -81,14 +81,26 @@ func TestScheduleUninstallReportsMalformedAgentOnOneStdoutLine(t *testing.T) {
 	if _, err := os.Lstat(agent); !os.IsNotExist(err) {
 		t.Errorf("malformed agent still exists: %v", err)
 	}
-	if got, err := os.ReadFile(calls); err != nil || string(got) != "bootout gui/702/com.github.hex.claude-bloodhounds\n" {
-		t.Errorf("launchctl calls = %q, %v; want a single bootout", got, err)
+	if got, err := os.ReadFile(calls); err != nil ||
+		string(got) != "print gui/702/com.github.hex.claude-bloodhounds\nbootout gui/702/com.github.hex.claude-bloodhounds\n" {
+		t.Errorf("launchctl calls = %q, %v; want print then bootout", got, err)
 	}
 }
 
 func TestScheduleUninstallWithoutAnAgentCreatesNothing(t *testing.T) {
 	home := t.TempDir()
 	fake, calls := recordingLaunchctl(t, home)
+	handle, err := os.OpenFile(fake, os.O_WRONLY|os.O_APPEND, 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.WriteString("exit 113\n"); err != nil {
+		handle.Close()
+		t.Fatal(err)
+	}
+	if err := handle.Close(); err != nil {
+		t.Fatal(err)
+	}
 	m := schedule.Manager{Home: home, Launchctl: fake, Label: schedule.Label, UID: 702}
 	data := filepath.Join(home, "not created")
 	for _, args := range [][]string{{"uninstall", "--data-dir", data}, {"uninstall"}} {
@@ -98,7 +110,11 @@ func TestScheduleUninstallWithoutAnAgentCreatesNothing(t *testing.T) {
 			t.Errorf("uninstall without an agent = %d, %q, %q; want 0 and the no-schedule line", code, stdout.String(), stderr.String())
 		}
 	}
-	for _, path := range []string{data, calls, filepath.Join(home, "Library")} {
+	if got, err := os.ReadFile(calls); err != nil ||
+		string(got) != "print gui/702/com.github.hex.claude-bloodhounds\nprint gui/702/com.github.hex.claude-bloodhounds\n" {
+		t.Errorf("launchctl calls = %q, %v; want two prints", got, err)
+	}
+	for _, path := range []string{data, filepath.Join(home, "Library")} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Errorf("uninstall without an agent created %s: %v", path, err)
 		}

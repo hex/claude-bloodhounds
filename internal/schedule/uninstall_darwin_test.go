@@ -36,13 +36,14 @@ func TestUninstallBootsOutBeforeRemovingEitherCopy(t *testing.T) {
 	}
 
 	bootoutError := filepath.Join(f.m.Home, "bootout.failure")
+	f.put(filepath.Join(f.m.Home, "loaded"), "", 0600)
 	f.put(bootoutError, "9\n", 0600)
 	got, err := f.m.Uninstall(f.data)
 	wantErr := "launchctl bootout gui/702/com.github.hex.claude-bloodhounds exited 9: scripted failure"
 	if got != "" || err == nil || err.Error() != wantErr {
 		t.Fatalf("Uninstall after failed bootout = %q, %v; want empty, %q", got, err, wantErr)
 	}
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds", "bootout gui/702/com.github.hex.claude-bloodhounds")
 	for _, path := range []string{f.agentPath(), copy, stage, log, filepath.Join(f.data, "runtime"), filepath.Join(oldData, "runtime")} {
 		if _, err := os.Lstat(path); err != nil {
 			t.Errorf("after failed bootout, %s: %v", path, err)
@@ -60,7 +61,7 @@ func TestUninstallBootsOutBeforeRemovingEitherCopy(t *testing.T) {
 	if got != want || err != nil {
 		t.Fatalf("Uninstall = %q, %v; want %q, nil", got, err, want)
 	}
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds", "bootout gui/702/com.github.hex.claude-bloodhounds")
 	for _, path := range []string{f.agentPath(), RuntimeFolder(f.m.Home), LogsFolder(f.m.Home)} {
 		requireAbsent(t, path)
 	}
@@ -81,10 +82,13 @@ func TestUninstallBootsOutBeforeRemovingEitherCopy(t *testing.T) {
 	if err := os.Remove(bootoutError); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(f.m.Home, "loaded")); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := f.m.Uninstall(f.data); got != "no daily scan is installed" || err != nil {
 		t.Fatalf("repeat Uninstall = %q, %v", got, err)
 	}
-	f.calls()
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds")
 }
 
 func TestUninstallNamesAndLeavesUnexpectedRuntimeEntries(t *testing.T) {
@@ -106,7 +110,7 @@ func TestUninstallNamesAndLeavesUnexpectedRuntimeEntries(t *testing.T) {
 	if got != want || err == nil || err.Error() != wantErr {
 		t.Fatalf("Uninstall = %q, %v; want %q, %q", got, err, want, wantErr)
 	}
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds", "bootout gui/702/com.github.hex.claude-bloodhounds")
 	requireAbsent(t, f.agentPath())
 	requireAbsent(t, LogsFolder(f.m.Home))
 	entries, err := os.ReadDir(dir)
@@ -138,5 +142,54 @@ func TestCleanDataNeverGetsAPythonRuntimeLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireAbsent(t, lock)
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds", "bootout gui/702/com.github.hex.claude-bloodhounds")
+}
+
+func TestUninstallCleansEachLeftoverAlone(t *testing.T) {
+	for _, kind := range []string{"logs", "Python copy", "loaded agent", "empty runtime directory"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newScheduleFixture(t)
+			switch kind {
+			case "logs":
+				f.put(filepath.Join(LogsFolder(f.m.Home), "scan.err.log"), "scan log", 0600)
+			case "Python copy":
+				f.legacy(f.data)
+			case "loaded agent":
+				f.put(filepath.Join(f.m.Home, "loaded"), "", 0600)
+			case "empty runtime directory":
+				makeRecordFolder(t, RuntimeFolder(f.m.Home))
+			}
+			got, err := f.m.Uninstall(f.data)
+			want := "removed the daily scan; scan results stay in " + f.data
+			if err != nil || got != want {
+				t.Fatalf("Uninstall with %s alone = %q, %v; want %q, nil", kind, got, err, want)
+			}
+			for _, path := range []string{RuntimeFolder(f.m.Home), LogsFolder(f.m.Home),
+				filepath.Join(f.m.Home, "loaded"), filepath.Join(f.data, "runtime"), filepath.Join(f.data, ".runtime-old")} {
+				requireAbsent(t, path)
+			}
+			const service = "gui/702/com.github.hex.claude-bloodhounds"
+			if kind == "loaded agent" {
+				f.calls("print "+service, "print "+service, "bootout "+service)
+			} else {
+				f.calls("print " + service)
+			}
+		})
+	}
+}
+
+func TestUninstallRechecksLeftoversUnderTheRuntimeLock(t *testing.T) {
+	f := newScheduleFixture(t)
+	dir := RuntimeFolder(f.m.Home)
+	makeRecordFolder(t, dir)
+	f.m.beforeRuntimeLock = func() {
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.m.Uninstall(f.data)
+	if got != "no daily scan is installed" || err != nil {
+		t.Fatalf("Uninstall after the last leftover disappeared = %q, %v; want no daily scan is installed, nil", got, err)
+	}
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds")
 }

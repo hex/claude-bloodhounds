@@ -107,7 +107,7 @@ func TestUninstallWaitsForTheRuntimeLock(t *testing.T) {
 		t.Fatal("uninstall did not finish after runtime lock release")
 	}
 	requireAbsent(t, f.agentPath())
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds")
 }
 
 func (f scheduleFixture) denyAgentWrites() {
@@ -155,7 +155,7 @@ func TestUninstallMigratesBeforeDeletingTheAgent(t *testing.T) {
 	requireAbsent(t, filepath.Join(f.data, "runtime"))
 	requireAbsent(t, filepath.Join(f.data, ".runtime-old"))
 	f.contents(f.agentPath(), string(before))
-	f.calls("bootout gui/702/com.github.hex.claude-bloodhounds")
+	f.calls("print gui/702/com.github.hex.claude-bloodhounds")
 }
 
 func TestMigrationDoesNotSweepAnotherGoAgentsDataFolder(t *testing.T) {
