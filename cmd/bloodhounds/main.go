@@ -24,6 +24,7 @@ const usage = `usage: bloodhounds scan [--data-dir DIR]
        bloodhounds brief [--json] [--data-dir DIR]
        bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]
        bloodhounds schedule install --plugin-root DIR [--data-dir DIR]
+       bloodhounds schedule status [--data-dir DIR]
        bloodhounds data-dir [--data-dir DIR]
        bloodhounds guard`
 

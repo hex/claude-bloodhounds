@@ -36,24 +36,39 @@ func scheduleCommand(args []string, env map[string]string, stdout, stderr io.Wri
 
 func scheduleAction(args []string, env map[string]string, stdout, stderr io.Writer, m schedule.Manager) int {
 	args, option, ok := dataDirOption(args)
-	if !ok || len(args) == 0 || args[0] != "install" {
+	if !ok || len(args) == 0 {
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
-	root := ""
-	switch {
-	case len(args) == 3 && args[1] == "--plugin-root" && !strings.HasPrefix(args[2], "-"):
-		root = args[2]
-	case len(args) == 2:
-		root, _ = strings.CutPrefix(args[1], "--plugin-root=")
-	}
-	if root == "" {
+	action, root := args[0], ""
+	switch action {
+	case "install":
+		switch {
+		case len(args) == 3 && args[1] == "--plugin-root" && !strings.HasPrefix(args[2], "-"):
+			root = args[2]
+		case len(args) == 2:
+			root, _ = strings.CutPrefix(args[1], "--plugin-root=")
+		}
+		if root == "" {
+			return failure(&store.UsageError{Message: usage}, stderr)
+		}
+	case "status":
+		if len(args) != 1 {
+			return failure(&store.UsageError{Message: usage}, stderr)
+		}
+	default:
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
 	data, err := store.DataDir(env, option)
 	if err != nil {
 		return failure(err, stderr)
 	}
-	message, err := m.Install(data, root)
+	var message string
+	switch action {
+	case "install":
+		message, err = m.Install(data, root)
+	case "status":
+		message, err = m.Status(data, env["CLAUDE_PLUGIN_ROOT"])
+	}
 	if err != nil {
 		return failure(err, stderr)
 	}
