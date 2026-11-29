@@ -1,4 +1,5 @@
-"""Turns a snapshot and the feeds into findings, compares them with the last scan, and studies new KEV entries.
+"""Turns a snapshot and the feeds into findings, compares them with the last scan, and studies new KEV entries and the
+Zero Wire briefings.
 
 Every function here is pure: the scan passes in what it read and writes what comes back.
 """
@@ -19,6 +20,16 @@ GENERIC_WORDS = frozenset((
     "components", "engine", "runtime", "agent", "http", "https", "internet",
 ))
 DISTINCTIVE_LENGTH = 4
+# A Zero Wire tag word names something on this Mac only when it has 3 letters or more (PHP, SSH) and is neither in
+# GENERIC_WORDS nor one of these, which name a kind of flaw or a role rather than a product.
+TAG_WORD_LENGTH = 3
+FLAW_WORDS = frozenset((
+    "memory", "corruption", "injection", "sql", "rce", "remote", "code", "execution", "command", "bypass",
+    "authentication", "privilege", "escalation", "deserialization", "use", "after", "free", "race", "condition",
+    "overflow", "denial", "dos", "xss", "csrf", "ssrf", "traversal", "path", "compression", "session", "cache",
+    "gateway", "appliance", "proxy", "reverse", "vpn", "api", "rest", "cms", "kernel", "certificate", "certificates",
+    "zero", "day",
+))
 # An Apple entry whose product names one of these concerns software every Mac has. Multiple Products is Apple's name
 # for an entry that spans its systems.
 APPLE_MAC_PRODUCTS = ("macos", "os x", "safari", "webkit", "xcode", "multiple products")
@@ -50,7 +61,7 @@ def finding(fingerprint, kind, source, severity, title, evidence, fix, cves=(), 
             formula=None):
     return {"fingerprint": fingerprint, "kind": kind, "source": source, "severity": severity, "title": title,
             "evidence": evidence, "fix": fix, "cves": list(cves), "kev": kev, "epss": epss, "advisory": advisory,
-            "formula": formula, "carried_from": None}
+            "formula": formula, "carried_from": None, "zero_wire": []}
 
 
 def firewall_open(snapshot):
@@ -280,7 +291,7 @@ def coverage_findings(snapshot, kev):
     if kev["status"] == "unavailable":
         found.append(finding(
             "coverage:kev-unavailable", "coverage", "coverage", "info", "The KEV catalog is unavailable",
-            "No cached catalog and the fetch failed: {}".format(kev["error"]),
+            "No usable cached catalog and the fetch failed: {}".format(kev["error"]),
             "Rerun the scan with network access. Until then no finding can be marked as exploited in the wild.",
         ))
     return found
@@ -324,7 +335,8 @@ def worst(a, b):
 
 
 def build_findings(snapshot, kev, scores, previous):
-    kev_ids = {e["cveID"] for e in kev["catalog"]["entries"]} if kev["catalog"] else set()
+    # A left-out entry's id and date passed their checks; only its text is withheld, so its CVE still counts as in KEV.
+    kev_ids = ({e["cveID"] for e in kev["catalog"]["entries"]} | set(kev["catalog"]["left_out"])) if kev["catalog"] else set()
     found = {}
     for item in (os_update_findings(snapshot) + posture_findings(snapshot) + sharing_findings(snapshot)
                  + listener_findings(snapshot) + brew_findings(snapshot, kev_ids, scores)
@@ -432,6 +444,39 @@ def kev_study(kev, previous, snapshot, now):
     return study, mark
 
 
+def tag_words(tags):
+    return {w for t in tags for w in words(t) if len(w) >= TAG_WORD_LENGTH and w not in GENERIC_WORDS | FLAW_WORDS}
+
+
+def tag_names(tags, label, found):
+    """Whether a briefing's tags name this app or formula. An app needs one tag word among the words of its name. A
+    formula needs a tag that holds every word of its name without its tap and @version, so Terraform names
+    hashicorp/tap/terraform and PAM does not name pam-reattach."""
+    if not label.startswith("formula:"):
+        return bool(tag_words(tags) & found)
+    name = words(label[len("formula:"):].rsplit("/", 1)[-1].split("@")[0])
+    return any(name <= words(tag) and name & tag_words([tag]) for tag in tags)
+
+
+def zero_wire_study(zero_wire, findings, snapshot):
+    """The briefings that concern this Mac: those sharing a CVE id with a finding, which also gains the briefing's slug,
+    and those whose tags name an app or formula here (a possible match)."""
+    feed = zero_wire["feed"]
+    if feed is None:
+        return []
+    haystack = match_haystack(snapshot)
+    study = []
+    for briefing in feed["briefings"]:
+        joined = [f for f in findings if set(f["cves"]) & set(briefing["cves"])]
+        for item in joined:
+            item["zero_wire"].append(briefing["slug"])
+        hits = [label for label, found, _ in haystack if tag_names(briefing["tags"], label, found)][:MATCHES_PER_ENTRY]
+        if joined or hits:
+            study.append({"slug": briefing["slug"], "title": briefing["title"], "last_reviewed": briefing["last_reviewed"],
+                          "cves": briefing["cves"], "findings": [f["fingerprint"] for f in joined], "matched_on": hits})
+    return study
+
+
 def cves_in(snapshot):
     vulns = snapshot["brew"]["vulns"] if snapshot["brew"]["present"] else None
     if vulns is None:
@@ -448,13 +493,17 @@ def hours_since(now, stamp):
     return None if stamp is None else round((now - parse_time(stamp)).total_seconds() / 3600, 1)
 
 
-def analyze(snapshot, kev, epss, previous, suppressions, now, report_path):
+def analyze(snapshot, kev, epss, zero_wire, previous, suppressions, now, report_path):
     found = build_findings(snapshot, kev, epss["scores"], previous)
+    # A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
+    for item in found:
+        item["zero_wire"] = []
     resolved = mark_status(found, previous, suppressions, now)
     found.sort(key=rank)
     fingerprints = [f["fingerprint"] for f in found]
     assert len(fingerprints) == len(set(fingerprints)), "duplicate fingerprints: {}".format(fingerprints)
     new_kev, watermark = kev_study(kev, previous, snapshot, now)
+    briefings = zero_wire_study(zero_wire, found, snapshot)
     counts = {s: sum(1 for f in found if f["severity"] == s and f["status"] != "suppressed") for s in SEVERITIES}
     counts["new"] = sum(1 for f in found if f["status"] == "new")
     counts["suppressed"] = sum(1 for f in found if f["status"] == "suppressed")
@@ -465,8 +514,13 @@ def analyze(snapshot, kev, epss, previous, suppressions, now, report_path):
         "snapshot_taken_at": snapshot["taken_at"],
         "report_path": report_path,
         "kev": {"status": kev["status"], "fetched_at": kev["fetched_at"], "age_hours": hours_since(now, kev["fetched_at"]),
-                "error": kev["error"], "entries": len(kev["catalog"]["entries"]) if kev["catalog"] else None},
+                "error": kev["error"], "entries": len(kev["catalog"]["entries"]) if kev["catalog"] else None,
+                "left_out": kev["catalog"]["left_out"] if kev["catalog"] else []},
         "epss": {"status": epss["status"], "fetched_at": epss["fetched_at"], "error": epss["error"]},
+        "zero_wire": {"status": zero_wire["status"], "fetched_at": zero_wire["fetched_at"],
+                      "age_hours": hours_since(now, zero_wire["fetched_at"]), "error": zero_wire["error"],
+                      "entries": len(zero_wire["feed"]["briefings"]) if zero_wire["feed"] else None,
+                      "briefings": briefings},
         "counts": counts,
         "findings": found,
         "resolved": resolved,

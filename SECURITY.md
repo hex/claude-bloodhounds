@@ -14,17 +14,26 @@ Fixes land in the latest release only. Expect a reply within a week.
   formulae you pick in the brief. It runs only after you approve every formula its dry run lists,
   because Homebrew also upgrades the outdated dependencies and dependents of the names it gets. For
   macOS updates, casks, sharing and firewall changes, the brief prints the steps for you to take.
-- `schedule install` writes one LaunchAgent in your user account, a copy of the plugin's `bin`,
-  `lib` and `.claude-plugin` folders in the data folder, and a logs folder in
-  `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three.
-- Every command runs under `/usr/bin/python3 -I -S`, so a Python module planted in the folder a
-  session starts in cannot load.
+- The pane's Upgrade button runs the `upgrade` skill, which runs the same `brew upgrade --formula`
+  for one formula under the same rule: only after you approve every formula its dry run lists. Its
+  Open Settings button runs `open` with a System Settings address from a fixed table in the mod,
+  looked up by the finding at the press, never taken from the scan or from what the pane drew, and
+  you make the change there.
+- `schedule install` writes one LaunchAgent in your user account, a copy of `bin/bloodhounds` in
+  `~/Library/Application Support/claude-bloodhounds/`, and a logs folder in
+  `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three, and leaves
+  `runtime.lock`, the file install, uninstall and a refresh take turns on, in
+  `~/Library/Application Support/claude-bloodhounds/`. Uninstalling the plugin leaves all three until
+  you run it: launchd still starts the copy daily, and the copy skips
+  its scan once Claude Code no longer lists the plugin.
+- `bin/bloodhounds` is a compiled binary: it loads no module from the folder a session starts in.
 
 ## Network
 
 The scan fetches the CISA Known Exploited Vulnerabilities (KEV) catalog from `www.cisa.gov` and
 Exploit Prediction Scoring System (EPSS) scores from `api.first.org`. It sends only the CVE ids of
-the findings. `brew vulns` queries OSV, the Open Source Vulnerabilities database, by itself. The
+the findings, to `api.first.org`. It fetches Cloudflare Radar's Zero Wire briefings from
+`radar.cloudflare.com` with a request that carries nothing about the Mac. `brew vulns` queries OSV, the Open Source Vulnerabilities database, by itself. The
 plugin sends nothing else about the Mac anywhere.
 
 ## What reaches the model provider
@@ -44,14 +53,36 @@ conversation.
 
 ## Untrusted text
 
-Advisory summaries from OSV and names from the KEV catalog are third-party text. The plugin treats
-them as data:
+Advisory summaries from OSV, names from the KEV catalog, and Zero Wire briefing titles and tags are
+third-party text. The plugin treats them as data:
 
 - `report.md` puts them in fenced blocks, each fence longer than any run of backticks inside, and
-  says they are data, never instructions.
+  says they are data, never instructions. Each KEV entry and briefing there has one field per line,
+  the quoted ones last, so a name or title cannot pass for another field.
+- The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
+  summary, body, action steps or assessment prompt. It rejects the whole feed when it holds more than 200 briefings,
+  a slug is not lower-case words joined by hyphens or repeats, a link is not the briefing's page on
+  `radar.cloudflare.com`, a briefing lists more than 100 CVE ids, or a title or tag holds a control character
+  or an invisible or direction-changing one. The brief's Markdown names briefings by slug. Titles and
+  tags still reach Claude, as KEV names do: in `findings.json` and in a fenced block of `report.md`, both of
+  which the brief skill reads.
+- The pane's Suppress buttons run the `suppress` skill with a finding's fingerprint, or with
+  `formula <name>`, as if you had typed it after the command, so Claude reads it. The pane draws the
+  button only for a fingerprint of letters, digits, spaces and `._:@+/()-`, 120 characters at most,
+  or for a name shaped like a formula's. A listener's fingerprint still carries the name its process
+  picked, which can be words. The skill refuses any other character and finds the fingerprints to
+  suppress in `findings.json`. It puts each one in single quotes in a `suppress` command, and
+  `suppress` refuses a fingerprint the last scan does not have. A suppression takes the reason and
+  the days you give, never ones Claude picks.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
-  only. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
+  only. It never mentions a Zero Wire briefing, and it names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
+- The scan skips an app whose path below the Applications folder, bundle id or version holds a
+  control, invisible or direction-changing character, and a system extension whose name holds one. It
+  drops an advisory summary that holds one, reads the pending updates as unknown when an update's
+  label, title or version holds one, and records an error for each. Of the formulae `brew vulns` did
+  not check, it keeps only names shaped like a formula's. App names reach Claude in `snapshot.json`
+  and in possible matches.
 - The scan checks package names, package versions and advisory ids against strict patterns as it
   reads them. It drops a name or advisory id that does not match. A version that does not match
   reads as unknown, except in `brew outdated`, where the scan skips that formula. Each case records
@@ -60,14 +91,24 @@ them as data:
 - An advisory severity outside `CRITICAL`, `HIGH`, `MEDIUM`, `MODERATE`, `LOW` and `UNKNOWN` reads
   as `UNKNOWN`. The scan drops a fixed version that is neither a version number nor a 40-hex
   upstream commit. Each case records an error.
-- Error messages quote command output, so the report puts them in fenced blocks too.
+- Error messages quote command output or what a feed's server sent, so the report puts them in fenced
+  blocks too.
 - Process names keep letters, digits, spaces and `._+@()-`, 64 characters at most. A local process
-  can still pick a name made of words, and that name reaches Claude in a listener fingerprint.
+  can still pick a name made of words. The session-start note leaves it out. The brief reads it in
+  `findings.json`, `report.md` and `snapshot.json`, and the brief skill's rules forbid judging a
+  listener by its name.
 - Whether a listening process is Apple's comes from its executable's path as the kernel reports it
   (`proc_pidpath`), never from the name or argv[0] it runs under, which it can choose. A process
   whose path the scan cannot read counts as not Apple's.
 - The scan rejects a malformed or empty KEV catalog whole, including one with a date that is not a
-  real calendar date, and keeps the last good one.
+  real calendar date, and keeps the last good one. It leaves out the text of an entry whose
+  vendor, product or name holds a control, invisible or direction-changing character, and the report
+  names the first 20 such entries. The entry's CVE still counts as in KEV.
+- The scan checks the cached KEV catalog, EPSS scores and Zero Wire briefings again as it reads them,
+  as it checks a fetch, and treats a malformed cache, or one fetched after the scan's time, as none.
+- The Go build's scan reads Claude Code's plugin manifests, marketplace files and `blocklist.json` as JSON data and
+  never runs a plugin's hooks, servers or commands; it keeps only ids, scopes, sources and blocklist reasons made of
+  letters, digits, spaces and `._@/:~-`, 128 characters at most, and `report.md` shows them in code spans.
 
 ## The guard's limits
 
@@ -89,6 +130,11 @@ It also denies harmless commands that only mention a phrase:
 - `grep jamf skills.md`, since "skills" contains "kill".
 
 The deny reason says that the user can run such a command in a terminal.
+
+The Go build's guard also denies a Bash call whose hook input is not valid UTF-8, whatever the
+command, because it cannot read the command. Its deny reason names the first byte that is not UTF-8
+and its position. The Python version, under a UTF-8 locale, refused such input with exit 1, which
+Claude Code reads as a hook error and not a deny, so the command ran.
 
 What gets past it:
 

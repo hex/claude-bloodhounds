@@ -12,7 +12,7 @@ def load_previous(path):
     return previous
 
 
-def run(data_dir, sources, now, kev_url=feeds.KEV_URL, epss_url=feeds.EPSS_URL):
+def run(data_dir, sources, now, kev_url=feeds.KEV_URL, epss_url=feeds.EPSS_URL, zero_wire_url=feeds.ZERO_WIRE_URL):
     findings_path = os.path.join(data_dir, "findings.json")
     report_path = os.path.join(data_dir, "report.md")
     with ScanLock(os.path.join(data_dir, "scan.lock")):
@@ -22,7 +22,8 @@ def run(data_dir, sources, now, kev_url=feeds.KEV_URL, epss_url=feeds.EPSS_URL):
         write_json(os.path.join(data_dir, "snapshot.json"), snapshot)
         kev = feeds.refresh_kev(data_dir, now, kev_url)
         epss = feeds.refresh_epss(data_dir, analyze.cves_in(snapshot), now, epss_url)
-        doc = analyze.analyze(snapshot, kev, epss, previous, suppress.load(data_dir), now, report_path)
+        zero_wire = feeds.refresh_zero_wire(data_dir, now, zero_wire_url)
+        doc = analyze.analyze(snapshot, kev, epss, zero_wire, previous, suppress.load(data_dir), now, report_path)
         write_text(report_path, report.render(doc, snapshot))
         write_json(findings_path, doc)
         return doc

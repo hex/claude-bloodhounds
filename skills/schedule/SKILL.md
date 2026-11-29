@@ -6,16 +6,18 @@ description: Install, remove or check the daily claude-bloodhounds scan, a Launc
 # Schedule
 
 The schedule is a per-user LaunchAgent, `~/Library/LaunchAgents/com.github.hex.claude-bloodhounds.plist`.
-It runs a copy of the command-line tool kept in the plugin's data folder, because the plugin's own folder changes
-with every version; the session-start hook refreshes that copy when its files differ from the plugin's.
+It runs a copy of the command-line tool at
+`~/Library/Application Support/claude-bloodhounds/runtime/bloodhounds`, because the plugin's own folder changes
+with every version; the session-start hook refreshes that copy when its bytes differ from the plugin's, in a
+session of the install that ran `schedule install`.
 It needs no sudo.
 
 Pick the action from the user's request, run it, and report the line it prints.
 
 ```bash
-BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" schedule install     # write the agent and load it; it scans once right away
-BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" schedule status      # installed or not, loaded or not, the copy's version
-BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" schedule uninstall   # unload and remove the agent and the copy; results stay
+"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" schedule install --plugin-root "${CLAUDE_PLUGIN_ROOT}" --data-dir "${CLAUDE_PLUGIN_DATA}"   # write the agent and load it; it scans once right away
+"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" schedule status --data-dir "${CLAUDE_PLUGIN_DATA}"      # installed or not, loaded or not, whether the copy is current
+"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" schedule uninstall --data-dir "${CLAUDE_PLUGIN_DATA}"   # unload and remove the agent, the copy and the logs; results stay
 ```
 
 - `install` is safe to run again: it rewrites nothing that is already current.
@@ -25,5 +27,7 @@ BLOODHOUNDS_DATA_DIR="${CLAUDE_PLUGIN_DATA}" /usr/bin/python3 -I -S "${CLAUDE_PL
   scheduled scan shows there.
 - Removing the schedule keeps findings.json, report.md and suppressions.json.
 - When the user means to uninstall the plugin, run `schedule uninstall` first. Uninstalling the
-  plugin deletes its data folder and the copy the agent runs, but leaves the agent loaded; each run
-  then fails, and its log names the `launchctl bootout` and `rm` commands that remove it.
+  plugin leaves the agent and its copy in place. Once Claude Code no longer lists the plugin, each
+  run skips its scan and logs the `launchctl bootout` and `rm` commands that remove it; reinstalling
+  the plugin makes it scan again. An agent the Python version installed logs its "copy is missing"
+  line instead.

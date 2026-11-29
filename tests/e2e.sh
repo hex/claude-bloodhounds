@@ -19,7 +19,7 @@ import json, os, sys
 data, run, seconds = sys.argv[1], sys.argv[2], sys.argv[3]
 snapshot = json.load(open(os.path.join(data, "snapshot.json")))
 doc = json.load(open(os.path.join(data, "findings.json")))
-assert snapshot["schema"] == 2 and doc["schema"] == 2, "unexpected schema"
+assert snapshot["schema"] == 3 and doc["schema"] == 3, "unexpected schema"
 assert os.path.getsize(os.path.join(data, "report.md")) > 0, "report.md is empty"
 known = lambda section: sum(1 for v in snapshot[section].values() if v != "unknown")
 brew = snapshot["brew"]

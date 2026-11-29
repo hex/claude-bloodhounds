@@ -33,11 +33,16 @@ def listing(items, budget):
 
 def new_finding_items(new):
     """Each new finding by fingerprint, except Homebrew advisories: one item per formula, with its worst severity and,
-    when Homebrew has an upgrade, how far it goes for those advisories."""
+    when Homebrew has an upgrade, how far it goes for those advisories. A listener goes in without the name of its
+    process, which the process picked and which could be words written to steer Claude."""
     items, advisories = [], {}
     for item in new:
         if item["kind"] == "brew-vuln":
             advisories.setdefault(item["formula"]["name"], []).append(item)
+        elif item["kind"] == "listener":
+            port = "a listener on port {}".format(safe_id(item["fingerprint"].split(":")[2]))
+            if port not in items:
+                items.append(port)
         else:
             items.append(safe_id(item["fingerprint"]))
     for name, group in advisories.items():

@@ -12,6 +12,7 @@ import signal
 import subprocess
 from xml.parsers.expat import ExpatError
 
+from .feeds import CVE_ID, hides_characters
 from .store import SCHEMA, format_time
 
 ARD_FLAG = "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd"
@@ -38,7 +39,6 @@ FORMULA_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$")
 PACKAGE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~:,-]{0,63}$")
 VERSION_CHARS = "A-Z a-z 0-9 . _ + ~ : , -"
 VULN_ID = re.compile(r"^[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]{1,64}$")
-CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
 ADVISORY_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "MODERATE", "LOW", "UNKNOWN")
 FIX_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 FIXED_VERSION = re.compile(r"^v?[0-9][0-9A-Za-z]*(?:[._+~-][0-9A-Za-z]+){0,15}$")
@@ -155,6 +155,10 @@ def collect_pending_updates(sources, errors):
         if title is None or version is None:
             errors.add("pending_updates", "softwareupdate listed {} without a Title and Version".format(label))
             return None
+        if hides_characters(label + title.group(1) + version.group(1)):
+            errors.add("pending_updates",
+                       "softwareupdate listed an update whose label, title or version holds a control or invisible character")
+            return None
         updates.append({
             "label": label,
             "title": title.group(1),
@@ -198,12 +202,19 @@ def collect_management(sources, errors):
             errors.add("management.mdm_enrolled", "profiles printed no 'MDM enrollment:' line: " + tail(answer[0]))
     answer = output_of(sources, "systemextensionsctl", "management.system_extensions", errors)
     if answer is not None:
-        names = []
+        names, hidden = [], 0
         for line in answer[0].splitlines():
             fields = line.split("\t")
             # Extension rows start with "*" or an empty "enabled" column; the column header starts with "enabled".
-            if len(fields) >= 6 and fields[0] in ("*", "") and fields[4] not in names:
+            if len(fields) < 6 or fields[0] not in ("*", "") or fields[4] in names:
+                continue
+            if hides_characters(fields[4]):
+                hidden += 1
+            else:
                 names.append(fields[4])
+        if hidden:
+            errors.add("management.system_extensions", "skipped {} whose name holds a control or invisible character".format(
+                "1 system extension" if hidden == 1 else "{} system extensions".format(hidden)))
         management["system_extensions"] = names
     return management
 
@@ -321,7 +332,7 @@ def read_bundle(bundle):
 
 
 def collect_apps(sources, errors):
-    apps, unreadable = [], []
+    apps, unreadable, hidden = [], [], 0
     for root in sources["app_dirs"]:
         try:
             names = sorted(os.listdir(root))
@@ -342,6 +353,9 @@ def collect_apps(sources, errors):
             else:
                 continue
             for bundle in bundles:
+                if hides_characters(os.path.relpath(bundle, root)):
+                    hidden += 1
+                    continue
                 try:
                     info = read_bundle(bundle)
                 except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
@@ -350,14 +364,21 @@ def collect_apps(sources, errors):
                 if info is None:
                     continue
                 version = info.get("CFBundleShortVersionString") or info.get("CFBundleVersion")
-                apps.append({
+                app = {
                     "bundle_id": str(info.get("CFBundleIdentifier") or ""),
                     "name": os.path.basename(bundle)[:-4],
                     "version": str(version) if version is not None else None,
                     "path": bundle,
-                })
+                }
+                if hides_characters(app["bundle_id"] + (app["version"] or "")):
+                    hidden += 1
+                    continue
+                apps.append(app)
     if unreadable:
         errors.add("apps", "unreadable Info.plist in: " + ", ".join(unreadable[:20]))
+    if hidden:
+        errors.add("apps", "skipped {} whose folder name, bundle id or version holds a control or invisible character".format(
+            "1 app" if hidden == 1 else "{} apps".format(hidden)))
     return apps
 
 
@@ -482,11 +503,15 @@ def parse_vulns(doc, errors):
                 errors.add("brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
                 continue
             ids = [raw["id"]] + [a for a in raw.get("aliases") or [] if isinstance(a, str)]
+            summary = str(raw.get("summary") or "").strip()[:SUMMARY_LIMIT]
+            if hides_characters(summary):
+                errors.add("brew.vulns", "dropped the summary of {}: it holds a control or invisible character".format(raw["id"]))
+                summary = ""
             vulns.append(dict(
                 advisory_fixes(raw, errors),
                 id=raw["id"],
                 severity=advisory_severity(raw, errors),
-                summary=str(raw.get("summary") or "")[:SUMMARY_LIMIT],
+                summary=summary,
                 cves=sorted({i for i in ids if CVE_ID.match(i)}),
             ))
         version = item["version"]
@@ -497,13 +522,22 @@ def parse_vulns(doc, errors):
     unscanned, stale = doc["unscanned_formulae"], doc["outdated_without_sbom"]
     if not isinstance(unscanned, dict) or not isinstance(doc["skipped_formulae"], list) or not isinstance(stale, list):
         raise ValueError("skipped_formulae and outdated_without_sbom must be lists and unscanned_formulae an object")
+    reasons = {}
+    for name, reason in sorted(unscanned.items()):
+        if not valid_formula(name, "brew.vulns", errors):
+            continue
+        reasons[name] = str(reason)[:200]
+        if hides_characters(reasons[name]):
+            errors.add("brew.vulns", "read the reason brew vulns gave for {} as unknown: it holds a control or invisible "
+                                     "character".format(name))
+            reasons[name] = "unknown"
     return {
         "complete": bool(doc["complete"]),
         "checked": int(doc["checked"]),
         "findings": findings,
-        "skipped": sorted(str(s) for s in doc["skipped_formulae"]),
-        "unscanned": {str(k): str(v) for k, v in sorted(unscanned.items())},
-        "outdated_without_sbom": sorted(str(s) for s in stale),
+        "skipped": sorted(s for s in doc["skipped_formulae"] if valid_formula(s, "brew.vulns", errors)),
+        "unscanned": reasons,
+        "outdated_without_sbom": sorted(s for s in stale if valid_formula(s, "brew.vulns", errors)),
     }
 
 

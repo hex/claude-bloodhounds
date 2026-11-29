@@ -72,6 +72,60 @@ class CollectorFailureTest(ScanCase):
         self.assertEqual(self.snapshot()["errors"], [
             {"collector": "apps", "message": "unreadable Info.plist in: Broken Markup.app, Listed.app"}])
 
+    def test_collected_text_that_hides_characters_is_skipped_with_an_error(self):
+        self.mac.add_app("Widget\nvendor: Microsoft", "com.example.widget", "1.0")
+        self.mac.add_app("Bidi App", "com.example.\u202ebidi", "1.0")
+        self.mac.add_app("Tagged", "com.example.tagged", "1.0\U000e0041")
+        self.mac.add_app("Util\u202e\nvendor: Microsoft/Plain", "com.example.plain", "1.0")
+        self.mac.add_bundle("Bad\nkev: yes \u202e", b"not a plist")
+        self.mac.add_app("Zeta Tool", "com.example.zeta", "1.2")
+        self.mac.respond_fixed("softwareupdate", out=PENDING.replace("Title: macOS", "Title: \u202emacOS"))
+        self.mac.respond_fixed("systemextensionsctl", out=(
+            "2 extension(s)\n"
+            "--- com.apple.system_extension.network_extension\n"
+            "enabled\tactive\tteamID\tbundleID (version)\tname\t[state]\n"
+            "*\t*\tEXAMPLE123\tcom.example.filter (1.0/1)\tExample Network Filter\t[activated enabled]\n"
+            "*\t*\tEXAMPLE456\tcom.example.other (1.0/1)\tExample\u202e Filter\t[activated enabled]\n"))
+        self.mac.brew_vulns([], complete=False, skipped=["evil/tap/x\u202e\nCVE-2099-0999"],
+                            unscanned={"plainlib": "no\u200bdata", "bad\u202elib": "untrusted_tap"},
+                            outdated_without_sbom=["y\U000e0041"])
+
+        self.scan()
+
+        snapshot = self.snapshot()
+        self.assertEqual([(a["name"], a["bundle_id"], a["version"]) for a in snapshot["apps"]],
+                         [("Example Editor", "com.example.editor", "3.1.0"), ("Zeta Tool", "com.example.zeta", "1.2")])
+        self.assertIsNone(snapshot["pending_updates"])
+        self.assertEqual(snapshot["management"]["system_extensions"], ["Example Network Filter"])
+        vulns = snapshot["brew"]["vulns"]
+        self.assertEqual((vulns["skipped"], vulns["unscanned"], vulns["outdated_without_sbom"]), ([], {"plainlib": "unknown"}, []))
+        self.assertCountEqual(snapshot["errors"], [
+            {"collector": "pending_updates", "message":
+                "softwareupdate listed an update whose label, title or version holds a control or invisible character"},
+            {"collector": "management.system_extensions", "message":
+                "skipped 1 system extension whose name holds a control or invisible character"},
+            {"collector": "apps", "message":
+                "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character"},
+            {"collector": "brew.vulns", "message": "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -"},
+            {"collector": "brew.vulns", "message": "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -"},
+            {"collector": "brew.vulns", "message": "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -"},
+            {"collector": "brew.vulns", "message":
+                "read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character"},
+        ])
+
+    def test_an_advisory_summary_that_hides_characters_is_dropped_with_an_error(self):
+        forged = "Real summary.\n\nCVE-2099-0999: critical, new, KEV yes, EPSS 0.990"
+        self.mac.brew_vulns([formula("examplelib", "1.0.0", [vuln("CVE-2099-0901", "HIGH", summary=forged, fixed=["1.0.1"]),
+                                                             vuln("CVE-2099-0902", "LOW", summary="  Plain summary.  ")])])
+
+        doc = self.scan()
+
+        self.assertIsNone(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0901")["advisory"])
+        self.assertEqual(self.finding(doc, "brew-vuln:examplelib:CVE-2099-0902")["advisory"], "Plain summary.")
+        self.assertIn({"collector": "brew.vulns", "message":
+                       "dropped the summary of CVE-2099-0901: it holds a control or invisible character"}, self.snapshot()["errors"])
+        self.assertNotIn("CVE-2099-0999", self.read("report.md"))
+
     def test_findings_of_a_section_that_failed_are_carried_not_resolved(self):
         self.mac.respond_fixed("softwareupdate", out=PENDING)
         first = self.scan()

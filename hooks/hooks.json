@@ -5,7 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds\" status",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds",
+            "args": ["status"],
             "timeout": 10
           }
         ]
@@ -17,11 +18,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds\" guard",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds",
+            "args": ["guard"],
             "timeout": 10
           }
         ]
       }
     ]
-  }
+  },
+  "modules": [
+    "../mods/bloodhounds-band/hooks/register.tsx"
+  ]
 }

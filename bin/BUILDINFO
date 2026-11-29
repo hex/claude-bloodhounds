@@ -1,0 +1,23 @@
+Commit: 06f052eadb4c400c81bfa4894f47f54f632d42a0
+Go: go1.27.3
+Clang: Apple clang version 21.0.0 (clang-2100.3.34.2)
+Xcode: 27.0 (27A266a)
+macOS SDK: 27.0
+GOTOOLCHAIN=local
+GOPROXY=off
+GOENV=off
+GOWORK=off
+GOFLAGS=
+CGO_ENABLED=1
+GOOS=darwin
+GOAMD64=v1
+GOARM64=v8.0
+GOEXPERIMENT=
+GOFIPS140=off
+MACOSX_DEPLOYMENT_TARGET=15.0
+CGO_CFLAGS=-mmacosx-version-min=15.0
+CGO_LDFLAGS=-mmacosx-version-min=15.0
+CGO_CPPFLAGS=
+CGO_CXXFLAGS=
+GOARCH=arm64 CC="/usr/bin/clang" go build -trimpath -buildvcs=false -o build/slices/arm64 ./cmd/bloodhounds
+GOARCH=amd64 CC="/usr/bin/clang -arch x86_64" go build -trimpath -buildvcs=false -o build/slices/amd64 ./cmd/bloodhounds

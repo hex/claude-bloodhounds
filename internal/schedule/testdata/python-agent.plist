@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>BLOODHOUNDS_DATA_DIR</key>
+		<string>/Users/example/.claude/plugins/data/claude-bloodhounds-inline</string>
+	</dict>
+	<key>Label</key>
+	<string>com.github.hex.claude-bloodhounds</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>if [ -f "$1" ]; then exec /usr/bin/python3 -I -S "$1" scan; fi; printf "claude-bloodhounds: the daily scan cannot run: %s is missing. Uninstalling the plugin deletes its data folder and this copy with it. Remove this schedule: launchctl bootout %s &amp;&amp; rm %s\n" "$1" "$2" "$3" &gt;&amp;2; exit 1</string>
+		<string>claude-bloodhounds</string>
+		<string>/Users/example/.claude/plugins/data/claude-bloodhounds-inline/runtime/bin/bloodhounds</string>
+		<string>gui/501/com.github.hex.claude-bloodhounds</string>
+		<string>/Users/example/Library/LaunchAgents/com.github.hex.claude-bloodhounds.plist</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/example/Library/Logs/claude-bloodhounds/scan.err.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/example/Library/Logs/claude-bloodhounds/scan.out.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>9</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+</dict>
+</plist>
