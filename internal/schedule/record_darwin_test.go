@@ -24,6 +24,10 @@ func TestCheckInstallDistinguishesMarketplaceRecords(t *testing.T) {
 		{"another version", `{"version":3,"plugins":{}}`, "installed_plugins.json has version 3, want 2", CannotTell},
 		{"malformed file", `{"version":2,"plugins":`, "installed_plugins.json: unexpected end of JSON input", CannotTell},
 		{"malformed entry", `{"version":2,"plugins":{"example@market":null}}`, "entry for example@market is not a list of records", CannotTell},
+		{"file is directory", "", "%s is not a regular file", CannotTell},
+		{"null plugins", `{"version":2,"plugins":null}`, "installed_plugins.json has no plugins object", CannotTell},
+		{"missing version", `{"plugins":{}}`, "installed_plugins.json has no integer version", CannotTell},
+		{"null record", `{"version":2,"plugins":{"example@market":[null]}}`, "entry for example@market is not a list of records", CannotTell},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -31,6 +35,9 @@ func TestCheckInstallDistinguishesMarketplaceRecords(t *testing.T) {
 			path := filepath.Join(plugins, "installed_plugins.json")
 			if test.name != "missing plugins folder" {
 				makeRecordFolder(t, plugins)
+			}
+			if test.name == "file is directory" {
+				makeRecordFolder(t, path)
 			}
 			if test.file != "" {
 				if err := os.WriteFile(path, []byte(test.file), 0600); err != nil {
@@ -57,6 +64,34 @@ func TestCheckInstallDistinguishesMarketplaceRecords(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCheckInstallRejectsUnusableSkillsPaths(t *testing.T) {
+	t.Run("parent is file", func(t *testing.T) {
+		home := t.TempDir()
+		skills := filepath.Join(home, ".claude", "skills")
+		makeRecordFolder(t, filepath.Dir(skills))
+		if err := os.WriteFile(skills, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(skills, "example")
+		state, reason := CheckInstall(home, InstallRecord{Path: path})
+		want := "cannot tell whether " + path + " is installed (stat " + path + ": not a directory)"
+		if state != CannotTell || reason != want {
+			t.Fatalf("CheckInstall = %v, %q, want CannotTell, %q", state, reason, want)
+		}
+	})
+	t.Run("outside skills", func(t *testing.T) {
+		home := t.TempDir()
+		path := filepath.Join(home, "example")
+		makeRecordFolder(t, path)
+		state, reason := CheckInstall(home, InstallRecord{Path: path})
+		want := "cannot tell whether " + path + " is installed (expected a skills path under " +
+			filepath.Join(home, ".claude", "skills") + ")"
+		if state != CannotTell || reason != want {
+			t.Fatalf("CheckInstall = %v, %q, want CannotTell, %q", state, reason, want)
+		}
+	})
 }
 
 func TestCheckInstallFollowsSkillsSymlinks(t *testing.T) {
