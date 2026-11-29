@@ -72,6 +72,10 @@ is_above() {
 if ! is_above "$version" "$release_version"; then
     refuse "$version is not above $release_version, the release branch's version"
 fi
+# Moving a branch another worktree has checked out would leave that worktree's files out of step.
+if git worktree list --porcelain | grep -qx 'branch refs/heads/release'; then
+    refuse 'the release branch is checked out in another worktree'
+fi
 
 # build.sh's summary goes to stderr, so stdout holds only the release line.
 scripts/build.sh >&2
@@ -81,18 +85,37 @@ trap 'rm -rf -- "$work"' EXIT
 git_dir=$(git rev-parse --absolute-git-dir)
 plugin_tree=$(pwd)/build/plugin
 # A separate index takes build/plugin as it is, ignored files included, and leaves main's index alone.
-GIT_INDEX_FILE=$work/index git -C "$plugin_tree" --git-dir="$git_dir" --work-tree="$plugin_tree" add -A -f .
+# core.fileMode=true keeps the executable bits where the repository records none.
+GIT_INDEX_FILE=$work/index git -c core.fileMode=true -C "$plugin_tree" --git-dir="$git_dir" \
+    --work-tree="$plugin_tree" add -A -f .
 tree=$(GIT_INDEX_FILE=$work/index git --git-dir="$git_dir" write-tree)
 commit=$(git commit-tree "$tree" -p "$release_tip" -m "Release $version from main $head")
 
+# The release is main's tree with only bin/ replaced: same files, contents and modes elsewhere.
+changed=$(git diff-tree -r --no-renames --name-only "$head" "$commit" | grep -v '^bin/' || true)
+if [[ -n $changed ]]; then
+    refuse "the release commit changes ${changed%%$'\n'*}, outside bin/, from main's tree"
+fi
+
+# Check the commit out into a new folder, and check its checksums and its files against build/plugin.
 mkdir "$work/check"
-git archive "$commit" | tar -xf - -C "$work/check"
+GIT_INDEX_FILE=$work/check-index git --git-dir="$git_dir" --work-tree="$work/check" read-tree "$commit"
+GIT_INDEX_FILE=$work/check-index git --git-dir="$git_dir" --work-tree="$work/check" checkout-index -a
 if ! (cd "$work/check" && /usr/bin/shasum -a 256 -c --status bin/SHA256SUMS); then
     refuse 'bin/SHA256SUMS in the release commit does not match the binaries it lists'
 fi
-if ! diff -r "$plugin_tree" "$work/check" >/dev/null; then
+for binary in "$work/check"/bin/*; do
+    name=bin/${binary##*/}
+    if [[ $name != bin/SHA256SUMS && $name != bin/BUILDINFO ]] &&
+        ! awk -v name="$name" '$2 == name { found = 1 } END { exit !found }' "$work/check/bin/SHA256SUMS"; then
+        refuse "bin/SHA256SUMS in the release commit does not list $name"
+    fi
+done
+if ! diff -r "$plugin_tree" "$work/check" >/dev/null 2>"$work/diff-errors" || [[ -s $work/diff-errors ]]; then
     refuse 'the release commit differs from build/plugin'
 fi
 
-git update-ref -m "release $version" refs/heads/release "$commit" "$release_tip"
+if ! git update-ref -m "release $version" refs/heads/release "$commit" "$release_tip" 2>/dev/null; then
+    refuse "the release branch moved from $release_tip while release.sh ran; run it again"
+fi
 printf 'release.sh: committed %s on release for %s, from main %s; nothing is pushed\n' "$commit" "$version" "$head"

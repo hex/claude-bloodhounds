@@ -14,7 +14,8 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 # Writes a stand-in build.sh: it refuses a dirty worktree as the real one does, writes a binary and its
 # SHA256SUMS, and lays out build/plugin as main's tree with the binary in bin/. RELEASE_TEST_BUILD
-# makes it fail ("fail") or change the binary after its checksum ("corrupt").
+# makes it fail ("fail"), change the binary after its checksum ("corrupt"), add a binary SHA256SUMS
+# does not list ("unlisted"), add a file outside bin/ ("extra") or move the release branch ("move-release").
 write_build() {
     cat > "$1/scripts/build.sh" <<'EOF'
 #!/bin/bash
@@ -36,9 +37,19 @@ chmod 755 build/bin/bloodhounds
 if [[ ${RELEASE_TEST_BUILD:-} == corrupt ]]; then
     printf 'changed\n' >> build/bin/bloodhounds
 fi
+if [[ ${RELEASE_TEST_BUILD:-} == unlisted ]]; then
+    printf 'another binary\n' > build/bin/helper
+fi
 git archive HEAD | tar -xf - -C build/plugin
 mkdir -p build/plugin/bin
 cp -p build/bin/* build/plugin/bin/
+if [[ ${RELEASE_TEST_BUILD:-} == extra ]]; then
+    printf 'not on main\n' > build/plugin/extra.txt
+fi
+if [[ ${RELEASE_TEST_BUILD:-} == move-release ]]; then
+    git update-ref refs/heads/release "$(git commit-tree -p release -m moved 'release^{tree}')"
+fi
+printf 'build/bin/bloodhounds built\n'
 EOF
     chmod 755 "$1/scripts/build.sh"
 }
@@ -102,6 +113,8 @@ expect_refusal() {
 }
 
 usage='usage: scripts/release.sh <version>, such as 2026.12.1'
+# What the stand-in build prints, on stderr, before a refusal that comes after the build.
+built='build/bin/bloodhounds built'
 
 dir=$(make_repo 2026.12.1 2026.11.1)
 tip=$(git -C "$dir" rev-parse release)
@@ -149,7 +162,7 @@ dir=$(make_repo 2026.12.1 '')
 run_release "$dir" 2026.12.1
 expect_refusal 'no release branch' 1 'release.sh: there is no release branch' "$dir" ''
 
-for case in '2026.11.1 2026.11.1' '2026.11.9 2026.11.10' '2026.10.5 2026.11.1' '2025.12.9 2026.1.1'; do
+for case in '2026.11.1 2026.11.1' '2026.11.9 2026.11.10' '2026.9.1 2026.10.1' '2026.10.5 2026.11.1' '2025.12.9 2026.1.1'; do
     read -r main_version release_version <<<"$case"
     dir=$(make_repo "$main_version" "$release_version")
     tip=$(git -C "$dir" rev-parse release)
@@ -165,17 +178,43 @@ expect_refusal 'build fails' 1 'go build failed' "$dir" "$tip"
 
 mkdir "$scratch/tmp-corrupt"
 TMPDIR=$scratch/tmp-corrupt RELEASE_TEST_BUILD=corrupt run_release "$dir" 2026.12.1
-expect_refusal 'checksum mismatch' 1 'release.sh: bin/SHA256SUMS in the release commit does not match the binaries it lists' "$dir" "$tip"
+expect_refusal 'checksum mismatch' 1 "$built"$'\n''release.sh: bin/SHA256SUMS in the release commit does not match the binaries it lists' "$dir" "$tip"
 [[ -z $(ls -A "$scratch/tmp-corrupt") ]] || fail 'checksum mismatch' "left $(ls -A "$scratch/tmp-corrupt") in TMPDIR"
+
+dir=$(make_repo 2026.12.1 2026.11)
+tip=$(git -C "$dir" rev-parse release)
+run_release "$dir" 2026.12.1
+expect_refusal 'release version not a version' 1 "release.sh: the release branch's version 2026.11 is not a version" "$dir" "$tip"
+
+dir=$(make_repo 2026.12.1 2026.11.1)
+tip=$(git -C "$dir" rev-parse release)
+git -C "$dir" worktree add -q "$scratch/release-checkout" release
+run_release "$dir" 2026.12.1
+expect_refusal 'release checked out' 1 'release.sh: the release branch is checked out in another worktree' "$dir" "$tip"
+git -C "$dir" worktree remove --force "$scratch/release-checkout"
+
+RELEASE_TEST_BUILD=unlisted run_release "$dir" 2026.12.1
+expect_refusal 'unlisted binary' 1 "$built"$'\n''release.sh: bin/SHA256SUMS in the release commit does not list bin/helper' "$dir" "$tip"
+RELEASE_TEST_BUILD=extra run_release "$dir" 2026.12.1
+expect_refusal 'file outside bin' 1 "$built"$'\n'"release.sh: the release commit changes extra.txt, outside bin/, from main's tree" "$dir" "$tip"
+
+RELEASE_TEST_BUILD=move-release run_release "$dir" 2026.12.1
+moved=$(git -C "$dir" rev-parse release)
+[[ $(git -C "$dir" log -1 --format=%s release) == moved ]] || fail 'release moved' 'the moved commit is gone'
+expect_refusal 'release moved' 1 "$built"$'\n'"release.sh: the release branch moved from $tip while release.sh ran; run it again" "$dir" "$moved"
 
 dir=$(make_repo 2026.11.10 2026.11.9)
 tip=$(git -C "$dir" rev-parse release)
 head=$(git -C "$dir" rev-parse HEAD)
+# An annotated tag, and a repository that records no file modes.
+git -C "$dir" tag -d v2026.11.10 >/dev/null
+git -C "$dir" tag -a -m 'Release 2026.11.10' v2026.11.10
+git -C "$dir" config core.fileMode false
 mkdir "$scratch/tmp-release"
 TMPDIR=$scratch/tmp-release run_release "$dir" 2026.11.10
 release=$(git -C "$dir" rev-parse release)
 [[ $code == 0 ]] || fail release "exit $code, stderr $err"
-[[ -z $err ]] || fail release "stderr $err"
+[[ $err == 'build/bin/bloodhounds built' ]] || fail release "stderr $err"
 [[ $out == "release.sh: committed $release on release for 2026.11.10, from main $head; nothing is pushed" ]] ||
     fail release "stdout $out"
 [[ $(git -C "$dir" rev-parse "$release^") == "$tip" ]] || fail release 'its parent is not the old release tip'
