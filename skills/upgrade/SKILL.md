@@ -9,9 +9,15 @@ disable-model-invocation: true
 The argument is the name of one Homebrew formula. Its open advisories are in
 `findings.json` in the data folder.
 
-The data folder is `$BLOODHOUNDS_DATA_DIR` when the environment sets it, and
-`${CLAUDE_PLUGIN_DATA}` otherwise, as for the band and the session-start note.
-`printf '%s\n' "${BLOODHOUNDS_DATA_DIR:-${CLAUDE_PLUGIN_DATA}}"` prints it.
+The data folder is the one this command prints: `$BLOODHOUNDS_DATA_DIR` when the environment sets
+it, and `${CLAUDE_PLUGIN_DATA}` otherwise, as for the band and the session-start note.
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/bin/bloodhounds" data-dir --data-dir "${CLAUDE_PLUGIN_DATA}"
+```
+
+It creates a missing folder and makes the folder private to the user, and changes nothing else
+on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
 
 ## Rules
 

@@ -19,11 +19,13 @@ Fixes land in the latest release only. Expect a reply within a week.
   Open Settings button runs `open` with a System Settings address from a fixed table in the mod,
   looked up by the finding at the press, never taken from the scan or from what the pane drew, and
   you make the change there.
-- `schedule install` writes one LaunchAgent in your user account, a copy of the plugin's `bin`,
-  `lib` and `.claude-plugin` folders in the data folder, and a logs folder in
-  `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three.
-- Every command runs under `/usr/bin/python3 -I -S`, so a Python module planted in the folder a
-  session starts in cannot load.
+- `schedule install` writes one LaunchAgent in your user account, a copy of `bin/bloodhounds` in
+  `~/Library/Application Support/claude-bloodhounds/`, and a logs folder in
+  `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three. Uninstalling the
+  plugin leaves all three until you run it: launchd still starts the copy daily, and the copy skips
+  its scan once Claude Code no longer lists the plugin.
+- `bin/bloodhounds` is a compiled binary that runs no interpreter, so no file planted in the folder
+  a session starts in loads as code.
 
 ## Network
 

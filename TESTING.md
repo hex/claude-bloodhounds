@@ -51,7 +51,7 @@ go test ./...
 It runs the Go build's tests in under two minutes. They open no sockets: the feeds answer from
 fixture files through the HTTP client's transport, and the collectors run against a fake Mac whose
 commands are scripts that answer from files. The scan and command-line tests build only on macOS.
-Each Python test but `test_schedule.py` and `e2e.sh` has a Go successor, listed below.
+Each Python test but `e2e.sh` has a Go successor, listed below.
 
 `internal/schedule/testdata/python-agent.plist` holds the LaunchAgent file the Python `schedule install`
 writes, for the migration tests. Python 3.14's `plistlib` made it once on another Mac, never
@@ -75,7 +75,7 @@ mise exec python@3.14 -- python -I -c 'import sys; sys.path.insert(0, sys.argv[1
 | `test_guard.py` | `cmd/bloodhounds/guard_test.go` and `internal/guard/guard_test.go`, and the 256 KB timing case in `internal/guard/processtime_unix_test.go` |
 | `test_brief.py` | `internal/scan/brief_test.go`, and the command-line and suppression cases in `cmd/bloodhounds/brief_darwin_test.go` |
 | `test_band.py` | `internal/brief/band_test.go`, which reads `mods/bloodhounds-band/hooks/report.ts` as the Python test does |
-| `test_schedule.py` | None yet. The Go `schedule` and its tests come in phase 5 of the port. |
+| `test_schedule.py` | `internal/schedule/*_test.go`, and the command line in `cmd/bloodhounds/schedule_darwin_test.go`, `scheduled_darwin_test.go` and `schedule_cost_darwin_test.go` |
 | `e2e.sh` | None yet: deferred to phase 5 of the port. |
 
 The Claude Code plugins section exists only in the Go build, so its tests have no Python predecessor. The collector and scan tests build their plugin folders in a temp home folder and never read the real `~/.claude`.
@@ -119,7 +119,7 @@ claude plugin test .
 
 runs the band's and the pane's tests, `mods/bloodhounds-band/hooks/register.test.tsx`, against
 `findings.json` files and `bloodhounds brief --json` output held in memory: no scan, a file it can't
-read, a fresh report, a stale one and its Scan button, a quiet one the band hides, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
+read, a `bin/bloodhounds` that is missing or whose `data-dir` run rejects, ends in silence, ends with another program's line or with a code it never exits with, a `data-dir` run that times out, a fresh report, a stale one and its Scan button, a quiet one the band hides, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
 Open Settings buttons, an `open` that fails, and a fingerprint they refuse, the buttons' blue and the plain buttons another surface draws, a brief that fails and that the next poll reads again, a `findings.json` read that fails and that the next poll reads again, a brief that refuses the data folder, which runs again only once `findings.json` changes and gets no Scan button, a brief that carries a link that is not https, the
 buttons, and `/bloodhounds`. `tests/test_band.py`, one of the unit checks, holds the mod's schema
 number, brief version and stale age to the ones `bin/bloodhounds` uses.

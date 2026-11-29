@@ -20,16 +20,23 @@ In Claude Code:
 /plugin install claude-bloodhounds@hex-plugins
 ```
 
-You need macOS with `/usr/bin/python3`. The Command Line Tools provide it, and the plugin uses only
-its standard library. Homebrew is optional. To check formulae for advisories, you need a Homebrew
-with the `brew vulns` command. Without it, the report marks that part unknown.
+You need macOS 15 or later, on Apple silicon or Intel. The plugin runs one universal binary,
+`bin/bloodhounds`, and needs no Python. Homebrew is optional. To check formulae for advisories, you
+need a Homebrew with the `brew vulns` command. Without it, the report marks that part unknown.
 
-To run it from a clone instead:
+To run it from a clone instead, build it first. `scripts/build.sh` needs the Go version that `go.mod`
+pins and the Command Line Tools, and writes the plugin with its binary to `build/plugin/`:
 
 ```bash
 git clone https://github.com/hex/claude-bloodhounds
-claude --plugin-dir ./claude-bloodhounds
+cd claude-bloodhounds
+scripts/build.sh
+claude --plugin-dir build/plugin
 ```
+
+The clone's own `bin/bloodhounds` is the Python version, which the hooks and skills can't run. The
+daily scan needs a plugin installed from a marketplace or kept in `~/.claude/skills`, so
+`schedule install` refuses a plugin loaded with `--plugin-dir`.
 
 ## First run
 
@@ -305,16 +312,30 @@ Remote Management.
 `/claude-bloodhounds:schedule install` writes
 `~/Library/LaunchAgents/com.github.hex.claude-bloodhounds.plist` and loads it with `launchctl
 bootstrap gui/<uid>`. It scans once right away, then at 09:00 and at each login. Running install
-again changes nothing that is current. `schedule status` and `schedule uninstall` do what they say,
-and uninstall keeps the scan results. The scheduled scans write their output to
+again changes nothing that is current. It works from a plugin installed from a marketplace or kept in
+`~/.claude/skills`. `schedule status` and `schedule uninstall` do what they say. Uninstall removes the
+logs and keeps the scan results. The scheduled scans write their output to
 `~/Library/Logs/claude-bloodhounds/`.
 
-The agent runs a copy of the plugin's `bin`, `lib` and `.claude-plugin` folders, kept in the data
-folder, because the plugin's own folder changes with each version. `runtime` in the data folder is a
-link to that copy. When the copy's files differ from the plugin's, the session-start hook replaces
-it, one session at a time. A refresh swaps the link in one rename, so a refresh stopped partway
-leaves the last whole copy in place and the next session start finishes the job. `schedule install`
-repairs a copy that is incomplete.
+The agent runs a copy of `bin/bloodhounds` at
+`~/Library/Application Support/claude-bloodhounds/runtime/bloodhounds`, because the plugin's own
+folder changes with each version. When the copy's bytes differ from the plugin's, the session-start
+hook replaces it, one session at a time, in a session of the install that ran `schedule install` with
+the same data folder. A session started without `BLOODHOUNDS_DATA_DIR` never refreshes a copy whose
+agent names the folder that variable set. A refresh replaces the file in one rename, so a refresh
+stopped partway leaves the last whole copy in place and the next session start finishes the job.
+`schedule install` replaces a copy that differs. It also takes over an agent the Python version
+installed and removes the copy that version kept in the data folder.
+
+Each run first checks that Claude Code still lists the plugin: it reads
+`~/.claude/plugins/installed_plugins.json` for a marketplace install, or checks that the plugin's
+folder in `~/.claude/skills` still exists. When Claude Code no longer lists it, or the check can't
+tell, the run skips its scan, exits with code 0 and writes one line to `scan.err.log` saying why and
+how to remove the agent. Reinstalling the plugin makes it scan again. A rewritten
+`installed_plugins.json` that leaves the plugin out also stops the scans, until Claude Code lists the
+plugin again. The session-start note says when the agent runs the Python version's command, comes
+from another version, or belongs to an install Claude Code no longer lists; `schedule install`
+fixes each.
 
 ## The guard
 
@@ -343,46 +364,49 @@ Remove the daily scan first, then the plugin:
 1. Run `/claude-bloodhounds:schedule uninstall`.
 2. Uninstall the plugin.
 
-Uninstalling the plugin deletes its data folder, and the daily scan's copy with it, but leaves the
-LaunchAgent loaded. Each run then fails, and `scan.err.log` names the two commands that remove the
-agent: `launchctl bootout gui/<uid>/com.github.hex.claude-bloodhounds` and `rm` of its file in
-`~/Library/LaunchAgents/`.
+Uninstalling the plugin deletes its data folder but leaves the LaunchAgent loaded and its copy in
+`~/Library/Application Support/claude-bloodhounds/`, and launchd still starts it every day. Each run
+then skips its scan, and `scan.err.log` names the commands that remove the agent:
+`/claude-bloodhounds:schedule uninstall` from any installed claude-bloodhounds, or
+`launchctl bootout gui/<uid>/com.github.hex.claude-bloodhounds`, `rm -f` of its file in
+`~/Library/LaunchAgents/` and `rm -rf` of the copy's folder. Reinstalling the plugin makes it scan
+again.
 
 ## The command line
 
-`bin/bloodhounds` runs under `/usr/bin/python3 -I -S`. The skills call it by its full path with the
-data folder set. In a terminal, run it by its full path with `BLOODHOUNDS_DATA_DIR` set to the
-plugin's data folder.
+The skills call `bin/bloodhounds` by its full path with `--data-dir "${CLAUDE_PLUGIN_DATA}"`. In a
+terminal, run it by its full path with `--data-dir` naming the plugin's data folder, or with
+`BLOODHOUNDS_DATA_DIR` set, which wins over `--data-dir`.
 
 | Command | What it does |
 | --- | --- |
-| `bloodhounds scan` | Collect, refresh KEV and EPSS, analyze, write the files below, print a summary line |
-| `bloodhounds status` | Print the session-start note as JSON, or nothing |
-| `bloodhounds brief [--json]` | Print the open findings ranked and grouped, with source links, as Markdown, or as JSON for the pane |
-| `bloodhounds suppress <fingerprint> --reason <text> --days <n>` | Suppress a finding |
-| `bloodhounds schedule install`, `uninstall`, `status` | The daily scan |
+| `bloodhounds scan [--data-dir DIR]` | Collect, refresh KEV and EPSS, analyze, write the files below, print a summary line |
+| `bloodhounds status [--data-dir DIR]` | Print the session-start note as JSON, or nothing |
+| `bloodhounds brief [--json] [--data-dir DIR]` | Print the open findings ranked and grouped, with source links, as Markdown, or as JSON for the pane |
+| `bloodhounds suppress <fingerprint> --reason <text> --days <n> [--data-dir DIR]` | Suppress a finding |
+| `bloodhounds data-dir [--data-dir DIR]` | Print the data folder, after creating it and making it private |
+| `bloodhounds schedule install --plugin-root DIR`, `uninstall`, `status`, each with `[--data-dir DIR]` | The daily scan |
 | `bloodhounds guard` | The PreToolUse hook. It reads the hook JSON on stdin. |
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Done |
 | 1 | A malformed state file, no scan report for `brief`, hook input that is not JSON, or a launchctl failure |
-| 2 | Usage, or no usable data folder |
+| 2 | Usage, no usable data folder, or a `schedule install` it refuses |
 | 3 | Another scan holds the lock |
 
 ## The data folder
 
-Claude Code sets `$CLAUDE_PLUGIN_DATA`, and `BLOODHOUNDS_DATA_DIR` overrides it. With neither set,
-every command except `guard` exits 2.
+Claude Code sets `$CLAUDE_PLUGIN_DATA`, `--data-dir` overrides it, and `BLOODHOUNDS_DATA_DIR`
+overrides both. With none of them, every command except `guard` exits 2.
 
 | File | Written by |
 | --- | --- |
 | `snapshot.json` | The scan: everything it collected |
 | `kev.json`, `epss.json`, `zero_wire.json` | The scan: the last good KEV catalog, EPSS scores and Zero Wire briefings |
 | `findings.json`, `report.md` | The scan: the analysis, and the same as a report |
-| `suppressions.json` | `bloodhounds suppress` |
+| `suppressions.json`, `suppressions.lock` | `bloodhounds suppress` |
 | `scan.lock` | The scan, as a lock |
-| `runtime` (a link to a `.runtime-*` folder), `runtime.lock` | `schedule install` and the session-start hook |
 
 The scan reaches three hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org` and
 the Zero Wire feed at `radar.cloudflare.com`.
