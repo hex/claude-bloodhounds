@@ -13,3 +13,6 @@ __pycache__/
 # Plugin API types Claude Code writes when it loads the plugin from this folder
 .claude-plugin/types/
 /tsconfig.json
+
+# Generated release artifacts
+/build/
