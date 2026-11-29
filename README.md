@@ -328,8 +328,9 @@ stopped partway leaves the last whole copy in place and the next session start f
 `schedule install` replaces a copy that differs. Install, uninstall and a refresh take turns on
 `runtime.lock` beside the copy's folder; uninstall leaves that file. Install also takes over an agent
 the Python version installed and removes the copy that version kept in the data folder. Until you run
-it, that agent scans with the Python version, which doesn't list Claude Code plugins: each of its
-runs marks the plugin findings resolved, and the next scan by the Go version reports them as new.
+it, that agent scans with the Python version, whose `report.md` has no Claude Code plugins section.
+Each of its runs marks resolved a coverage finding for plugin files the scan couldn't read, and the
+next scan by the Go version reports that finding as new.
 
 Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
 counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by
