@@ -38,7 +38,7 @@ func TestARefusedDataFolderExits2WithItsMessageOnStderr(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := info.Sys().(*syscall.Stat_t).Uid
-	_, err = store.DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "/tmp"})
+	_, err = store.DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "/tmp"}, "")
 	var stderr bytes.Buffer
 
 	code := failure(err, &stderr)

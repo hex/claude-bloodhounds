@@ -150,10 +150,11 @@ func TestOrdinaryCommandsPassSilently(t *testing.T) {
 }
 
 func TestAnUnknownCommandPrintsTheUsage(t *testing.T) {
-	const usage = "usage: bloodhounds scan\n" +
-		"       bloodhounds status\n" +
-		"       bloodhounds brief [--json]\n" +
-		"       bloodhounds suppress FINGERPRINT --reason TEXT --days N\n" +
+	const usage = "usage: bloodhounds scan [--data-dir DIR]\n" +
+		"       bloodhounds status [--data-dir DIR]\n" +
+		"       bloodhounds brief [--json] [--data-dir DIR]\n" +
+		"       bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]\n" +
+		"       bloodhounds data-dir [--data-dir DIR]\n" +
 		"       bloodhounds guard\n"
 	for _, args := range [][]string{nil, {""}, {"frobnicate"}, {"Guard"}} {
 		var stdout, stderr strings.Builder

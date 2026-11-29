@@ -44,11 +44,11 @@ func TestTheDataFolderComesFromTheFirstNonEmptyVariableAndIsCreatedPrivate(t *te
 	root := t.TempDir()
 	first, second := filepath.Join(root, "first", "data"), filepath.Join(root, "second", "data")
 
-	got, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "", "CLAUDE_PLUGIN_DATA": second})
+	got, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "", "CLAUDE_PLUGIN_DATA": second}, "")
 	if err != nil || got != second {
 		t.Fatalf("DataDir = %q, %v; want %q, nil", got, err, second)
 	}
-	got, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": first, "CLAUDE_PLUGIN_DATA": second})
+	got, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": first, "CLAUDE_PLUGIN_DATA": second}, "")
 	if err != nil || got != first {
 		t.Fatalf("DataDir = %q, %v; want %q, nil", got, err, first)
 	}
@@ -58,7 +58,7 @@ func TestTheDataFolderComesFromTheFirstNonEmptyVariableAndIsCreatedPrivate(t *te
 		}
 	}
 
-	_, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "", "CLAUDE_PLUGIN_DATA": ""})
+	_, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "", "CLAUDE_PLUGIN_DATA": ""}, "")
 	var usage *UsageError
 	want := "bloodhounds: no data folder. Set BLOODHOUNDS_DATA_DIR, or run it from Claude Code, which sets CLAUDE_PLUGIN_DATA."
 	if !errors.As(err, &usage) || err.Error() != want {
@@ -76,7 +76,7 @@ func TestTheDataFolderIsMadePrivateAndOneOwnedByAnotherUserRefused(t *testing.T)
 	}
 	command(t, "/bin/chmod", "+a", "everyone allow list,search", data)
 
-	got, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data})
+	got, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data}, "")
 
 	if err != nil || got != data {
 		t.Fatalf("DataDir = %q, %v; want %q, nil", got, err, data)
@@ -91,7 +91,7 @@ func TestTheDataFolderIsMadePrivateAndOneOwnedByAnotherUserRefused(t *testing.T)
 	command(t, "/bin/chmod", "+a", "everyone allow list,search", data)
 	t.Cleanup(func() { command(t, "/usr/bin/chflags", "nouchg", data) })
 	command(t, "/usr/bin/chflags", "uchg", data)
-	_, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data})
+	_, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data}, "")
 	command(t, "/usr/bin/chflags", "nouchg", data)
 
 	var usage *UsageError
@@ -106,7 +106,7 @@ func TestTheDataFolderIsMadePrivateAndOneOwnedByAnotherUserRefused(t *testing.T)
 	}
 
 	shared := statOf(t, "/tmp")
-	_, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "/tmp"})
+	_, err = DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": "/tmp"}, "")
 
 	if !errors.As(err, &usage) {
 		t.Fatalf("DataDir error = %#v, want a *UsageError", err)
@@ -130,7 +130,7 @@ func TestADataFolderPathThatNamesAFileIsAnOSErrorAndTheFileIsLeftAsItWas(t *test
 		t.Fatal(err)
 	}
 
-	_, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data})
+	_, err := DataDir(map[string]string{"BLOODHOUNDS_DATA_DIR": data}, "")
 
 	var usage *UsageError
 	want := "mkdir " + data + ": file exists"

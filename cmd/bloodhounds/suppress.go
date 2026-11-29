@@ -15,7 +15,7 @@ import (
 	"claude-bloodhounds/internal/suppress"
 )
 
-// suppressOptions are the options the suppress command takes, each with one value.
+// suppressOptions are the options parseSuppress reads, each with one value. dataDirOption takes --data-dir out first.
 var suppressOptions = []string{"--reason", "--days"}
 
 // negativeNumber is argparse's test for an argument that reads as a value though it starts with "-". Python's $ also
@@ -138,11 +138,15 @@ func parseSuppress(args []string) (string, string, *big.Int, error) {
 // suppressCommand hides one finding of the last scan for the days given, from now, and prints when the rule ends. Bad
 // arguments print the usage and exit 2.
 func suppressCommand(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time) int {
+	args, option, ok := dataDirOption(args)
+	if !ok {
+		return failure(&store.UsageError{Message: usage}, stderr)
+	}
 	fingerprint, reason, days, err := parseSuppress(args)
 	if err != nil {
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
-	dataDir, err := store.DataDir(env)
+	dataDir, err := store.DataDir(env, option)
 	if err != nil {
 		return failure(err, stderr)
 	}

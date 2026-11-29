@@ -17,10 +17,11 @@ import (
 	"claude-bloodhounds/internal/store"
 )
 
-const usage = `usage: bloodhounds scan
-       bloodhounds status
-       bloodhounds brief [--json]
-       bloodhounds suppress FINGERPRINT --reason TEXT --days N
+const usage = `usage: bloodhounds scan [--data-dir DIR]
+       bloodhounds status [--data-dir DIR]
+       bloodhounds brief [--json] [--data-dir DIR]
+       bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]
+       bloodhounds data-dir [--data-dir DIR]
        bloodhounds guard`
 
 func main() {
@@ -57,6 +58,8 @@ func run(args []string, env map[string]string, stdin io.Reader, stdout, stderr i
 		return briefCommand(args[1:], env, stdout, stderr, utcNow())
 	case "suppress":
 		return suppressCommand(args[1:], env, stdout, stderr, utcNow())
+	case "data-dir":
+		return dataDirCommand(args[1:], env, stdout, stderr)
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
@@ -70,10 +73,11 @@ func utcNow() time.Time {
 // statusCommand prints the SessionStart note for the last scan at now, or nothing when there is nothing to say. It
 // never scans.
 func statusCommand(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time) int {
-	if len(args) > 0 {
+	args, option, ok := dataDirOption(args)
+	if !ok || len(args) > 0 {
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
-	dataDir, err := store.DataDir(env)
+	dataDir, err := store.DataDir(env, option)
 	if err != nil {
 		return failure(err, stderr)
 	}
@@ -90,10 +94,11 @@ func statusCommand(args []string, env map[string]string, stdout, stderr io.Write
 // briefCommand prints the brief of the last scan at now: Markdown, or with --json the JSON the pane reads. It never
 // scans.
 func briefCommand(args []string, env map[string]string, stdout, stderr io.Writer, now time.Time) int {
-	if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
+	args, option, ok := dataDirOption(args)
+	if !ok || len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
-	dataDir, err := store.DataDir(env)
+	dataDir, err := store.DataDir(env, option)
 	if err != nil {
 		return failure(err, stderr)
 	}
@@ -105,6 +110,52 @@ func briefCommand(args []string, env map[string]string, stdout, stderr io.Writer
 		return failure(err, stderr)
 	}
 	return 0
+}
+
+// dataDirCommand prints the data folder the other commands use, after creating it and making it private, so a caller
+// outside the program can read the same folder.
+func dataDirCommand(args []string, env map[string]string, stdout, stderr io.Writer) int {
+	args, option, ok := dataDirOption(args)
+	if !ok || len(args) > 0 {
+		return failure(&store.UsageError{Message: usage}, stderr)
+	}
+	dataDir, err := store.DataDir(env, option)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	fmt.Fprintln(stdout, dataDir)
+	return 0
+}
+
+// dataDirOption takes --data-dir DIR or --data-dir=DIR out of a command's arguments and returns the rest and DIR, or ""
+// when the option is absent. Arguments after "--" are left alone. ok is false for an empty or missing value, a separate
+// value that starts with "-", or a second --data-dir.
+func dataDirOption(args []string) (rest []string, option string, ok bool) {
+	given := false
+	for i := 0; i < len(args); i++ {
+		argument := args[i]
+		if argument == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		value, joined := strings.CutPrefix(argument, "--data-dir=")
+		if argument == "--data-dir" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return nil, "", false
+			}
+			i++
+			value, joined = args[i], true
+		}
+		if !joined {
+			rest = append(rest, argument)
+			continue
+		}
+		if given || value == "" {
+			return nil, "", false
+		}
+		given, option = true, value
+	}
+	return rest, option, true
 }
 
 // failure writes a command's error to stderr and returns its exit code: 2 for bad usage or a refused data folder, 1 for

@@ -32,10 +32,11 @@ func scanThisMac(args []string, env map[string]string, stdout, stderr io.Writer)
 // scanCommand scans through sources at now, fetching the feeds at endpoints, and prints the summary line.
 func scanCommand(args []string, env map[string]string, stdout, stderr io.Writer, sources collect.Sources, now time.Time,
 	endpoints feeds.Endpoints) int {
-	if len(args) > 0 {
+	args, option, ok := dataDirOption(args)
+	if !ok || len(args) > 0 {
 		return failure(&store.UsageError{Message: usage}, stderr)
 	}
-	dataDir, err := store.DataDir(env)
+	dataDir, err := store.DataDir(env, option)
 	if err != nil {
 		return failure(err, stderr)
 	}

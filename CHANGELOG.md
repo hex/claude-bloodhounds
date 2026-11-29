@@ -9,6 +9,7 @@ Notable changes to claude-bloodhounds, in the
 `bloodhounds` rewritten in Go. The hooks and skills still run the Python version until the Go build replaces it. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
 
 ### Added
+- `--data-dir DIR` on `scan`, `status`, `brief` and `suppress` names the data folder when `BLOODHOUNDS_DATA_DIR` is unset, ahead of `CLAUDE_PLUGIN_DATA`. `bloodhounds data-dir` prints the folder those commands use, after creating it.
 - `report.md` has a Claude Code plugins section after Machine state. It lists each plugin that runs code on its own (hooks, mods, MCP servers, language servers, monitors or a command source) or might, when it can't tell what the plugin runs, each plugin from a marketplace other than the official ones, and each plugin that `blocklist.json` names. Plugins in `~/.claude/skills` come from no marketplace, so it lists every one. It reads only Claude Code's plugin, marketplace and blocklist files and the plugins in `~/.claude/skills`. It reads no settings, so a plugin it lists may be one you have turned off. It counts the plugins synced from claude.ai and doesn't inspect them. It offers no fix and checks for no updates.
 
 ### Changed

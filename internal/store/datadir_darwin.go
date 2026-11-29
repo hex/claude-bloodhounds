@@ -1,5 +1,6 @@
-// ABOUTME: Finds the data folder from the environment, creates it and makes it private before any command uses it.
-// ABOUTME: The daily scan runs code from it, so a folder another user owns, or one that keeps an ACL, is refused.
+// ABOUTME: Finds the data folder from the environment or --data-dir, creates it and makes it private before any
+// ABOUTME: command uses it. The daily scan runs code from it, so a folder another user owns, or one that keeps an
+// ABOUTME: ACL, is refused.
 package store
 
 /*
@@ -23,14 +24,14 @@ import (
 	"claude-bloodhounds/internal/pyvalue"
 )
 
-// DataDir returns the data folder BLOODHOUNDS_DATA_DIR names, or else CLAUDE_PLUGIN_DATA (an empty value counts as unset),
-// after creating it and making it private. It returns a *UsageError when neither variable is set, when another user
-// owns the folder, when its access control list cannot be read, or when entries stay after chmod -N. When the folder
-// cannot be created (its path names a file, say), stat'ed or chmod'ed, it returns the OS error as it is; when
-// /bin/chmod -N cannot be run, it returns that error wrapped. Neither is a *UsageError.
-func DataDir(env map[string]string) (string, error) {
-	for _, name := range []string{"BLOODHOUNDS_DATA_DIR", "CLAUDE_PLUGIN_DATA"} {
-		path := env[name]
+// DataDir returns the data folder BLOODHOUNDS_DATA_DIR names, or else option (the --data-dir value, "" when not given),
+// or else CLAUDE_PLUGIN_DATA (an empty variable counts as unset), after creating it and making it private. It returns a
+// *UsageError when none of the three names a folder, when another user owns the folder, when its access control list
+// cannot be read, or when entries stay after chmod -N. When the folder cannot be created (its path names a file, say),
+// stat'ed or chmod'ed, it returns the OS error as it is; when /bin/chmod -N cannot be run, it returns that error wrapped.
+// Neither is a *UsageError.
+func DataDir(env map[string]string, option string) (string, error) {
+	for _, path := range []string{env["BLOODHOUNDS_DATA_DIR"], option, env["CLAUDE_PLUGIN_DATA"]} {
 		if path == "" {
 			continue
 		}
