@@ -24,8 +24,9 @@ You need macOS 15 or later, on Apple silicon or Intel. The plugin runs one unive
 `bin/bloodhounds`, and needs no Python. Homebrew is optional. To check formulae for advisories, you
 need a Homebrew with the `brew vulns` command. Without it, the report marks that part unknown.
 
-To run it from a clone instead, build it first. `scripts/build.sh` needs the Go version that `go.mod`
-pins and the Command Line Tools, and writes the plugin with its binary to `build/plugin/`:
+To run it from a clone instead, build it first. `scripts/build.sh` needs a clean checkout, Xcode
+selected with `xcode-select`, and a `go` on your `PATH` of exactly the version the `toolchain` line in
+`go.mod` names. It writes the plugin with its binary to `build/plugin/`:
 
 ```bash
 git clone https://github.com/hex/claude-bloodhounds
@@ -34,7 +35,7 @@ scripts/build.sh
 claude --plugin-dir build/plugin
 ```
 
-The clone's own `bin/bloodhounds` is the Python version, which the hooks and skills can't run. The
+The clone's own `bin/bloodhounds` is the Python version, whose command line the skills can't use. The
 daily scan needs a plugin installed from a marketplace or kept in `~/.claude/skills`, so
 `schedule install` refuses a plugin loaded with `--plugin-dir`.
 
@@ -324,14 +325,19 @@ hook replaces it, one session at a time, in a session of the install that ran `s
 the same data folder. A session started without `BLOODHOUNDS_DATA_DIR` never refreshes a copy whose
 agent names the folder that variable set. A refresh replaces the file in one rename, so a refresh
 stopped partway leaves the last whole copy in place and the next session start finishes the job.
-`schedule install` replaces a copy that differs. It also takes over an agent the Python version
-installed and removes the copy that version kept in the data folder.
+`schedule install` replaces a copy that differs. Install, uninstall and a refresh take turns on
+`runtime.lock` beside the copy's folder; uninstall leaves that file. Install also takes over an agent
+the Python version installed and removes the copy that version kept in the data folder. Until you run
+it, that agent scans with the Python version, which doesn't list Claude Code plugins: each of its
+runs marks the plugin findings resolved, and the next scan by the Go version reports them as new.
 
-Each run first checks that Claude Code still lists the plugin: it reads
-`~/.claude/plugins/installed_plugins.json` for a marketplace install, or checks that the plugin's
+Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
+counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by
+default) for a marketplace install, or checks that the plugin's
 folder in `~/.claude/skills` still exists. When Claude Code no longer lists it, or the check can't
 tell, the run skips its scan, exits with code 0 and writes one line to `scan.err.log` saying why and
-how to remove the agent. Reinstalling the plugin makes it scan again. A rewritten
+how to remove the agent. Reinstalling the plugin makes it scan again, with the copy it has until a
+session start refreshes it. A rewritten
 `installed_plugins.json` that leaves the plugin out also stops the scans, until Claude Code lists the
 plugin again. The session-start note says when the agent runs the Python version's command, comes
 from another version, or belongs to an install Claude Code no longer lists; `schedule install`
@@ -386,13 +392,14 @@ terminal, run it by its full path with `--data-dir` naming the plugin's data fol
 | `bloodhounds suppress <fingerprint> --reason <text> --days <n> [--data-dir DIR]` | Suppress a finding |
 | `bloodhounds data-dir [--data-dir DIR]` | Print the data folder, after creating it and making it private |
 | `bloodhounds schedule install --plugin-root DIR`, `uninstall`, `status`, each with `[--data-dir DIR]` | The daily scan |
+| `bloodhounds scan --scheduled --data-dir DIR --installed-as PATH [--plugin-id ID]` | The daily scan's run, from the copy only |
 | `bloodhounds guard` | The PreToolUse hook. It reads the hook JSON on stdin. |
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Done |
-| 1 | A malformed state file, no scan report for `brief`, hook input that is not JSON, or a launchctl failure |
-| 2 | Usage, no usable data folder, or a `schedule install` it refuses |
+| 1 | A malformed state file, no scan report for `brief`, hook input that is not JSON, a launchctl failure, or another OS error, such as a data folder it can't create |
+| 2 | Usage, no usable data folder, a `schedule install` it refuses, or `scan --scheduled` run from anywhere but the copy |
 | 3 | Another scan holds the lock |
 
 ## The data folder
@@ -406,6 +413,7 @@ overrides both. With none of them, every command except `guard` exits 2.
 | `kev.json`, `epss.json`, `zero_wire.json` | The scan: the last good KEV catalog, EPSS scores and Zero Wire briefings |
 | `findings.json`, `report.md` | The scan: the analysis, and the same as a report |
 | `suppressions.json`, `suppressions.lock` | `bloodhounds suppress` |
+| `runtime.lock` | `schedule install` and `uninstall`, while they remove the Python version's copy |
 | `scan.lock` | The scan, as a lock |
 
 The scan reaches three hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org` and

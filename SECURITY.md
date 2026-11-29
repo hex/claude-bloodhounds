@@ -21,11 +21,12 @@ Fixes land in the latest release only. Expect a reply within a week.
   you make the change there.
 - `schedule install` writes one LaunchAgent in your user account, a copy of `bin/bloodhounds` in
   `~/Library/Application Support/claude-bloodhounds/`, and a logs folder in
-  `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three. Uninstalling the
-  plugin leaves all three until you run it: launchd still starts the copy daily, and the copy skips
+  `~/Library/Logs/claude-bloodhounds/`. `schedule uninstall` removes all three, and leaves
+  `runtime.lock`, the file install, uninstall and a refresh take turns on, in
+  `~/Library/Application Support/claude-bloodhounds/`. Uninstalling the plugin leaves all three until
+  you run it: launchd still starts the copy daily, and the copy skips
   its scan once Claude Code no longer lists the plugin.
-- `bin/bloodhounds` is a compiled binary that runs no interpreter, so no file planted in the folder
-  a session starts in loads as code.
+- `bin/bloodhounds` is a compiled binary: it loads no module from the folder a session starts in.
 
 ## Network
 

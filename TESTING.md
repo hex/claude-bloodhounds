@@ -6,7 +6,7 @@
 bash tests/run.sh
 ```
 
-It runs every `tests/test_*.py` under `/usr/bin/python3 -I -S`, the interpreter the plugin uses, in
+It runs every `tests/test_*.py` under `/usr/bin/python3 -I -S`, the interpreter the Python version uses, in
 three to four minutes. The tests drive the real collectors against a fake Mac. Each command is a
 script that answers from files (`tests/support.py`), with the argument lists the plugin really
 passes. The Known Exploited Vulnerabilities (KEV) catalog, the
