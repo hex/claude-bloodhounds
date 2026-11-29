@@ -13,9 +13,9 @@ import (
 func IdleMessage(home string, uid int, reason string) string {
 	agent := filepath.Join(home, "Library", "LaunchAgents", Label+".plist")
 	return fmt.Sprintf("claude-bloodhounds: skipped the daily scan: %s. To remove the daily scan, run "+
-		"/claude-bloodhounds:schedule uninstall from an installed bloodhounds, or run: launchctl bootout "+
-		"gui/%d/%s; rm -f %s; rm -rf %s. Its logs stay in %s.", reason, uid, Label, shellQuote(agent),
-		shellQuote(RuntimeFolder(home)), shellQuote(LogsFolder(home)))
+		"/claude-bloodhounds:schedule uninstall from an installed bloodhounds; its logs stay in %s. "+
+		"Or run: launchctl bootout gui/%d/%s; rm -f %s; rm -rf %s", reason, LogsFolder(home), uid, Label,
+		shellQuote(agent), shellQuote(RuntimeFolder(home)))
 }
 
 // shellQuote quotes a shell word with the same ASCII allowlist and single-quote spelling as shlex.quote.
