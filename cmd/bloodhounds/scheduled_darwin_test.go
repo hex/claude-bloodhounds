@@ -151,12 +151,16 @@ func TestScheduledScanGoesIdleWithoutTouchingData(t *testing.T) {
 			mac := fakemac.New(t)
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"--scheduled", "--data-dir", data, "--installed-as", record}, id...)
-			code := scanScheduled(args, copy, home, 501, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
+			uid := 501
+			if test.name == "another version" {
+				uid = 702
+			}
+			code := scanScheduled(args, copy, home, uid, &stdout, &stderr, mac.Sources, scanTime, downFeeds())
 			quotedHome := "'" + root + `/home O'"'"'Brien`
 			want := "claude-bloodhounds: skipped the daily scan: " + reason +
 				". To remove the daily scan, run /claude-bloodhounds:schedule uninstall from an installed bloodhounds; its logs stay in " +
 				home + "/Library/Logs/claude-bloodhounds. Or run: " +
-				"launchctl bootout gui/501/com.github.hex.claude-bloodhounds; rm -f " +
+				fmt.Sprintf("launchctl bootout gui/%d/com.github.hex.claude-bloodhounds; rm -f ", uid) +
 				quotedHome + "/Library/LaunchAgents/com.github.hex.claude-bloodhounds.plist'; rm -rf " +
 				quotedHome + "/Library/Application Support/claude-bloodhounds/runtime'\n"
 			if code != 0 || stdout.Len() != 0 || stderr.String() != want {
