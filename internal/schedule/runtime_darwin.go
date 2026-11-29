@@ -41,6 +41,9 @@ func privateFolder(path string) error {
 }
 
 func (m Manager) withRuntimeLock(wait bool, fn func() error) error {
+	if m.beforeRuntimeLock != nil {
+		m.beforeRuntimeLock()
+	}
 	folder := filepath.Dir(RuntimeFolder(m.Home))
 	if err := privateFolder(folder); err != nil {
 		return err

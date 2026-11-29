@@ -23,6 +23,7 @@ type Manager struct {
 	UID                                int
 	Sleep                              func(time.Duration)
 	afterCopyStep                      func(copyStep) error
+	beforeRuntimeLock                  func()
 }
 
 func (m Manager) agentPath() string {
@@ -227,7 +228,11 @@ func writeAgentFile(path string, data []byte) error {
 }
 
 func (m Manager) launch(args ...string) (run.Result, error) {
-	return run.Command(run.Tool{Argv: []string{m.Launchctl}, Timeout: 30 * time.Second}, args...)
+	return run.Command(m.launchctlTool(), args...)
+}
+
+func (m Manager) launchctlTool() run.Tool {
+	return run.Tool{Argv: []string{m.Launchctl}, Timeout: 30 * time.Second}
 }
 
 func launchFailure(result run.Result, args ...string) error {
