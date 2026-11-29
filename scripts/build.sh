@@ -38,6 +38,13 @@ arm64_cc=clang
 amd64_cc='clang -arch x86_64'
 binary=build/bin/bloodhounds
 
+commit=$(git rev-parse HEAD)
+clang_version=$(clang --version | sed -n '1p')
+sdk_version=$(xcrun --show-sdk-version)
+developer_dir=$(xcode-select -p)
+xcode_version=$(plutil -extract CFBundleShortVersionString raw -o - "$developer_dir/../Info.plist")
+xcode_build=$(plutil -extract ProductBuildVersion raw -o - "$developer_dir/../version.plist")
+
 rm -rf -- build
 mkdir -p build/bin build/slices build/plugin
 GOARCH=arm64 CC="$arm64_cc" go build "${build_flags[@]}" -o build/slices/arm64 ./cmd/bloodhounds
@@ -58,12 +65,6 @@ for arch in arm64 x86_64; do
 done
 
 (cd build && shasum -a 256 bin/bloodhounds > bin/SHA256SUMS)
-commit=$(git rev-parse HEAD)
-clang_version=$(clang --version | sed -n '1p')
-sdk_version=$(xcrun --show-sdk-version)
-developer_dir=$(xcode-select -p)
-xcode_version=$(plutil -extract CFBundleShortVersionString raw -o - "$developer_dir/../Info.plist")
-xcode_build=$(plutil -extract ProductBuildVersion raw -o - "$developer_dir/../version.plist")
 
 cat > build/bin/BUILDINFO <<EOF
 Commit: $commit
