@@ -155,6 +155,7 @@ func TestAnUnknownCommandPrintsTheUsage(t *testing.T) {
 		"       bloodhounds status [--data-dir DIR]\n" +
 		"       bloodhounds brief [--json] [--data-dir DIR]\n" +
 		"       bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]\n" +
+		"       bloodhounds schedule install --plugin-root DIR [--data-dir DIR]\n" +
 		"       bloodhounds data-dir [--data-dir DIR]\n" +
 		"       bloodhounds guard\n"
 	for _, args := range [][]string{nil, {""}, {"frobnicate"}, {"Guard"}} {

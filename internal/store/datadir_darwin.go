@@ -35,15 +35,20 @@ func DataDir(env map[string]string, option string) (string, error) {
 		if path == "" {
 			continue
 		}
-		if err := makeFolder(path); err != nil {
-			return "", err
-		}
-		if err := makePrivate(path); err != nil {
+		if err := PrivateDirectory(path); err != nil {
 			return "", err
 		}
 		return path, nil
 	}
 	return "", &UsageError{"bloodhounds: no data folder. Set BLOODHOUNDS_DATA_DIR, or run it from Claude Code, which sets CLAUDE_PLUGIN_DATA."}
+}
+
+// PrivateDirectory creates path and enforces the data folder's ownership, mode and ACL rules.
+func PrivateDirectory(path string) error {
+	if err := makeFolder(path); err != nil {
+		return err
+	}
+	return makePrivate(path)
 }
 
 // makeFolder creates the folder with mode 0700 and any missing parents with mode 0777 (both less the umask), as Python's

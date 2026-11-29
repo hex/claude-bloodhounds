@@ -1,0 +1,62 @@
+// ABOUTME: Connects the schedule CLI to the macOS scheduler with this process's paths.
+// ABOUTME: Parsing and output stay in the CLI while the Manager owns the agent and runtime lock.
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"claude-bloodhounds/internal/schedule"
+	"claude-bloodhounds/internal/store"
+)
+
+func localSchedule(env map[string]string) (schedule.Manager, error) {
+	home, err := homeFolder(env)
+	if err != nil {
+		return schedule.Manager{}, err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return schedule.Manager{}, err
+	}
+	return schedule.Manager{Executable: executable, Launchctl: "/bin/launchctl", Home: home, Label: schedule.Label, UID: os.Getuid(), Sleep: time.Sleep}, nil
+}
+
+func scheduleCommand(args []string, env map[string]string, stdout, stderr io.Writer) int {
+	m, err := localSchedule(env)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	return scheduleAction(args, env, stdout, stderr, m)
+}
+
+func scheduleAction(args []string, env map[string]string, stdout, stderr io.Writer, m schedule.Manager) int {
+	args, option, ok := dataDirOption(args)
+	if !ok || len(args) == 0 || args[0] != "install" {
+		return failure(&store.UsageError{Message: usage}, stderr)
+	}
+	root := ""
+	switch {
+	case len(args) == 3 && args[1] == "--plugin-root" && !strings.HasPrefix(args[2], "-"):
+		root = args[2]
+	case len(args) == 2:
+		root, _ = strings.CutPrefix(args[1], "--plugin-root=")
+	}
+	if root == "" {
+		return failure(&store.UsageError{Message: usage}, stderr)
+	}
+	data, err := store.DataDir(env, option)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	message, err := m.Install(data, root)
+	if err != nil {
+		return failure(err, stderr)
+	}
+	fmt.Fprintln(stdout, "bloodhounds: "+message)
+	return 0
+}

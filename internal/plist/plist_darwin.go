@@ -91,9 +91,19 @@ func Read(path, arrayKey, dictionaryKey string) ([]string, map[string]string, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("read property list: %w", err)
 	}
+	args, env, err := StringFields(data, arrayKey, dictionaryKey)
+	if err != nil {
+		return nil, nil, fmt.Errorf("property list %q: %w", path, err)
+	}
+	return args, env, nil
+}
+
+// StringFields reads the named fields of one snapshot of a property-list dictionary.
+func StringFields(data []byte, arrayKey, dictionaryKey string) ([]string, map[string]string, error) {
 	var args []string
 	var env map[string]string
 	if err := withDictionary(data, func(root C.CFDictionaryRef) error {
+		var err error
 		args, err = stringArray(root, arrayKey)
 		if err != nil {
 			return err
@@ -101,7 +111,7 @@ func Read(path, arrayKey, dictionaryKey string) ([]string, map[string]string, er
 		env, err = stringDictionary(root, dictionaryKey)
 		return err
 	}); err != nil {
-		return nil, nil, fmt.Errorf("property list %q: %w", path, err)
+		return nil, nil, err
 	}
 	return args, env, nil
 }

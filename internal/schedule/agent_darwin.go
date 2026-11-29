@@ -61,8 +61,13 @@ const launchAgent = `<?xml version="1.0" encoding="UTF-8"?>
 
 // AgentPlist renders a daily 09:00 and login run. It refuses arguments XML cannot represent exactly.
 func AgentPlist(home, dataDir string, record InstallRecord) ([]byte, error) {
+	return agentPlist(home, Label, dataDir, record)
+}
+
+func agentPlist(home, label, dataDir string, record InstallRecord) ([]byte, error) {
 	executable := RuntimePath(home)
 	for _, arg := range []struct{ name, value string }{
+		{"Label", label},
 		{"runtime executable", executable},
 		{"--data-dir", dataDir},
 		{"--installed-as", record.Path},
@@ -81,7 +86,7 @@ func AgentPlist(home, dataDir string, record InstallRecord) ([]byte, error) {
 		fmt.Fprintf(&arguments, "\t\t<string>%s</string>\n", escapeXML(arg))
 	}
 	logs := LogsFolder(home)
-	return []byte(fmt.Sprintf(launchAgent, escapeXML(Label), arguments.String(),
+	return []byte(fmt.Sprintf(launchAgent, escapeXML(label), arguments.String(),
 		escapeXML(filepath.Join(logs, "scan.err.log")), escapeXML(filepath.Join(logs, "scan.out.log")))), nil
 }
 

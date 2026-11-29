@@ -22,6 +22,7 @@ const usage = `usage: bloodhounds scan [--data-dir DIR]
        bloodhounds status [--data-dir DIR]
        bloodhounds brief [--json] [--data-dir DIR]
        bloodhounds suppress FINGERPRINT --reason TEXT --days N [--data-dir DIR]
+       bloodhounds schedule install --plugin-root DIR [--data-dir DIR]
        bloodhounds data-dir [--data-dir DIR]
        bloodhounds guard`
 
@@ -53,6 +54,8 @@ func run(args []string, env map[string]string, stdin io.Reader, stdout, stderr i
 		return guard.Hook(stdin, stdout, stderr)
 	case "scan":
 		return scanThisMac(args[1:], env, stdout, stderr)
+	case "schedule":
+		return scheduleCommand(args[1:], env, stdout, stderr)
 	case "status":
 		return statusCommand(args[1:], env, stdout, stderr, utcNow())
 	case "brief":
