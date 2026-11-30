@@ -1,10 +1,11 @@
 // ABOUTME: Traces the hound from assets/icon.png and draws its face as SVG.
-// ABOUTME: Clips the moving pupils behind the head and keeps a resting face for reduced motion.
+// ABOUTME: Draws the downward gaze in the original eye slits and keeps the traced face for reduced motion.
 
 package main
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -14,6 +15,7 @@ const iconColor = "#b05f5f"
 // hound holds the traced shapes in the icon's 1024-pixel space.
 type hound struct {
 	head   loop   // the rose outline, features cut into it
+	chin   loop   // the rose island below the mouth
 	pupils []loop // the two rose half discs inside the eye slits, left first
 }
 
@@ -36,10 +38,18 @@ func traceHound(path string) (hound, error) {
 		cy := (l.MinY + l.MaxY) / 2
 		if cy > 340 && cy < 410 && l.Area < 2000 {
 			hd.pupils = append(hd.pupils, l)
+			continue
 		}
+		if len(hd.chin.Points) != 0 {
+			return hound{}, fmt.Errorf("%s: expected one chin below the mouth", path)
+		}
+		hd.chin = l
 	}
 	if len(hd.pupils) != 2 {
 		return hound{}, fmt.Errorf("%s: expected two pupils inside the eyes, found %d", path, len(hd.pupils))
+	}
+	if len(hd.chin.Points) != len(growlJaw) {
+		return hound{}, fmt.Errorf("%s: expected a chin with %d points, found %d", path, len(growlJaw), len(hd.chin.Points))
 	}
 	sort.Slice(hd.pupils, func(i, j int) bool { return hd.pupils[i].MinX < hd.pupils[j].MinX })
 	return hd, nil
@@ -47,36 +57,46 @@ func traceHound(path string) (hound, error) {
 
 func pathData(points []point) string {
 	var b strings.Builder
+	var prevX, prevY int
+	// A single relative line command covers every point after the move.
 	for i, p := range points {
+		x, y := int(math.Round(p.X)), int(math.Round(p.Y))
 		if i == 0 {
-			fmt.Fprintf(&b, "M%.0f %.0f", p.X, p.Y)
+			fmt.Fprintf(&b, "M%d %dl", x, y)
 		} else {
-			fmt.Fprintf(&b, "L%.0f %.0f", p.X, p.Y)
+			fmt.Fprintf(&b, " %d %d", x-prevX, y-prevY)
 		}
+		prevX, prevY = x, y
 	}
-	b.WriteString("Z")
+	b.WriteByte('Z')
 	return b.String()
 }
 
-// houndSVG places the traced icon and draws the pupils behind the face so the slits trim the gaze.
 func houndSVG(hd hound, x, y, scale, at float64) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)" fill="%s">`, x, y, scale, iconColor)
-	for i, pupil := range hd.pupils {
-		cx := (pupil.MinX + pupil.MaxX) / 2
-		// A narrower pupil can travel farther before the slit trims it.
-		points := make([]point, len(pupil.Points))
-		for j, p := range pupil.Points {
-			points[j] = point{cx + .75*(p.X-cx), 376 + 1.25*(p.Y-376)}
-		}
-		fmt.Fprintf(&b, `<clipPath id="hound-eye-%d"><ellipse cx="%.0f" cy="376" rx="60" ry="29"/></clipPath>`, i, cx)
-		fmt.Fprintf(&b, `<g clip-path="url(#hound-eye-%d)"><path class="hound-pupil" d="%s"/></g>`, i, pathData(points))
+	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)" fill="%s"><g class="hound-still">`, x, y, scale, iconColor)
+	fmt.Fprintf(&b, `<path d="%s"/><path d="%s"/>`, pathData(hd.head.Points), pathData(hd.chin.Points))
+	for _, pupil := range hd.pupils {
+		fmt.Fprintf(&b, `<path d="%s"/>`, pathData(pupil.Points))
 	}
-	b.WriteString(`<g class="hound-still"><path d="` + pathData(lowerJaw) + `"/><path d="` + pathData(hd.head.Points) + `"/></g>`)
-	b.WriteString(`<g class="hound-reaction">`)
-	poses := facePoses()
-	facePath(&b, lowerJaw, poses, at, jawPoint)
-	facePath(&b, hd.head.Points, poses, at, headPoint)
+	b.WriteString(`</g><g class="hound-reaction">`)
+	facePath(&b, hd.head.Points, at, "hound-muzzle-tremor", func(_ int, p point, pose facePose) point {
+		return headPoint(p, pose)
+	})
+	facePath(&b, hd.chin.Points, at, "hound-jaw-tremor", func(i int, p point, pose facePose) point {
+		target := growlJaw[i]
+		p.X += (target.X - p.X) * pose.frown
+		p.Y += (target.Y-p.Y)*pose.frown + 4*pose.lift + .72*pose.rumble
+		return p
+	})
+	for _, pupil := range hd.pupils {
+		cx, cy := (pupil.MinX+pupil.MaxX)/2, (pupil.MinY+pupil.MaxY)/2
+		facePath(&b, pupil.Points, at, "", func(_ int, p point, pose facePose) point {
+			p.X = cx + (p.X-cx)*(1-.24*pose.gaze)
+			p.Y = cy + (p.Y-cy)*(1-.16*pose.gaze) + 13.5*pose.gaze
+			return p
+		})
+	}
 	b.WriteString(`</g></g>`)
 	return b.String()
 }

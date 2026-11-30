@@ -1,5 +1,5 @@
 // ABOUTME: Builds assets/banner.svg: a dark band with the hound and the name over a terminal where /bloodhounds opens the
-// ABOUTME: pane. The hound follows the rows with its eyes, then frowns and growls at the KEV match.
+// ABOUTME: pane. The hound looks down at the scrolling code, then frowns and growls at the KEV match.
 // ABOUTME: Run from the checkout root: go run ./assets/capture/banner [-at SECONDS -out FILE] (-at freezes one moment, for review).
 
 package main
@@ -161,15 +161,6 @@ func build(at float64, out string) error {
 	css.WriteString(keyframes("kev", 0.0, "opacity:0", 7.0, "opacity:0", kevHighlighted, "opacity:.2", kevHoldEnd, "opacity:.2", kevFadeEnd, "opacity:0", period, "opacity:0"))
 	anim("kev", "kev", "ease-in-out")
 
-	const eyesAtRest = "fill:" + iconColor + ";transform:translate(0,0)"
-	gaze := func(x, y int) string {
-		return fmt.Sprintf("fill:#e4a397;transform:translate(%dpx,%dpx)", x, y)
-	}
-	threat := gaze(40, 6)
-	css.WriteString(keyframes("hound-gaze", 0.0, eyesAtRest, paneScrollStart, eyesAtRest,
-		4.3, gaze(-32, -3), 6.5, gaze(14, 9), paneScrollStop, threat,
-		kevFadeEnd, threat, 10.85, eyesAtRest, period, eyesAtRest))
-	anim("hound-pupil", "hound-gaze", "ease-in-out")
 	css.WriteString(".hound-still{display:none}")
 
 	// Reduced motion uses the resting trace and holds the pane at the highlighted KEV row.
@@ -189,7 +180,7 @@ func build(at float64, out string) error {
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
 	svg.WriteString(`<title id="title">claude-bloodhounds</title>`)
-	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound looks down and across the scrolling rows. Its eyes lock onto the highlighted advisory, its brows lower, and its muzzle lifts and trembles in a growl. The hound relaxes after the highlight fades. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
+	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound lowers its eyes and lids toward the scrolling code. It holds that downward gaze as its brows lower and its muzzle lifts and trembles at the highlighted advisory. The hound relaxes after the highlight fades. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
 	svg.WriteString("<style>" + css.String() + "</style>")
 	fmt.Fprintf(&svg, `<defs><clipPath id="view"><rect x="0" y="%.0f" width="%.0f" height="%.0f"/></clipPath></defs>`, textTop, width, visible*lineHeight)
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)
