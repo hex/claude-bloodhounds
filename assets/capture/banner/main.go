@@ -1,5 +1,5 @@
 // ABOUTME: Builds assets/banner.svg: a dark band with the hound and the name over a terminal where /bloodhounds opens the
-// ABOUTME: pane. The hound nods down to read the scrolling code, then frowns and growls at the KEV match.
+// ABOUTME: pane. The hound turns its head down in perspective to read the scrolling code, then frowns and growls at the KEV match.
 // ABOUTME: Run from the checkout root: go run ./assets/capture/banner [-at SECONDS -out FILE] (-at freezes one moment, for review).
 
 package main
@@ -180,7 +180,7 @@ func build(at float64, out string) error {
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
 	svg.WriteString(`<title id="title">claude-bloodhounds</title>`)
-	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound nods toward the scrolling code and lowers its eyes and lids. It stays bowed as its brows lower and its muzzle lifts and trembles at the highlighted advisory. The hound raises its head in one smooth motion after the highlight. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
+	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound turns its head down toward the scrolling code. Its forehead comes into view, its muzzle foreshortens, and its ears hang at the sides. It stays bowed as its brows lower and its muzzle lifts and trembles at the highlighted advisory. The hound raises its head in one smooth motion after the highlight. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
 	svg.WriteString("<style>" + css.String() + "</style>")
 	fmt.Fprintf(&svg, `<defs><clipPath id="view"><rect x="0" y="%.0f" width="%.0f" height="%.0f"/></clipPath></defs>`, textTop, width, visible*lineHeight)
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)

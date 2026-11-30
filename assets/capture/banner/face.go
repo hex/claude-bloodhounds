@@ -1,4 +1,4 @@
-// ABOUTME: Shapes the hound's downward nod, frown, and growl. The head rises in one motion after the match.
+// ABOUTME: Projects the hound's downward pitch, frown, and growl. The head rises in one motion after the match.
 // ABOUTME: The growl repeats a short muzzle motion inside each banner loop.
 
 package main
@@ -9,30 +9,33 @@ import (
 	"strings"
 )
 
-const tremorPeriod = .2
+const (
+	fullPitch    = 23.0 // degrees
+	tremorPeriod = .2
+)
 
 type facePose struct {
-	second                         float64
-	dip, gaze, frown, lift, rumble float64
+	second                           float64
+	pitch, gaze, frown, lift, rumble float64
 }
 
 var facePoses = []facePose{
 	{second: 0},
 	{second: paneScrollStart},
-	{second: 5.2, dip: 1, gaze: .39},
-	{second: paneScrollStop, dip: 1, gaze: 1},
-	{second: 7.05, dip: 1, gaze: 1, frown: .6},
-	{second: kevHighlighted, dip: 1, gaze: 1, frown: 1, lift: 1},
-	{second: kevHoldEnd, dip: 1, gaze: 1, frown: 1, lift: 1},
+	{second: 5.2, pitch: fullPitch, gaze: .39},
+	{second: paneScrollStop, pitch: fullPitch, gaze: 1},
+	{second: 7.05, pitch: fullPitch, gaze: 1, frown: .6},
+	{second: kevHighlighted, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
+	{second: kevHoldEnd, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
 	{second: 10.85},
 	{second: period},
 }
 
 var tremorPoses = []facePose{
-	{second: 0, dip: 1, gaze: 1, frown: 1, lift: 1},
-	{second: .05, dip: 1, gaze: 1, frown: 1, lift: 1, rumble: -9},
-	{second: .15, dip: 1, gaze: 1, frown: 1, lift: 1, rumble: 9},
-	{second: tremorPeriod, dip: 1, gaze: 1, frown: 1, lift: 1},
+	{second: 0, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
+	{second: .05, pitch: fullPitch, gaze: 1, frown: 1, lift: 1, rumble: -9},
+	{second: .15, pitch: fullPitch, gaze: 1, frown: 1, lift: 1, rumble: 9},
+	{second: tremorPeriod, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
 }
 
 // smooth ramps between zero and one with flat ends. The SVG key spline uses
@@ -48,7 +51,7 @@ func poseAt(poses []facePose, second float64) facePose {
 		if second <= b.second {
 			t := smooth((second - a.second) / (b.second - a.second))
 			return facePose{
-				dip:    a.dip + t*(b.dip-a.dip),
+				pitch:  a.pitch + t*(b.pitch-a.pitch),
 				gaze:   a.gaze + t*(b.gaze-a.gaze),
 				frown:  a.frown + t*(b.frown-a.frown),
 				lift:   a.lift + t*(b.lift-a.lift),
@@ -87,20 +90,37 @@ var growlJaw = [...]point{
 	{428, 779}, {596, 779}, {627, 751}, {627, 738}, {561, 748},
 }
 
-// dippedPoint keeps the crown high while the features move down, exposing
-// more forehead. The projection tapers toward the sides and ear tips.
-func dippedPoint(p point, dip float64) point {
-	front := 1 - .38*smooth((math.Abs(p.X-512)-112)/245)
-	depth := smooth((p.Y-125)/265) * (1 - .65*smooth((p.Y-580)/320))
-	p.Y += dip * (14 + 88*front*depth)
-	return p
+// pitchedPoint gives the trace shallow depth before rotating it around a
+// horizontal axis. The ears turn less than the face and the muzzle stands out.
+func pitchedPoint(p point, pitch float64) point {
+	if pitch == 0 {
+		return p
+	}
+
+	const centerX, axisY, camera = 512.0, 350.0, 2400.0
+	across := math.Abs(p.X - centerX)
+	face := 1 - smooth((across-110)/265)
+	skull := 148 * face * smooth((p.Y-112)/228) * (1 - .64*smooth((p.Y-580)/400))
+	muzzle := 100 * smooth((p.Y-395)/145) * (1 - .5*smooth((p.Y-670)/235)) * (1 - smooth((across-80)/130))
+	depth := 30 + skull + muzzle
+	ear := smooth((across-145)/215) * smooth((p.Y-300)/190)
+	sin, cos := math.Sincos(pitch * math.Pi / 180 * (1 - .72*ear))
+
+	// Reconstruct a point on the depth map so it projects onto the traced
+	// position at rest, then pitch it and project it back onto the banner.
+	restScale := (camera - depth) / camera
+	x, y := (p.X-centerX)*restScale, (p.Y-axisY)*restScale
+	turnedY := y*cos + depth*sin
+	turnedDepth := depth*cos - y*sin
+	scale := camera / (camera - turnedDepth)
+	return point{centerX + x*scale, axisY + turnedY*scale}
 }
 
 func facePath(b *strings.Builder, shape []point, at float64, tremorID string, move func(int, point, facePose) point) {
 	pathAt := func(pose facePose) string {
 		points := make([]point, len(shape))
 		for i, p := range shape {
-			points[i] = dippedPoint(move(i, p, pose), pose.dip)
+			points[i] = pitchedPoint(move(i, p, pose), pose.pitch)
 		}
 		return pathData(points)
 	}
