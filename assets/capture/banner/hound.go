@@ -89,14 +89,15 @@ func houndSVG(hd hound, x, y, scale, at float64) string {
 		p.Y += (target.Y-p.Y)*pose.frown + 4*pose.lift + .72*pose.rumble
 		return p
 	})
+	b.WriteString(`<g class="hound-pupils">`)
 	for _, pupil := range hd.pupils {
 		cx, cy := (pupil.MinX+pupil.MaxX)/2, (pupil.MinY+pupil.MaxY)/2
 		facePath(&b, pupil.Points, at, "", func(_ int, p point, pose facePose) point {
 			p.X = cx + (p.X-cx)*(1-.24*pose.gaze)
-			p.Y = cy + (p.Y-cy)*(1-.16*pose.gaze) + 13.5*pose.gaze
+			p.Y = cy + (p.Y-cy)*(1-.50*pose.gaze) + 16*pose.gaze
 			return p
 		})
 	}
-	b.WriteString(`</g></g>`)
+	b.WriteString(`</g></g></g>`)
 	return b.String()
 }

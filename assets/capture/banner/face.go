@@ -1,4 +1,4 @@
-// ABOUTME: Projects the hound's downward pitch, frown, and growl. The head rises in one motion after the match.
+// ABOUTME: Projects the hound's downward pitch, downcast lids, and growl. The head rises in one motion after the match.
 // ABOUTME: The growl repeats a short muzzle motion inside each banner loop.
 
 package main
@@ -22,9 +22,8 @@ type facePose struct {
 var facePoses = []facePose{
 	{second: 0},
 	{second: paneScrollStart},
-	{second: 5.2, pitch: fullPitch, gaze: .39},
+	{second: 5.2, pitch: fullPitch, gaze: 1},
 	{second: paneScrollStop, pitch: fullPitch, gaze: 1},
-	{second: 7.05, pitch: fullPitch, gaze: 1, frown: .6},
 	{second: kevHighlighted, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
 	{second: kevHoldEnd, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
 	{second: 10.85},
@@ -78,16 +77,22 @@ func headPoint(p point, pose facePose) point {
 	if p.Y == 404 && (p.X == 434 || p.X == 591) {
 		p.X -= inward * 11 * pose.frown
 	}
+	if p == (point{599, 421}) {
+		p.X += 7 * pose.frown
+	}
+	// The lower jowls follow the chin so the join stays even during the tremor.
+	jowl := smooth((p.Y-710)/72) * smooth((148-fromCenter)/37)
 	p.X += inward*9*brow*pose.frown + (p.X-512)*.12*lip*pose.lift
-	p.Y += 9*lid*pose.gaze + 26*brow*pose.frown - (33*nose+36*lip)*pose.lift + (.55*nose+.85*lip)*pose.rumble
+	p.Y += 16*lid*pose.gaze + (26*brow-8*jowl)*pose.frown - (33*nose+36*lip)*pose.lift
+	p.Y += (.55*nose + max(.85*lip, .72*jowl)) * pose.rumble
 	return p
 }
 
 // growlJaw follows the traced chin's point order, starting at the top center
 // and running down the left side. Its ends overlap both jowls.
 var growlJaw = [...]point{
-	{512, 751}, {463, 748}, {432, 743}, {397, 738}, {397, 751},
-	{428, 779}, {596, 779}, {627, 751}, {627, 738}, {561, 748},
+	{512, 751}, {463, 748}, {432, 743}, {400, 738}, {399, 746},
+	{432, 778}, {592, 778}, {627, 746}, {627, 738}, {561, 748},
 }
 
 // pitchedPoint gives the trace shallow depth before rotating it around a
