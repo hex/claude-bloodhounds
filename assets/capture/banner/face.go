@@ -1,5 +1,5 @@
 // ABOUTME: Projects the hound's downward pitch, downcast lids, and growl. The head rises in one motion after the match.
-// ABOUTME: The growl repeats a short muzzle motion inside each banner loop.
+// ABOUTME: The muzzle tremor ramps in and out around its steady cycles.
 
 package main
 
@@ -12,6 +12,8 @@ import (
 const (
 	fullPitch    = 23.0 // degrees
 	tremorPeriod = .2
+	tremorCycles = (kevHoldEnd - kevHighlighted) / tremorPeriod
+	fullRumble   = 9.0
 )
 
 type facePose struct {
@@ -24,17 +26,37 @@ var facePoses = []facePose{
 	{second: paneScrollStart},
 	{second: 5.2, pitch: fullPitch, gaze: 1},
 	{second: paneScrollStop, pitch: fullPitch, gaze: 1},
-	{second: kevHighlighted, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
-	{second: kevHoldEnd, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
+	growlPose(kevHighlighted, 0),
+	growlPose(kevHoldEnd, 0),
 	{second: 10.85},
 	{second: period},
 }
 
-var tremorPoses = []facePose{
-	{second: 0, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
-	{second: .05, pitch: fullPitch, gaze: 1, frown: 1, lift: 1, rumble: -9},
-	{second: .15, pitch: fullPitch, gaze: 1, frown: 1, lift: 1, rumble: 9},
-	{second: tremorPeriod, pitch: fullPitch, gaze: 1, frown: 1, lift: 1},
+func growlPose(second, rumble float64) facePose {
+	return facePose{second: second, pitch: fullPitch, gaze: 1, frown: 1, lift: 1, rumble: rumble}
+}
+
+type tremorPhase struct {
+	name          string
+	begin, cycles float64
+	poses         []facePose
+}
+
+func tremorCycle(up, down float64) []facePose {
+	return []facePose{
+		growlPose(0, 0),
+		growlPose(.05, -fullRumble*up),
+		growlPose(.15, fullRumble*down),
+		growlPose(tremorPeriod, 0),
+	}
+}
+
+// The first and last cycles taper the amplitude. Each phase starts and
+// ends on the held growl, so the three animations share their handover pose.
+var tremorPhases = []tremorPhase{
+	{name: "in", begin: kevHighlighted, cycles: 1, poses: tremorCycle(.12, .75)},
+	{name: "steady", begin: kevHighlighted + tremorPeriod, cycles: tremorCycles - 2, poses: tremorCycle(1, 1)},
+	{name: "out", begin: kevHoldEnd - tremorPeriod, cycles: 1, poses: tremorCycle(.75, .12)},
 }
 
 // smooth ramps between zero and one with flat ends. The SVG key spline uses
@@ -132,8 +154,14 @@ func facePath(b *strings.Builder, shape []point, at float64, tremorID string, mo
 	if at >= 0 {
 		second := math.Mod(at, period)
 		pose := poseAt(facePoses, second)
-		if tremorID != "" && second >= kevHighlighted && second < kevHoldEnd {
-			pose = poseAt(tremorPoses, math.Mod(second-kevHighlighted, tremorPeriod))
+		if tremorID != "" {
+			for _, phase := range tremorPhases {
+				elapsed := second - phase.begin
+				if elapsed >= 0 && elapsed < phase.cycles*tremorPeriod {
+					pose = poseAt(phase.poses, math.Mod(elapsed, tremorPeriod))
+					break
+				}
+			}
 		}
 		fmt.Fprintf(b, `<path d="%s"/>`, pathAt(pose))
 		return
@@ -142,11 +170,13 @@ func facePath(b *strings.Builder, shape []point, at float64, tremorID string, mo
 	fmt.Fprintf(b, `<path d="%s">`, pathData(shape))
 	writeMorph(b, facePoses, period, `repeatCount="indefinite"`, pathAt)
 	if tremorID != "" {
-		hold := kevHoldEnd - kevHighlighted
-		// Restart this burst one banner period after its last start.
-		timing := fmt.Sprintf(`id="%s" begin="%.2fs;%s.end+%.2fs" repeatCount="%.0f"`,
-			tremorID, kevHighlighted, tremorID, period-hold, hold/tremorPeriod)
-		writeMorph(b, tremorPoses, tremorPeriod, timing, pathAt)
+		for _, phase := range tremorPhases {
+			id := tremorID + "-" + phase.name
+			// Each phase restarts at the same point of the next banner loop.
+			timing := fmt.Sprintf(`id="%s" begin="%.2fs;%s.end+%.2fs" repeatCount="%.0f"`,
+				id, phase.begin, id, period-phase.cycles*tremorPeriod, phase.cycles)
+			writeMorph(b, phase.poses, tremorPeriod, timing, pathAt)
+		}
 	}
 	b.WriteString(`</path>`)
 }
