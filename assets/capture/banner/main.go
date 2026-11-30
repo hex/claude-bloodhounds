@@ -27,7 +27,6 @@ const (
 	paneScrollStop  = 6.8
 	kevHighlighted  = 7.4
 	kevHoldEnd      = 9.8
-	kevFadeEnd      = 10.3008
 )
 
 func main() {
@@ -58,14 +57,18 @@ func readScreen(name string) ([][]cell, error) {
 	return rows, nil
 }
 
-// appendSteps adds the right edge of each equal time slice. The previous
-// value holds until that edge, matching the original terminal's steps().
-func appendSteps(frames []keyframe, start, end, from, step float64, count int) []keyframe {
-	for i := 1; i <= count; i++ {
+// appendSteps places each keyframe at the end of an equal time slice so
+// typing and scrolling advance one cell or row at a time.
+func appendSteps(frames []keyframe, start, end, from, to float64, count int) []keyframe {
+	if count <= 0 {
+		return frames
+	}
+	step := (to - from) / float64(count)
+	for i := 1; i < count; i++ {
 		second := start + (end-start)*float64(i)/float64(count)
 		frames = append(frames, keyframe{second, from + step*float64(i)})
 	}
-	return frames
+	return append(frames, keyframe{end, to})
 }
 
 func build(at float64, out string) error {
@@ -129,14 +132,16 @@ func build(at float64, out string) error {
 	fmt.Fprintf(&css, ".band{fill:%s}.name,.line{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;white-space:normal}"+
 		".name{fill:#f2ebe5;font-size:28px;font-weight:600}.line{fill:#a8a097;font-size:15px}", bandColor)
 	fmt.Fprintf(&css, ".kev{fill:%s}.hound-still{display:none}", iconColor)
-	// Keep the same pane and text. The static styles take precedence over SMIL.
+	// The reduced-motion styles override SMIL to hold the pane at the
+	// highlighted advisory and show the resting hound.
 	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){.start,.typing,.closed{display:none}.pane{opacity:1!important;transform:translateY(%.0fpx)!important}.kev{opacity:.2!important}.hound-reaction{display:none}.hound-still{display:inline}}", -float64(holdOffset)*lineHeight)
 
-	// These times preserve the positions of the old rounded CSS keyframes.
+	// Cue times in seconds coordinate the note fade, typing, scrolling, and highlight.
 	const noteFadeStart, noteFadeEnd = .9504, 1.0
 	const typingStart, typingEnd = 1.2, 2.2992
 	const closedFadeStart, closedFadeEnd = 2.6496, 2.7008
 	const scrollResume, scrollEnd = 10.4, 12.6
+	const kevFadeEnd = 10.3008
 	startAttrs, startAnim := (scalarAnimation{attribute: "opacity", mode: "linear",
 		frames: []keyframe{{0, 1}, {noteFadeStart, 1}, {noteFadeEnd, 0}, {period, 0}}}).svg(at)
 	closedAttrs, closedAnim := (scalarAnimation{attribute: "opacity", mode: "linear",
@@ -146,15 +151,15 @@ func build(at float64, out string) error {
 
 	// The cover reveals one cell per step, including the cell with the prompt bar.
 	cells := typed + 1
-	typingFrames := appendSteps([]keyframe{{0, 1}}, typingStart, typingEnd, 1, -1/float64(cells), cells)
+	typingFrames := appendSteps([]keyframe{{0, 1}}, typingStart, typingEnd, 1, 0, cells)
 	typingFrames = append(typingFrames, keyframe{period, 0})
 	typingAttrs, typingAnim := (scalarAnimation{attribute: "transform", transform: "scale", mode: "discrete",
 		frames: typingFrames}).svg(at)
 
 	// Scroll one whole row at a time so no terminal row is cut in half.
 	holdY, endY := -float64(holdOffset)*lineHeight, -float64(endOffset)*lineHeight
-	scrollFrames := appendSteps([]keyframe{{0, 0}}, paneScrollStart, paneScrollStop, 0, -lineHeight, holdOffset)
-	scrollFrames = appendSteps(scrollFrames, scrollResume, scrollEnd, holdY, -lineHeight, endOffset-holdOffset)
+	scrollFrames := appendSteps([]keyframe{{0, 0}}, paneScrollStart, paneScrollStop, 0, holdY, holdOffset)
+	scrollFrames = appendSteps(scrollFrames, scrollResume, scrollEnd, holdY, endY, endOffset-holdOffset)
 	scrollFrames = append(scrollFrames, keyframe{period, endY})
 	scrollAttrs, scrollAnim := (scalarAnimation{attribute: "transform", transform: "translate", mode: "discrete",
 		frames: scrollFrames}).svg(at)
