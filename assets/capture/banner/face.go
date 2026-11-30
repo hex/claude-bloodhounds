@@ -78,16 +78,23 @@ func headPoint(p point, pose facePose) point {
 	return p
 }
 
-func chinPoint(p point, pose facePose) point {
-	p.Y += (10+(789-p.Y)*.26)*pose.lift + .8*pose.rumble
+// The lower jaw extends under both jowls, with enough overlap to stay joined
+// at both extremes of the growl.
+var lowerJaw = []point{
+	{390, 743}, {428, 746}, {474, 756}, {512, 759}, {550, 756}, {596, 746}, {634, 743},
+	{636, 759}, {602, 766}, {556, 777}, {512, 783}, {468, 777}, {422, 766}, {388, 759},
+}
+
+func jawPoint(p point, pose facePose) point {
+	p.Y += 4*pose.lift + .72*pose.rumble
 	return p
 }
 
 // facePath draws a continuous path in every pose, with the same point order for interpolation.
-func facePath(b *strings.Builder, shape loop, poses []facePose, at float64, move func(point, facePose) point) {
+func facePath(b *strings.Builder, shape []point, poses []facePose, at float64, move func(point, facePose) point) {
 	pathAt := func(pose facePose) string {
-		points := make([]point, len(shape.Points))
-		for i, p := range shape.Points {
+		points := make([]point, len(shape))
+		for i, p := range shape {
 			points[i] = move(p, pose)
 		}
 		return pathData(points)

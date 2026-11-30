@@ -13,9 +13,8 @@ const iconColor = "#b05f5f"
 
 // hound holds the traced shapes in the icon's 1024-pixel space.
 type hound struct {
-	head    loop   // the rose outline, features cut into it
-	pupils  []loop // the two rose half discs inside the eye slits, left first
-	islands []loop // every other rose island, such as the chin
+	head   loop   // the rose outline, features cut into it
+	pupils []loop // the two rose half discs inside the eye slits, left first
 }
 
 func traceHound(path string) (hound, error) {
@@ -37,8 +36,6 @@ func traceHound(path string) (hound, error) {
 		cy := (l.MinY + l.MaxY) / 2
 		if cy > 340 && cy < 410 && l.Area < 2000 {
 			hd.pupils = append(hd.pupils, l)
-		} else {
-			hd.islands = append(hd.islands, l)
 		}
 	}
 	if len(hd.pupils) != 2 {
@@ -66,21 +63,20 @@ func houndSVG(hd hound, x, y, scale, at float64) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)" fill="%s">`, x, y, scale, iconColor)
 	for i, pupil := range hd.pupils {
-		// The ellipses cover the slits without reaching the cheek folds.
 		cx := (pupil.MinX + pupil.MaxX) / 2
+		// A narrower pupil can travel farther before the slit trims it.
+		points := make([]point, len(pupil.Points))
+		for j, p := range pupil.Points {
+			points[j] = point{cx + .75*(p.X-cx), 376 + 1.25*(p.Y-376)}
+		}
 		fmt.Fprintf(&b, `<clipPath id="hound-eye-%d"><ellipse cx="%.0f" cy="376" rx="60" ry="29"/></clipPath>`, i, cx)
-		fmt.Fprintf(&b, `<g clip-path="url(#hound-eye-%d)"><path class="hound-pupil" d="%s"/></g>`, i, pathData(pupil.Points))
+		fmt.Fprintf(&b, `<g clip-path="url(#hound-eye-%d)"><path class="hound-pupil" d="%s"/></g>`, i, pathData(points))
 	}
-	b.WriteString(`<g class="hound-still"><path d="` + pathData(hd.head.Points) + `"/>`)
-	for _, island := range hd.islands {
-		b.WriteString(`<path d="` + pathData(island.Points) + `"/>`)
-	}
-	b.WriteString(`</g><g class="hound-reaction">`)
+	b.WriteString(`<g class="hound-still"><path d="` + pathData(lowerJaw) + `"/><path d="` + pathData(hd.head.Points) + `"/></g>`)
+	b.WriteString(`<g class="hound-reaction">`)
 	poses := facePoses()
-	facePath(&b, hd.head, poses, at, headPoint)
-	for _, island := range hd.islands {
-		facePath(&b, island, poses, at, chinPoint)
-	}
+	facePath(&b, lowerJaw, poses, at, jawPoint)
+	facePath(&b, hd.head.Points, poses, at, headPoint)
 	b.WriteString(`</g></g>`)
 	return b.String()
 }
