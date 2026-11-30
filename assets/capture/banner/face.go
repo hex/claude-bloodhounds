@@ -1,4 +1,4 @@
-// ABOUTME: Shapes the hound's lids, frown, and growl without moving the head's outside edge.
+// ABOUTME: Shapes the hound's lids, frown, and growl and dips the whole head toward the terminal.
 // ABOUTME: The growl repeats a short muzzle motion inside each banner loop.
 
 package main
@@ -12,27 +12,28 @@ import (
 const tremorPeriod = .2
 
 type facePose struct {
-	second                    float64
-	gaze, frown, lift, rumble float64
+	second                         float64
+	dip, gaze, frown, lift, rumble float64
 }
 
 var facePoses = []facePose{
 	{second: 0},
 	{second: paneScrollStart},
-	{second: paneScrollStop, gaze: 1},
-	{second: 7.05, gaze: 1, frown: .6},
-	{second: kevHighlighted, gaze: 1, frown: 1, lift: 1},
-	{second: kevHoldEnd, gaze: 1, frown: 1, lift: 1},
-	{second: kevFadeEnd, gaze: 1, frown: 1},
+	{second: 5.2, dip: 1, gaze: .39},
+	{second: paneScrollStop, dip: 1, gaze: 1},
+	{second: 7.05, dip: 1, gaze: 1, frown: .6},
+	{second: kevHighlighted, dip: 1, gaze: 1, frown: 1, lift: 1},
+	{second: kevHoldEnd, dip: 1, gaze: 1, frown: 1, lift: 1},
+	{second: kevFadeEnd, dip: .55, gaze: 1, frown: 1},
 	{second: 10.85},
 	{second: period},
 }
 
 var tremorPoses = []facePose{
-	{second: 0, gaze: 1, frown: 1, lift: 1},
-	{second: .05, gaze: 1, frown: 1, lift: 1, rumble: -9},
-	{second: .15, gaze: 1, frown: 1, lift: 1, rumble: 9},
-	{second: tremorPeriod, gaze: 1, frown: 1, lift: 1},
+	{second: 0, dip: 1, gaze: 1, frown: 1, lift: 1},
+	{second: .05, dip: 1, gaze: 1, frown: 1, lift: 1, rumble: -9},
+	{second: .15, dip: 1, gaze: 1, frown: 1, lift: 1, rumble: 9},
+	{second: tremorPeriod, dip: 1, gaze: 1, frown: 1, lift: 1},
 }
 
 // smooth ramps between zero and one with flat ends. The SVG key spline uses
@@ -48,6 +49,7 @@ func poseAt(poses []facePose, second float64) facePose {
 		if second <= b.second {
 			t := smooth((second - a.second) / (b.second - a.second))
 			return facePose{
+				dip:    a.dip + t*(b.dip-a.dip),
 				gaze:   a.gaze + t*(b.gaze-a.gaze),
 				frown:  a.frown + t*(b.frown-a.frown),
 				lift:   a.lift + t*(b.lift-a.lift),
@@ -82,11 +84,19 @@ var growlJaw = [...]point{
 	{469, 778}, {555, 778}, {636, 760}, {634, 743}, {562, 753},
 }
 
+// dippedPoint moves every contour in the same vertical space. The muzzle
+// travels farther than the crown, and the extra travel tapers at the ear tips.
+func dippedPoint(p point, dip float64) point {
+	muzzle := smooth((p.Y-300)/320) * (1 - .6*smooth((p.Y-650)/250))
+	p.Y += dip * (70 + 54*muzzle)
+	return p
+}
+
 func facePath(b *strings.Builder, shape []point, at float64, tremorID string, move func(int, point, facePose) point) {
 	pathAt := func(pose facePose) string {
 		points := make([]point, len(shape))
 		for i, p := range shape {
-			points[i] = move(i, p, pose)
+			points[i] = dippedPoint(move(i, p, pose), pose.dip)
 		}
 		return pathData(points)
 	}
