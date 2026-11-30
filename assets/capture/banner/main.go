@@ -1,5 +1,5 @@
 // ABOUTME: Builds assets/banner.svg: a dark band with the hound and the name over a terminal where /bloodhounds opens the
-// ABOUTME: pane and it scrolls to the KEV match, which is highlighted while the hound's eyes catch the light.
+// ABOUTME: pane. The hound leans toward the KEV match as the row lights up, then returns to rest.
 // ABOUTME: Run from the checkout root: go run ./assets/capture/banner [-at SECONDS -out FILE] (-at freezes one moment, for review).
 
 package main
@@ -20,6 +20,12 @@ const (
 	pad     = 24.0
 	band    = 140.0 // height of the dark top band
 	icon    = 104.0 // the hound's size in the band
+)
+
+const (
+	kevHighlighted = 7.4
+	kevHoldEnd     = 9.8
+	kevFadeEnd     = 10.3
 )
 
 func main() {
@@ -148,16 +154,20 @@ func build(at float64, out string) error {
 		4.0, off(0)+";"+lineSteps(holdOffset), 6.8, off(holdOffset), 10.4, off(holdOffset)+";"+lineSteps(endOffset-holdOffset), 12.6, off(endOffset), period, "opacity:1;"+off(endOffset)))
 	anim("pane", "pane", "linear")
 
-	// While the view holds on the KEV row, the row is highlighted and the hound's eyes catch the light once.
+	// The hound starts to lean once the pane stops scrolling. It settles as the highlight fades.
 	fmt.Fprintf(&css, ".kev{fill:%s;opacity:0}", iconColor)
-	css.WriteString(keyframes("kev", 0.0, "opacity:0", 7.0, "opacity:0", 7.4, "opacity:.2", 9.8, "opacity:.2", 10.3, "opacity:0", period, "opacity:0"))
+	css.WriteString(keyframes("kev", 0.0, "opacity:0", 7.0, "opacity:0", kevHighlighted, "opacity:.2", kevHoldEnd, "opacity:.2", kevFadeEnd, "opacity:0", period, "opacity:0"))
 	anim("kev", "kev", "ease-in-out")
-	css.WriteString(".glint{fill:#fff4ee;opacity:0}")
-	css.WriteString(keyframes("glint", 0.0, "opacity:0", 7.5, "opacity:0", 7.8, "opacity:.9", 8.3, "opacity:0", period, "opacity:0"))
-	anim("glint", "glint", "ease-in-out")
+
+	css.WriteString(".hound{transform-box:fill-box;transform-origin:center}")
+	const atRest = "transform:none;fill:" + iconColor
+	const leaning = "transform:translate(48px,42px) rotate(-9deg);fill:#bc6864"
+	css.WriteString(keyframes("hound-lean", 0.0, atRest, 6.9, atRest, kevHighlighted, leaning,
+		kevHoldEnd, leaning, kevFadeEnd, atRest, period, atRest))
+	anim("hound", "hound-lean", "cubic-bezier(.32,0,.24,1)")
 
 	// With reduced motion the banner holds on the pane at the highlighted KEV row and nothing moves.
-	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.closed,.glint{opacity:0}.typing{transform:scaleX(0)}.kev{opacity:.2}.pane{opacity:1;%s}}", off(holdOffset))
+	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.closed{opacity:0}.typing{transform:scaleX(0)}.kev{opacity:.2}.pane{opacity:1;%s}}", off(holdOffset))
 	if at >= 0 {
 		fmt.Fprintf(&css, "*{animation-delay:-%.2fs!important;animation-play-state:paused!important}", at)
 	}
@@ -173,7 +183,7 @@ func build(at float64, out string) error {
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
 	svg.WriteString(`<title id="title">claude-bloodhounds</title>`)
-	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note and band, then /bloodhounds opens the pane on a made-up Mac and it scrolls to a Homebrew advisory that is in the CISA KEV catalog. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
+	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound leans toward the highlighted row, holds its gaze, then settles as the highlight fades. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
 	svg.WriteString("<style>" + css.String() + "</style>")
 	fmt.Fprintf(&svg, `<defs><clipPath id="view"><rect x="0" y="%.0f" width="%.0f" height="%.0f"/></clipPath></defs>`, textTop, width, visible*lineHeight)
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)

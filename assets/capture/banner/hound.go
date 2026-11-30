@@ -1,5 +1,5 @@
-// ABOUTME: The hound from assets/icon.png as SVG: its traced outline, its islands and its two pupils, each pupil with a
-// ABOUTME: glint main.go fades in once while the banner highlights the KEV row.
+// ABOUTME: Draws the hound from assets/icon.png as SVG. The outline, islands and pupils share one group
+// ABOUTME: so the whole head leans together when the banner highlights the KEV row.
 
 package main
 
@@ -65,16 +65,13 @@ func pathData(l loop) string {
 // banner's top band is the icon's own dark.
 func houndSVG(hd hound, x, y, scale float64) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)" fill="%s">`, x, y, scale, iconColor)
+	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)"><g class="hound" fill="%s">`, x, y, scale, iconColor)
 	b.WriteString(`<path d="` + pathData(hd.head) + `"/>`)
-	for _, l := range append(append([]loop{}, hd.islands...), hd.pupils...) {
-		b.WriteString(`<path d="` + pathData(l) + `"/>`)
+	for _, parts := range [][]loop{hd.islands, hd.pupils} {
+		for _, part := range parts {
+			b.WriteString(`<path d="` + pathData(part) + `"/>`)
+		}
 	}
-	// A glint sits on the upper part of each pupil.
-	for _, p := range hd.pupils {
-		w, h := p.MaxX-p.MinX, p.MaxY-p.MinY
-		fmt.Fprintf(&b, `<circle class="glint" cx="%.0f" cy="%.0f" r="14"/>`, p.MinX+0.38*w, p.MinY+0.3*h)
-	}
-	b.WriteString(`</g>`)
+	b.WriteString(`</g></g>`)
 	return b.String()
 }
