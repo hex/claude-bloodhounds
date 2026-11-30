@@ -1,5 +1,5 @@
-// ABOUTME: Draws the hound from assets/icon.png as SVG. The outline, islands and pupils share one group
-// ABOUTME: so the whole head leans together when the banner highlights the KEV row.
+// ABOUTME: Traces the hound from assets/icon.png and draws its face as SVG.
+// ABOUTME: Clips the moving pupils behind the head and keeps a resting face for reduced motion.
 
 package main
 
@@ -48,9 +48,9 @@ func traceHound(path string) (hound, error) {
 	return hd, nil
 }
 
-func pathData(l loop) string {
+func pathData(points []point) string {
 	var b strings.Builder
-	for i, p := range l.Points {
+	for i, p := range points {
 		if i == 0 {
 			fmt.Fprintf(&b, "M%.0f %.0f", p.X, p.Y)
 		} else {
@@ -61,16 +61,25 @@ func pathData(l loop) string {
 	return b.String()
 }
 
-// houndSVG draws the hound, scale times the icon's size, with its top left at (x, y). It draws no background: the
-// banner's top band is the icon's own dark.
-func houndSVG(hd hound, x, y, scale float64) string {
+// houndSVG places the traced icon and draws the pupils behind the face so the slits trim the gaze.
+func houndSVG(hd hound, x, y, scale, at float64) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)"><g class="hound" fill="%s">`, x, y, scale, iconColor)
-	b.WriteString(`<path d="` + pathData(hd.head) + `"/>`)
-	for _, parts := range [][]loop{hd.islands, hd.pupils} {
-		for _, part := range parts {
-			b.WriteString(`<path d="` + pathData(part) + `"/>`)
-		}
+	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)" fill="%s">`, x, y, scale, iconColor)
+	for i, pupil := range hd.pupils {
+		// The ellipses cover the slits without reaching the cheek folds.
+		cx := (pupil.MinX + pupil.MaxX) / 2
+		fmt.Fprintf(&b, `<clipPath id="hound-eye-%d"><ellipse cx="%.0f" cy="376" rx="60" ry="29"/></clipPath>`, i, cx)
+		fmt.Fprintf(&b, `<g clip-path="url(#hound-eye-%d)"><path class="hound-pupil" d="%s"/></g>`, i, pathData(pupil.Points))
+	}
+	b.WriteString(`<g class="hound-still"><path d="` + pathData(hd.head.Points) + `"/>`)
+	for _, island := range hd.islands {
+		b.WriteString(`<path d="` + pathData(island.Points) + `"/>`)
+	}
+	b.WriteString(`</g><g class="hound-reaction">`)
+	poses := facePoses()
+	facePath(&b, hd.head, poses, at, headPoint)
+	for _, island := range hd.islands {
+		facePath(&b, island, poses, at, chinPoint)
 	}
 	b.WriteString(`</g></g>`)
 	return b.String()

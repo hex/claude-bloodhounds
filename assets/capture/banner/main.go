@@ -1,5 +1,5 @@
 // ABOUTME: Builds assets/banner.svg: a dark band with the hound and the name over a terminal where /bloodhounds opens the
-// ABOUTME: pane. The hound leans toward the KEV match as the row lights up, then returns to rest.
+// ABOUTME: pane. The hound follows the rows with its eyes, then frowns and growls at the KEV match.
 // ABOUTME: Run from the checkout root: go run ./assets/capture/banner [-at SECONDS -out FILE] (-at freezes one moment, for review).
 
 package main
@@ -23,9 +23,11 @@ const (
 )
 
 const (
-	kevHighlighted = 7.4
-	kevHoldEnd     = 9.8
-	kevFadeEnd     = 10.3
+	paneScrollStart = 4.0
+	paneScrollStop  = 6.8
+	kevHighlighted  = 7.4
+	kevHoldEnd      = 9.8
+	kevFadeEnd      = 10.3
 )
 
 func main() {
@@ -151,23 +153,25 @@ func build(at float64, out string) error {
 	lineSteps := func(rows int) string { return fmt.Sprintf("animation-timing-function:steps(%d,end)", max(1, rows)) }
 	off := func(rows int) string { return fmt.Sprintf("transform:translateY(%.0fpx)", -float64(rows)*lineHeight) }
 	css.WriteString(keyframes("pane", 0.0, "opacity:0;"+off(0), 0.95, "opacity:0;"+off(0), 1.0, "opacity:1;"+off(0),
-		4.0, off(0)+";"+lineSteps(holdOffset), 6.8, off(holdOffset), 10.4, off(holdOffset)+";"+lineSteps(endOffset-holdOffset), 12.6, off(endOffset), period, "opacity:1;"+off(endOffset)))
+		paneScrollStart, off(0)+";"+lineSteps(holdOffset), paneScrollStop, off(holdOffset), 10.4, off(holdOffset)+";"+lineSteps(endOffset-holdOffset), 12.6, off(endOffset), period, "opacity:1;"+off(endOffset)))
 	anim("pane", "pane", "linear")
 
-	// The hound starts to lean once the pane stops scrolling. It settles as the highlight fades.
+	// The highlight holds on the row with the advisory in KEV.
 	fmt.Fprintf(&css, ".kev{fill:%s;opacity:0}", iconColor)
 	css.WriteString(keyframes("kev", 0.0, "opacity:0", 7.0, "opacity:0", kevHighlighted, "opacity:.2", kevHoldEnd, "opacity:.2", kevFadeEnd, "opacity:0", period, "opacity:0"))
 	anim("kev", "kev", "ease-in-out")
 
-	css.WriteString(".hound{transform-box:fill-box;transform-origin:center}")
-	const atRest = "transform:none;fill:" + iconColor
-	const leaning = "transform:translate(48px,42px) rotate(-9deg);fill:#bc6864"
-	css.WriteString(keyframes("hound-lean", 0.0, atRest, 6.9, atRest, kevHighlighted, leaning,
-		kevHoldEnd, leaning, kevFadeEnd, atRest, period, atRest))
-	anim("hound", "hound-lean", "cubic-bezier(.32,0,.24,1)")
+	const eyesAtRest = "transform:translate(0,0)"
+	const threat = "transform:translate(20px,10px)"
+	css.WriteString(keyframes("hound-gaze", 0.0, eyesAtRest, paneScrollStart, eyesAtRest,
+		4.3, "transform:translate(-14px,-5px)",
+		6.55, "transform:translate(-14px,7px)", paneScrollStop, threat,
+		kevFadeEnd, threat, 10.85, eyesAtRest, period, eyesAtRest))
+	anim("hound-pupil", "hound-gaze", "ease-in-out")
+	css.WriteString(".hound-still{display:none}")
 
-	// With reduced motion the banner holds on the pane at the highlighted KEV row and nothing moves.
-	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.closed{opacity:0}.typing{transform:scaleX(0)}.kev{opacity:.2}.pane{opacity:1;%s}}", off(holdOffset))
+	// Reduced motion uses the resting trace and holds the pane at the highlighted KEV row.
+	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.closed{opacity:0}.typing{transform:scaleX(0)}.kev{opacity:.2}.pane{opacity:1;%s}.hound-reaction{display:none}.hound-still{display:inline}}", off(holdOffset))
 	if at >= 0 {
 		fmt.Fprintf(&css, "*{animation-delay:-%.2fs!important;animation-play-state:paused!important}", at)
 	}
@@ -183,13 +187,13 @@ func build(at float64, out string) error {
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
 	svg.WriteString(`<title id="title">claude-bloodhounds</title>`)
-	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound leans toward the highlighted row, holds its gaze, then settles as the highlight fades. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
+	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note. The /bloodhounds command opens the pane on a made-up Mac and scrolls to a Homebrew advisory in the CISA KEV catalog. The hound follows the scrolling rows with its eyes. At the highlighted advisory, its brows lower and its muzzle lifts and trembles in a growl. The hound relaxes after the highlight fades. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
 	svg.WriteString("<style>" + css.String() + "</style>")
 	fmt.Fprintf(&svg, `<defs><clipPath id="view"><rect x="0" y="%.0f" width="%.0f" height="%.0f"/></clipPath></defs>`, textTop, width, visible*lineHeight)
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)
 	// The top band: the icon's dark in both themes, with the hound, the name and what it does.
 	fmt.Fprintf(&svg, `<rect class="band" width="%.0f" height="%.0f" rx="12"/><rect class="band" y="%.0f" width="%.0f" height="12"/>`, width, band, band-12, width)
-	svg.WriteString(houndSVG(hd, iconX, iconY, icon/1024))
+	svg.WriteString(houndSVG(hd, iconX, iconY, icon/1024, at))
 	textX := iconX + icon + 22
 	fmt.Fprintf(&svg, `<text class="name" x="%.0f" y="%.0f">claude-bloodhounds</text>`, textX, band/2-4)
 	fmt.Fprintf(&svg, `<text class="line" x="%.0f" y="%.0f">Finds the weak spots in your Mac's security, inside Claude Code.</text>`, textX, band/2+22)
