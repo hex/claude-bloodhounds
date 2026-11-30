@@ -1,7 +1,7 @@
 # claude-bloodhounds
 
 <p align="center">
-  <img src="assets/banner.svg" alt="Claude Code opens the bloodhounds pane on a made-up Mac while the hound reads it, smells a KEV match and bays" width="984">
+  <img src="assets/banner.svg" alt="Claude Code opens the bloodhounds pane on a made-up Mac and scrolls to a Homebrew advisory that is in the KEV catalog" width="984">
 </p>
 <p align="center"><sub>Example data: a made-up Mac, with made-up apps and CVE ids.</sub></p>
 

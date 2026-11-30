@@ -32,5 +32,5 @@ folder, host and git identity, and prints the file and line, never the match. It
 | `capture.sh` | Runs Claude Code in a private tmux server and saves the screens |
 | `fixture_test.go` | Builds the made-up Mac's data folder with the plugin's own scan code |
 | `privacy_test.go` | The privacy check |
-| `banner/` | The SVG generator: the terminal-code reader, the traced hound and its motion |
+| `banner/` | The SVG generator: the terminal-code reader, the traced hound and the timeline |
 | `*.ansi` | The captured screens, with their color codes |

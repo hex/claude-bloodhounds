@@ -1,4 +1,5 @@
-// ABOUTME: Builds assets/banner.svg: the pane capture scrolling under the hound, which reads it, smells the KEV match and bays.
+// ABOUTME: Builds assets/banner.svg: a dark band with the hound and the name over a terminal where /bloodhounds opens the
+// ABOUTME: pane and it scrolls to the KEV match, which is highlighted while the hound's eyes catch the light.
 // ABOUTME: Run from the checkout root: go run ./assets/capture/banner [-at SECONDS -out FILE] (-at freezes one moment, for review).
 
 package main
@@ -6,20 +7,19 @@ package main
 import (
 	"flag"
 	"fmt"
-	"math"
 	"os"
 	"strings"
 )
 
-// scentColor is the hound's rose, lifted so the strands and waves show on the dark background; the light theme draws
-// them in iconColor.
-const scentColor = "#d0756d"
+// bandColor is the dark of assets/icon.png, behind the hound.
+const bandColor = "#1f1e1d"
 
 const (
 	period  = 16.0 // seconds in one loop
 	visible = 20   // terminal rows in view
 	pad     = 24.0
-	tile    = 196.0
+	band    = 140.0 // height of the dark top band
+	icon    = 104.0 // the hound's size in the band
 )
 
 func main() {
@@ -87,21 +87,26 @@ func build(at float64, out string) error {
 	if err != nil {
 		return err
 	}
-	kevRow, kevCol, err := rowOf(paneDark, "IN KEV")
+	kevRow, _, err := rowOf(paneDark, "IN KEV")
 	if err != nil {
 		return err
 	}
 
+	promptRow, promptCol, err := rowOf(paneDark, "❯ /bloodhounds")
+	if err != nil {
+		return err
+	}
+	typed := len([]rune("/bloodhounds"))
+
 	width := 2*pad + 120*cellWidth
-	termTop := 16 + tile + 22
+	termTop := band + 18
 	titleBar := 30.0
 	textTop := termTop + titleBar + 12
-	height := textTop + visible*lineHeight + 14 + 16
-	reading := 9 // the view row the KEV row stops on
+	height := textTop + visible*lineHeight + 20
+	reading := 7 // the view row the KEV row stops on, so the held view starts at the heading of a finding
 	holdOffset := max(0, kevRow-reading)
 	endOffset := max(0, len(paneDark)-visible)
-	scale := tile / 1024
-	houndX, houndY := (width-tile)/2, 16.0
+	iconX, iconY := pad+8, (band-icon)/2
 
 	var pal palette
 	start, err := screenSVG(&pal, startDark, startLight, pad, textTop)
@@ -113,131 +118,79 @@ func build(at float64, out string) error {
 		return fmt.Errorf("pane: %w", err)
 	}
 
-	// Where the KEV row sits while the view holds on it, and where the nose is, in the banner's pixels.
-	kevX := pad + float64(kevCol+3)*cellWidth
-	kevY := textTop + float64(reading)*lineHeight + 3
-	noseX, noseY := houndX+512*scale, houndY+612*scale
-	mouthY := houndY + 760*scale
-
 	var css strings.Builder
 	fmt.Fprintf(&css, "text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:%dpx;white-space:pre}", fontSize)
 	css.WriteString(pal.css())
 	css.WriteString(".box{fill:none;stroke-width:1.1}")
 	fmt.Fprintf(&css, ".bg{fill:%s}.frame{fill:none;stroke:#3a3836}.title{fill:#8a8580;font-size:12px}"+
 		"@media(prefers-color-scheme:light){.bg{fill:%s}.frame{stroke:#d9d0c0}.title{fill:#8a8070}}", defaults["dark"][1], defaults["light"][1])
-	css.WriteString(".hp{transform-box:fill-box}")
+	fmt.Fprintf(&css, ".band{fill:%s}.name,.line{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;white-space:normal}"+
+		".name{fill:#f2ebe5;font-size:28px;font-weight:600}.line{fill:#a8a097;font-size:15px}", bandColor)
 	anim := func(class, name, timing string) {
 		fmt.Fprintf(&css, ".%s{animation:%s %.0fs %s infinite}", class, name, period, timing)
 	}
+
+	// The session starts with the note and the band, then /bloodhounds is typed and the pane opens.
 	css.WriteString(".start{opacity:0}")
-	css.WriteString(keyframes("start", 0.0, "opacity:1", 1.45, "opacity:1", 1.5, "opacity:0", period, "opacity:0"))
+	css.WriteString(keyframes("start", 0.0, "opacity:1", 0.95, "opacity:1", 1.0, "opacity:0", period, "opacity:0"))
 	anim("start", "start", "linear")
+	css.WriteString(".typing,.closed{transform-box:fill-box;transform-origin:100% 50%}")
+	// The cover spans the command and the cell after it, which the prompt bar fills, so each step reveals one cell.
+	css.WriteString(keyframes("typing", 0.0, "transform:scaleX(1)", 1.2, "transform:scaleX(1);animation-timing-function:steps("+fmt.Sprint(typed+1)+",end)", 2.3, "transform:scaleX(0)", period, "transform:scaleX(0)"))
+	anim("typing", "typing", "linear")
+	css.WriteString(keyframes("closed", 0.0, "opacity:1", 2.65, "opacity:1", 2.7, "opacity:0", period, "opacity:0"))
+	anim("closed", "closed", "linear")
+
 	// The view scrolls a whole row at a time, as a terminal does, so no row is ever cut in half.
 	lineSteps := func(rows int) string { return fmt.Sprintf("animation-timing-function:steps(%d,end)", max(1, rows)) }
 	off := func(rows int) string { return fmt.Sprintf("transform:translateY(%.0fpx)", -float64(rows)*lineHeight) }
-	css.WriteString(keyframes("pane", 0.0, "opacity:0;"+off(0), 1.45, "opacity:0;"+off(0), 1.5, "opacity:1;"+off(0),
-		3.0, off(0)+";"+lineSteps(holdOffset), 6.6, off(holdOffset), 10.2, off(holdOffset)+";"+lineSteps(endOffset-holdOffset), 12.4, off(endOffset), period, "opacity:1;"+off(endOffset)))
-	anim("pane", "pane", "ease-in-out")
+	css.WriteString(keyframes("pane", 0.0, "opacity:0;"+off(0), 0.95, "opacity:0;"+off(0), 1.0, "opacity:1;"+off(0),
+		4.0, off(0)+";"+lineSteps(holdOffset), 6.8, off(holdOffset), 10.4, off(holdOffset)+";"+lineSteps(endOffset-holdOffset), 12.6, off(endOffset), period, "opacity:1;"+off(endOffset)))
+	anim("pane", "pane", "linear")
 
-	// The eyes read: a sweep per row group while the view moves, a look at the KEV row while it holds.
-	look := func(x float64) string { return fmt.Sprintf("transform:translateX(%.0fpx)", x) }
-	kevLook := 22 * (kevX - width/2) / (width / 2)
-	pupil := []any{0.0, look(-20), 1.2, look(20), 1.8, look(-20)}
-	for s := 3.0; s+1.0 <= 6.9; s += 1.1 {
-		pupil = append(pupil, s+0.5, look(20), s+1.0, look(-20))
-	}
-	pupil = append(pupil, 7.0, look(kevLook), 10.2, look(kevLook))
-	for s := 10.2; s < 12.3; s += 1.1 {
-		pupil = append(pupil, s+0.55, look(20), s+1.1, look(-20))
-	}
-	pupil = append(pupil, 13.0, look(0), period, look(-20))
-	css.WriteString(keyframes("read", pupil...))
-	anim("pupil", "read", "ease-in-out")
+	// While the view holds on the KEV row, the row is highlighted and the hound's eyes catch the light once.
+	fmt.Fprintf(&css, ".kev{fill:%s;opacity:0}", iconColor)
+	css.WriteString(keyframes("kev", 0.0, "opacity:0", 7.0, "opacity:0", 7.4, "opacity:.2", 9.8, "opacity:.2", 10.3, "opacity:0", period, "opacity:0"))
+	anim("kev", "kev", "ease-in-out")
+	css.WriteString(".glint{fill:#fff4ee;opacity:0}")
+	css.WriteString(keyframes("glint", 0.0, "opacity:0", 7.5, "opacity:0", 7.8, "opacity:.9", 8.3, "opacity:0", period, "opacity:0"))
+	anim("glint", "glint", "ease-in-out")
 
-	sniff := func(s float64) string { return fmt.Sprintf("transform:scale(%.2f)", s) }
-	fmt.Fprintf(&css, ".sniff{transform-origin:%s}", hd.origin(nose[0], nose[1]))
-	css.WriteString(keyframes("sniff", 0.0, sniff(1), 7.9, sniff(1), 8.1, sniff(1.09), 8.3, sniff(1), 8.5, sniff(1.09), 8.7, sniff(1), period, sniff(1)))
-	anim("sniff", "sniff", "ease-in-out")
-
-	rot := func(d float64) string { return fmt.Sprintf("transform:rotate(%.0fdeg)", d) }
-	fmt.Fprintf(&css, ".ear-l{transform-origin:%s}.ear-r{transform-origin:%s}", hd.origin(pivotLeft[0], pivotLeft[1]), hd.origin(pivotRight[0], pivotRight[1]))
-	css.WriteString(keyframes("ear-l", 0.0, rot(0), 8.7, rot(0), 9.0, rot(9), 10.4, rot(9), 10.9, rot(0), period, rot(0)))
-	css.WriteString(keyframes("ear-r", 0.0, rot(0), 8.7, rot(0), 9.0, rot(-9), 10.4, rot(-9), 10.9, rot(0), period, rot(0)))
-	anim("ear-l", "ear-l", "ease-out")
-	anim("ear-r", "ear-r", "ease-out")
-
-	down := func(y float64) string { return fmt.Sprintf("transform:translateY(%.0fpx)", y) }
-	css.WriteString(keyframes("brow", 0.0, down(0), 6.9, down(0), 7.2, down(9), 10.4, down(9), 10.8, down(0), period, down(0)))
-	anim("brow", "brow", "ease-in-out")
-
-	lid := func(s float64) string { return fmt.Sprintf("transform:scaleY(%.2f)", s) }
-	css.WriteString(".lid{transform-origin:50% 0%;transform:scaleY(0);fill:" + iconColor + "}")
-	css.WriteString(keyframes("blink", 0.0, lid(0), 13.4, lid(0), 13.8, lid(0.8), 14.2, lid(0.8), 14.7, lid(0), period, lid(0)))
-	anim("lid", "blink", "ease-in-out")
-
-	// The scent: three strands that draw themselves from the KEV row up into the nose, then fade.
-	var scent strings.Builder
-	for i, dx := range []float64{-16, 0, 16} {
-		clear := houndX + tile + 70 // right of the window's title and of the tile
-		d := fmt.Sprintf("M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f S%.1f %.1f %.1f %.1f",
-			kevX+dx, kevY, kevX+dx+90, kevY-20, clear+dx*2, kevY-60, clear+dx*2, (kevY+noseY)/2+20,
-			noseX+90+dx*2, noseY+24, noseX+dx*0.3, noseY+4)
-		// Over the tile each strand rides on a halo of the tile's colour, so it stays one line where it crosses the rose hound.
-		fmt.Fprintf(&scent, `<path class="scent halo s%d" clip-path="url(#tile)" pathLength="100" d="%s"/><path class="scent s%d" pathLength="100" d="%s"/>`, i, d, i, d)
-		begin := 7.0 + 0.2*float64(i)
-		css.WriteString(keyframes(fmt.Sprintf("scent%d", i), 0.0, "stroke-dashoffset:100;opacity:0", begin, "stroke-dashoffset:100;opacity:0",
-			begin+0.05, "stroke-dashoffset:100;opacity:.8", begin+1.0, "stroke-dashoffset:0;opacity:.8", begin+1.6, "stroke-dashoffset:0;opacity:0", period, "stroke-dashoffset:0;opacity:0"))
-		anim(fmt.Sprintf("s%d", i), fmt.Sprintf("scent%d", i), "ease-in")
-	}
-	fmt.Fprintf(&css, ".scent{fill:none;stroke:%s;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:100 100}", scentColor)
-	fmt.Fprintf(&css, ".scent.halo{stroke:%s;stroke-width:5.5}", tileColor)
-	fmt.Fprintf(&scent, `<defs><clipPath id="tile"><rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f"/></clipPath></defs>`, houndX, houndY, tile, tile, 200*scale)
-
-	// The bay: sound waves that ring out on both sides of the head, at the mouth's height.
-	var bay strings.Builder
-	for i, r := range []float64{12, 24, 36} {
-		for _, side := range []float64{-1, 1} {
-			cx := houndX + tile/2 + side*(tile/2+4)
-			a := 0.75 // half the wave's angle, in radians
-			x1, y1 := cx+side*r*math.Cos(a), mouthY-r*math.Sin(a)
-			x2, y2 := cx+side*r*math.Cos(a), mouthY+r*math.Sin(a)
-			sweep := 1
-			if side < 0 {
-				sweep = 0
-			}
-			fmt.Fprintf(&bay, `<path class="bay a%d" d="M%.1f %.1f A%.0f %.0f 0 0 %d %.1f %.1f"/>`, i, x1, y1, r, r, sweep, x2, y2)
-		}
-		begin := 9.2 + 0.18*float64(i)
-		css.WriteString(keyframes(fmt.Sprintf("bay%d", i), 0.0, "opacity:0", begin, "opacity:0", begin+0.12, "opacity:1", begin+0.9, "opacity:1", begin+1.3, "opacity:0", period, "opacity:0"))
-		anim(fmt.Sprintf("a%d", i), fmt.Sprintf("bay%d", i), "ease-out")
-	}
-	fmt.Fprintf(&css, ".bay{fill:none;stroke:%s;stroke-width:3.2;stroke-linecap:round}", scentColor)
-	fmt.Fprintf(&css, "@media(prefers-color-scheme:light){.scent,.bay{stroke:%s}}", iconColor)
-
-	// With reduced motion the banner holds on the pane at the KEV row and nothing moves.
-	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.scent,.bay{opacity:0}.pane{opacity:1;%s}}", off(holdOffset))
+	// With reduced motion the banner holds on the pane at the highlighted KEV row and nothing moves.
+	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.closed,.glint{opacity:0}.typing{transform:scaleX(0)}.kev{opacity:.2}.pane{opacity:1;%s}}", off(holdOffset))
 	if at >= 0 {
 		fmt.Fprintf(&css, "*{animation-delay:-%.2fs!important;animation-play-state:paused!important}", at)
 	}
 
+	// Inside the pane's group, so they scroll with it: the KEV row's highlight under the text, then the covers that
+	// hide what is not typed or open yet.
+	row := func(r int) float64 { return textTop + float64(r)*lineHeight }
+	highlight := fmt.Sprintf(`<rect class="kev" x="%.1f" y="%.1f" width="%.1f" height="%.0f" rx="3"/>`, pad+3*cellWidth-4, row(kevRow)+1, 114*cellWidth+8, lineHeight)
+	covers := fmt.Sprintf(`<rect class="bg typing" x="%.1f" y="%.1f" width="%.1f" height="%.0f"/><rect class="bg closed" x="9.5" y="%.1f" width="%.0f" height="%.0f"/>`,
+		pad+float64(promptCol+2)*cellWidth, row(promptRow), float64(typed+1)*cellWidth+0.5, lineHeight,
+		row(promptRow+1), width-19, float64(len(paneDark))*lineHeight)
+
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
-	svg.WriteString(`<title id="title">claude-bloodhounds: the hound reads the scan</title>`)
-	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note and band, then opens the bloodhounds pane on a made-up Mac. The hound reads each row, smells the formula whose advisory is in the CISA KEV catalog, sniffs, perks its ears, bays, and blinks. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
+	svg.WriteString(`<title id="title">claude-bloodhounds</title>`)
+	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note and band, then /bloodhounds opens the pane on a made-up Mac and it scrolls to a Homebrew advisory that is in the CISA KEV catalog. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
 	svg.WriteString("<style>" + css.String() + "</style>")
 	fmt.Fprintf(&svg, `<defs><clipPath id="view"><rect x="0" y="%.0f" width="%.0f" height="%.0f"/></clipPath></defs>`, textTop, width, visible*lineHeight)
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)
+	// The top band: the icon's dark in both themes, with the hound, the name and what it does.
+	fmt.Fprintf(&svg, `<rect class="band" width="%.0f" height="%.0f" rx="12"/><rect class="band" y="%.0f" width="%.0f" height="12"/>`, width, band, band-12, width)
+	svg.WriteString(houndSVG(hd, iconX, iconY, icon/1024))
+	textX := iconX + icon + 22
+	fmt.Fprintf(&svg, `<text class="name" x="%.0f" y="%.0f">claude-bloodhounds</text>`, textX, band/2-4)
+	fmt.Fprintf(&svg, `<text class="line" x="%.0f" y="%.0f">Finds the weak spots in your Mac's security, inside Claude Code.</text>`, textX, band/2+22)
 	// The terminal's window: a frame, a title bar with its three lights, and the window's title.
 	fmt.Fprintf(&svg, `<rect class="frame" x="8.5" y="%.1f" width="%.0f" height="%.0f" rx="10"/>`, termTop+0.5, width-17, height-termTop-9)
 	fmt.Fprintf(&svg, `<path class="frame" d="M9 %.1fH%.0f"/>`, termTop+titleBar+0.5, width-9)
 	for i, c := range []string{"#ff5f57", "#febc2e", "#28c840"} {
 		fmt.Fprintf(&svg, `<circle cx="%.0f" cy="%.0f" r="6" fill="%s"/>`, 30+20*float64(i), termTop+titleBar/2, c)
 	}
-	fmt.Fprintf(&svg, `<text class="title" x="%.0f" y="%.0f" text-anchor="middle">claude — a made-up Mac</text>`, width/2, termTop+titleBar/2+4.5)
-	fmt.Fprintf(&svg, `<g clip-path="url(#view)"><g class="start">%s</g><g class="pane">%s</g></g>`, start, pane)
-	svg.WriteString(houndSVG(hd, houndX, houndY, scale))
-	svg.WriteString(scent.String())
-	svg.WriteString(bay.String())
+	fmt.Fprintf(&svg, `<text class="title" x="%.0f" y="%.0f" text-anchor="middle">claude — example data</text>`, width/2, termTop+titleBar/2+4.5)
+	fmt.Fprintf(&svg, `<g clip-path="url(#view)"><g class="start">%s</g><g class="pane">%s%s%s</g></g>`, start, highlight, pane, covers)
 	svg.WriteString("</svg>\n")
 	return os.WriteFile(out, []byte(svg.String()), 0o644)
 }
