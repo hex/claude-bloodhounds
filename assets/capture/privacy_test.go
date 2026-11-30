@@ -1,11 +1,12 @@
 //go:build banner
 
-// ABOUTME: Fails when a file under assets/ holds an address, a host or user name, a home path, an email or plan text.
-// ABOUTME: Run: go test -tags banner ./assets/capture -run TestAssetsArePrivate. Prints file:line and the kind, never the match.
+// ABOUTME: Fails when a non-PNG file under assets/ holds an address, a home path, an email, plan text, or a name of this
+// ABOUTME: machine or of the user running the test.
 
 package capture
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"os/user"
@@ -36,15 +37,16 @@ var kinds = []kind{
 	{"plan or account text", regexp.MustCompile(`\bClaude (?:Max|Pro|Team|Ultra|Enterprise)\b|API Usage Billing|\bOrganization\b`)},
 }
 
-// personalWords are the names this machine and this user would leak: the parts of the user name, the home folder,
-// the machine and the git email.
+// personalWords are the names this machine and this user would leak: the parts of the user name and the account's full
+// name, the home folder, the machine, and git's user name and email.
 func personalWords(t *testing.T) []kind {
 	words := map[string]bool{}
 	u, err := user.Current()
 	if err != nil {
 		t.Fatalf("reading the current user: %v", err)
 	}
-	for _, part := range regexp.MustCompile(`[._-]`).Split(u.Username, -1) {
+	split := regexp.MustCompile(`[\s._@-]+`)
+	for _, part := range split.Split(u.Username+" "+u.Name, -1) {
 		words[part] = true
 	}
 	home, err := os.UserHomeDir()
@@ -57,8 +59,9 @@ func personalWords(t *testing.T) []kind {
 		t.Fatalf("reading the host name: %v", err)
 	}
 	words[strings.Split(host, ".")[0]] = true
-	if out, err := exec.Command("git", "config", "--global", "user.email").Output(); err == nil {
-		words[strings.TrimSpace(string(out))] = true
+	words[strings.TrimSpace(gitConfig(t, "user.email"))] = true
+	for _, part := range split.Split(gitConfig(t, "user.name"), -1) {
+		words[part] = true
 	}
 	var out []kind
 	for w := range words {
@@ -69,6 +72,20 @@ func personalWords(t *testing.T) []kind {
 	return out
 }
 
+// gitConfig reads a git setting from any of git's config files, or "" when none sets it.
+func gitConfig(t *testing.T, key string) string {
+	out, err := exec.Command("git", "config", key).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("reading git's %s: %v", key, err)
+	}
+	return string(out)
+}
+
+// TestAssetsArePrivate prints each hit as file:line and its kind, never the text that matched.
 func TestAssetsArePrivate(t *testing.T) {
 	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
 	if err != nil {

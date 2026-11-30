@@ -5,7 +5,6 @@ package main
 
 import (
 	"fmt"
-	"image"
 	"image/png"
 	"math"
 	"os"
@@ -90,10 +89,12 @@ func traceLoops(mask [][]bool, w, h int) []loop {
 	}
 	var loops []loop
 	for len(next) > 0 {
-		var start corner
+		// Start each loop at its top-left corner, so the same icon always traces to the same points.
+		start := corner{math.MaxInt, math.MaxInt}
 		for c := range next {
-			start = c
-			break
+			if c.y < start.y || (c.y == start.y && c.x < start.x) {
+				start = c
+			}
 		}
 		var pts []point
 		prev, at := start, start
@@ -193,5 +194,3 @@ func lineDistance(p, a, b point) float64 {
 	}
 	return math.Abs(dy*p.X-dx*p.Y+b.X*a.Y-b.Y*a.X) / length
 }
-
-var _ = image.Rect

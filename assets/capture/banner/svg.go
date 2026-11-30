@@ -15,7 +15,7 @@ const (
 	fontSize   = 13
 )
 
-// The terminal's default colours in each theme, the ones workhorses' banner uses.
+// The terminal's default colours in each theme.
 var defaults = map[string][2]string{"dark": {"#eeeeee", "#191919"}, "light": {"#302a24", "#fbf6e9"}}
 
 // palette names each pair of dark and light styles a class, in the order they first appear.
@@ -66,7 +66,7 @@ func (p *palette) css() string {
 			extra = append(extra, "font-style:italic")
 		}
 		if len(extra) > 0 {
-			dark.WriteString(fmt.Sprintf(".c%d{%s}", i, strings.Join(extra, ";")))
+			dark.WriteString(fmt.Sprintf(".c%d,.k%d{%s}", i, i, strings.Join(extra, ";")))
 		}
 	}
 	return dark.String() + "@media(prefers-color-scheme:light){" + light.String() + "}"

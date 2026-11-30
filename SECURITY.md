@@ -8,7 +8,7 @@ Fixes land in the latest release only. Expect a reply within a week.
 
 ## What the plugin does to your Mac
 
-- The scan runs read-only commands, listed in the README, with no sudo and no password prompt. Each
+- The scan runs read-only commands, listed in [What the scan reads](docs/REFERENCE.md#what-the-scan-reads), with no sudo and no password prompt. Each
   one runs in its own process group with a timeout, and the scan kills the group when one overruns.
 - The only command the skills run that changes the Mac is `brew upgrade --formula <names>`, for the
   formulae you pick in the brief. It runs only after you approve every formula its dry run lists,

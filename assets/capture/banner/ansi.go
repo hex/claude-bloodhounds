@@ -21,11 +21,12 @@ type cell struct {
 }
 
 // parseScreen turns captured text into rows. A code it does not know is an error, so a capture never renders wrong
-// in silence.
+// in silence. tmux writes a code only where the style changes, so a style runs on from one row into the next.
 func parseScreen(text string) ([][]cell, error) {
 	var rows [][]cell
+	var cur style
 	for n, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-		row, err := parseLine(line)
+		row, err := parseLine(line, &cur)
 		if err != nil {
 			return nil, fmt.Errorf("row %d: %w", n+1, err)
 		}
@@ -34,14 +35,13 @@ func parseScreen(text string) ([][]cell, error) {
 	return rows, nil
 }
 
-func parseLine(line string) ([]cell, error) {
+func parseLine(line string, cur *style) ([]cell, error) {
 	var row []cell
-	var cur style
 	runes := []rune(line)
 	for i := 0; i < len(runes); i++ {
 		r := runes[i]
 		if r != 0x1b {
-			row = append(row, cell{r, cur})
+			row = append(row, cell{r, *cur})
 			continue
 		}
 		if i+1 >= len(runes) {
@@ -56,7 +56,7 @@ func parseLine(line string) ([]cell, error) {
 			if end == len(runes) {
 				return nil, fmt.Errorf("an unterminated colour code")
 			}
-			if err := applySGR(&cur, string(runes[i+2:end])); err != nil {
+			if err := applySGR(cur, string(runes[i+2:end])); err != nil {
 				return nil, err
 			}
 			i = end

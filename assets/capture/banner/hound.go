@@ -1,5 +1,5 @@
 // ABOUTME: The hound from assets/icon.png as SVG: its traced outline and islands, split into parts that move, and the
-// ABOUTME: keyframes that make it read the scan: eyes that follow the rows, a sniff, perked ears, a furrowed brow, a bay, a blink.
+// ABOUTME: classes main.go animates: eyes that follow the rows, a sniff, perked ears, a furrowed brow, a blink.
 
 package main
 
@@ -31,6 +31,9 @@ func traceHound(path string) (hound, error) {
 	var hd hound
 	hd.head = loops[0]
 	for _, l := range loops[1:] {
+		if !l.Rose {
+			return hound{}, fmt.Errorf("%s traces to a hole at (%.0f, %.0f) that is not a feature cut into the head", path, l.MinX, l.MinY)
+		}
 		cy := (l.MinY + l.MaxY) / 2
 		if cy > 340 && cy < 410 && l.Area < 2000 {
 			hd.pupils = append(hd.pupils, l)

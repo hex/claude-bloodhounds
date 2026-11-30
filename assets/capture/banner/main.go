@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-// scentColor is the hound's rose, lifted so the strands and waves show on both themes' backgrounds.
+// scentColor is the hound's rose, lifted so the strands and waves show on the dark background; the light theme draws
+// them in iconColor.
 const scentColor = "#d0756d"
 
 const (
@@ -25,6 +26,12 @@ func main() {
 	at := flag.Float64("at", -1, "freeze the banner at this second of the loop, for review")
 	out := flag.String("out", "assets/banner.svg", "the file to write")
 	flag.Parse()
+	outSet := false
+	flag.Visit(func(f *flag.Flag) { outSet = outSet || f.Name == "out" })
+	if *at >= 0 && !outSet {
+		fmt.Fprintln(os.Stderr, "banner: -at needs -out, so a frozen frame never replaces assets/banner.svg")
+		os.Exit(2)
+	}
 	if err := build(*at, *out); err != nil {
 		fmt.Fprintln(os.Stderr, "banner:", err)
 		os.Exit(1)
@@ -113,7 +120,7 @@ func build(at float64, out string) error {
 	mouthY := houndY + 760*scale
 
 	var css strings.Builder
-	css.WriteString("text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;white-space:pre}")
+	fmt.Fprintf(&css, "text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:%dpx;white-space:pre}", fontSize)
 	css.WriteString(pal.css())
 	css.WriteString(".box{fill:none;stroke-width:1.1}")
 	fmt.Fprintf(&css, ".bg{fill:%s}.frame{fill:none;stroke:#3a3836}.title{fill:#8a8580;font-size:12px}"+
@@ -122,6 +129,7 @@ func build(at float64, out string) error {
 	anim := func(class, name, timing string) {
 		fmt.Fprintf(&css, ".%s{animation:%s %.0fs %s infinite}", class, name, period, timing)
 	}
+	css.WriteString(".start{opacity:0}")
 	css.WriteString(keyframes("start", 0.0, "opacity:1", 1.45, "opacity:1", 1.5, "opacity:0", period, "opacity:0"))
 	anim("start", "start", "linear")
 	// The view scrolls a whole row at a time, as a terminal does, so no row is ever cut in half.
@@ -135,7 +143,7 @@ func build(at float64, out string) error {
 	look := func(x float64) string { return fmt.Sprintf("transform:translateX(%.0fpx)", x) }
 	kevLook := 22 * (kevX - width/2) / (width / 2)
 	pupil := []any{0.0, look(-20), 1.2, look(20), 1.8, look(-20)}
-	for s := 3.0; s < 6.4; s += 1.1 {
+	for s := 3.0; s+1.0 <= 6.9; s += 1.1 {
 		pupil = append(pupil, s+0.5, look(20), s+1.0, look(-20))
 	}
 	pupil = append(pupil, 7.0, look(kevLook), 10.2, look(kevLook))
@@ -163,7 +171,7 @@ func build(at float64, out string) error {
 	anim("brow", "brow", "ease-in-out")
 
 	lid := func(s float64) string { return fmt.Sprintf("transform:scaleY(%.2f)", s) }
-	css.WriteString(".lid{transform-origin:50% 0%;fill:" + iconColor + "}")
+	css.WriteString(".lid{transform-origin:50% 0%;transform:scaleY(0);fill:" + iconColor + "}")
 	css.WriteString(keyframes("blink", 0.0, lid(0), 13.4, lid(0), 13.8, lid(0.8), 14.2, lid(0.8), 14.7, lid(0), period, lid(0)))
 	anim("lid", "blink", "ease-in-out")
 
@@ -215,7 +223,7 @@ func build(at float64, out string) error {
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
 	svg.WriteString(`<title id="title">claude-bloodhounds: the hound reads the scan</title>`)
-	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note and band, then opens the bloodhounds pane on a made-up Mac. The hound reads each row, smells the formula whose advisory is in the CISA KEV catalog, sniffs, perks its ears, bays, and blinks. Every name, version and CVE id in it is invented.</desc>`)
+	svg.WriteString(`<desc id="desc">Claude Code starts with the bloodhounds note and band, then opens the bloodhounds pane on a made-up Mac. The hound reads each row, smells the formula whose advisory is in the CISA KEV catalog, sniffs, perks its ears, bays, and blinks. The Mac, its apps, formulae and CVE ids are invented.</desc>`)
 	svg.WriteString("<style>" + css.String() + "</style>")
 	fmt.Fprintf(&svg, `<defs><clipPath id="view"><rect x="0" y="%.0f" width="%.0f" height="%.0f"/></clipPath></defs>`, textTop, width, visible*lineHeight)
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)

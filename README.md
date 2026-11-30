@@ -47,7 +47,6 @@ To run it from a clone instead, see [Run from a clone](docs/REFERENCE.md#run-fro
 - A guard that blocks commands that switch off FileVault, System Integrity Protection (SIP),
   Gatekeeper, the firewall, configuration profiles or a security agent.
 
-
 [SECURITY.md](SECURITY.md) covers what the plugin trusts, what leaves the Mac and what the guard
 misses. [TESTING.md](TESTING.md) covers the unit checks and the end-to-end check on a real Mac.
 

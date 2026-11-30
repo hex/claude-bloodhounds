@@ -43,8 +43,8 @@ func (offline) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 // TestWriteBannerFixture scans a made-up Mac: Remote Login on with the firewall off, a pending macOS update, and a
-// Homebrew formula whose advisory is in a made-up KEV catalog that also names an app on the Mac. Every name, version
-// and CVE id is invented; the CVE ids use the year 2099 so none can be a real one.
+// Homebrew formula whose advisory is in a made-up KEV catalog that also names an app on the Mac. The apps, formulae,
+// vendors and CVE ids are invented; the CVE ids use the year 2099 so none can be a real one.
 func TestWriteBannerFixture(t *testing.T) {
 	if *out == "" || !filepath.IsAbs(*out) {
 		t.Fatalf("pass -out /absolute/folder, got %q", *out)
@@ -54,7 +54,7 @@ func TestWriteBannerFixture(t *testing.T) {
 	}
 	entries, err := os.ReadDir(*out)
 	if err != nil || len(entries) != 0 {
-		t.Fatalf("%s must be empty: %v", *out, err)
+		t.Fatalf("%s must be an empty folder: %d entries, %v", *out, len(entries), err)
 	}
 	now := time.Now().UTC()
 	fetched := now.Add(-time.Hour).Format(snapshot.TimeFormat)
@@ -79,7 +79,7 @@ func TestWriteBannerFixture(t *testing.T) {
 		"entries": []map[string]string{
 			{"cveID": "CVE-2099-0002", "dateAdded": added, "vendorProject": "libpixel", "product": "libpixel",
 				"vulnerabilityName": "libpixel Heap Overflow Vulnerability"},
-			{"cveID": "CVE-2099-0007", "dateAdded": added, "vendorProject": "Pixelworks", "product": "Pixel Viewer",
+			{"cveID": "CVE-2099-0007", "dateAdded": added, "vendorProject": "Examplecorp", "product": "Pixel Viewer",
 				"vulnerabilityName": "Pixel Viewer Remote Code Execution Vulnerability"},
 		}})
 	writeCache(t, "zero_wire.json", map[string]any{"fetched_at": fetched, "briefings": []map[string]any{{"slug": "example-briefing",

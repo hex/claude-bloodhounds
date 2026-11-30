@@ -6,7 +6,7 @@ System, and SIP is System Integrity Protection.
 
 ## Run from a clone
 
-To run it from a clone instead, build it first. `scripts/build.sh` needs a clean checkout, Xcode
+To run it from a clone, build it first. `scripts/build.sh` needs a clean checkout, Xcode
 selected with `xcode-select`, and a `go` on your `PATH` of exactly the version the `toolchain` line in
 `go.mod` names. It writes the plugin with its binary to `build/plugin/`:
 
@@ -326,7 +326,6 @@ It matches text and reads no shell syntax. Because of that, it also denies a har
 only mentions one of these, such as `rg 'csrutil disable' .` or a commit message. Run that one
 yourself in a terminal. It misses a command assembled at run time. Every other command passes with
 no output. [The guard's limits](../SECURITY.md#the-guards-limits) in SECURITY.md has the details.
-
 
 ## Uninstall
 
