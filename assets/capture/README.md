@@ -23,7 +23,7 @@ go test -count=1 -tags banner ./assets/capture -run TestAssetsArePrivate
 
 It fails on an IP address, a home path, an email address, plan text, or the names of your account, home
 folder, host and git identity, and prints the file and line, never the match. It reads every file under
-`assets/` except images, and it runs only when you run it.
+`assets/` except PNG images and the test itself, and it runs only when you run it.
 
 ## Files
 

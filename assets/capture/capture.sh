@@ -35,9 +35,9 @@ fi
 
 # pane prints the screen as text, with $HOME written as ~.
 pane() {
-  local text
-  text=$(tmux -L "$socket" capture-pane -p "$@" -t cap)
-  printf '%s\n' "${text//"$HOME"/"~"}"
+  local text tilde='~'
+  text=$(tmux -L "$socket" capture-pane -p "$@" -t cap) || { echo "capture.sh: tmux capture-pane failed" >&2; return 1; }
+  printf '%s\n' "${text//"$HOME"/$tilde}"
 }
 
 # line_of prints the number of the first screen line holding the text, or nothing.
@@ -76,9 +76,9 @@ for theme in dark light; do
   tmux -L "$socket" respawn-pane -k -t cap env -i HOME="$HOME" USER="$USER" PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin \
     TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8 BLOODHOUNDS_DATA_DIR="$work/data" \
     "$claude_bin" --plugin-dir "$work/plugin" --setting-sources "" --settings "{\"theme\":\"$theme\"}"
-  # The folder-trust question shows for a folder Claude Code has not seen, with "No, exit" selected. Move the
+  # The folder-trust question shows the first time Claude Code opens the demo folder, with "No, exit" selected. Move the
   # selection to the option that trusts the folder, and confirm only once it is there.
-  if wait_for "Yes, I trust this folder" 20; then
+  if [[ $theme == dark ]] && wait_for "Yes, I trust this folder"; then
     tmux -L "$socket" send-keys -t cap Down
     need "❯ Yes, I trust this folder"
     tmux -L "$socket" send-keys -t cap Enter
