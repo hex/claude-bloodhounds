@@ -159,7 +159,5 @@ func facePath(b *strings.Builder, shape []point, at float64, poses []facePose, m
 		paths = append(paths, pathAt(pose))
 	}
 	const spline = ".333333 0 .666667 1"
-	splines := strings.Repeat(spline+";", len(poses)-2) + spline
-	fmt.Fprintf(b, `<path d="%s"><animate attributeName="d" dur="%gs" repeatCount="indefinite" calcMode="spline" keyTimes="%s" keySplines="%s" values="%s"/></path>`,
-		paths[0], period, strings.Join(times, ";"), splines, strings.Join(paths, ";"))
+	fmt.Fprintf(b, `<path d="%s">%s</path>`, paths[0], animationSVG("d", "", "spline", spline, times, paths))
 }

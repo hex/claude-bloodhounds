@@ -78,7 +78,7 @@ func pathData(points []point) string {
 	return b.String()
 }
 
-func houndSVG(hd hound, x, y, scale, at float64) string {
+func houndSVG(hd hound, x, y, scale, at float64, gaze scalarAnimation) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<g transform="translate(%.1f %.1f) scale(%.4f)" fill="%s"><g class="hound-still">`, x, y, scale, iconColor)
 	fmt.Fprintf(&b, `<path d="%s"/><path d="%s"/>`, pathData(hd.head.Points), pathData(hd.chin.Points))
@@ -96,7 +96,8 @@ func houndSVG(hd hound, x, y, scale, at float64) string {
 		p.Y += (target.Y-p.Y)*pose.frown + 4*pose.lift + .72*pose.rumble
 		return p
 	})
-	b.WriteString(`<g class="hound-pupils">`)
+	gazeAttrs, gazeAnim := gaze.svg(at)
+	fmt.Fprintf(&b, `<g class="hound-pupils"%s>%s`, gazeAttrs, gazeAnim)
 	steady := facePoses(false)
 	for _, pupil := range hd.pupils {
 		cx, cy := (pupil.MinX+pupil.MaxX)/2, (pupil.MinY+pupil.MaxY)/2

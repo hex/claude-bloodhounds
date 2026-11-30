@@ -1,11 +1,13 @@
 // ABOUTME: Draws captured rows as SVG text. Dark and light captures of one screen share each run of text; a colour
-// ABOUTME: class per pair of colours lets the reader's theme pick between them.
+// ABOUTME: class per pair of colours lets the reader's theme pick between them. Writes SMIL tracks and samples frozen frames.
 
 package main
 
 import (
 	"fmt"
 	"html"
+	"math"
+	"strconv"
 	"strings"
 )
 
@@ -201,4 +203,103 @@ func drawCells(out *strings.Builder, cells []cell, class string, left, top float
 	if path.Len() > 0 {
 		fmt.Fprintf(out, `<path class="k%s box" d="%s"/>`, class[1:], path.String())
 	}
+}
+
+const cssEaseInOut = ".42 0 .58 1"
+
+type keyframe struct {
+	second, value float64
+}
+
+type scalarAnimation struct {
+	attribute string
+	transform string
+	mode      string
+	frames    []keyframe
+}
+
+func (a scalarAnimation) svg(at float64) (attributes, animation string) {
+	value := a.frames[0].value
+	if at >= 0 {
+		value = a.valueAt(math.Mod(at, period))
+	}
+	attributeValue := a.formatValue(value)
+	if a.transform != "" {
+		attributeValue = a.transform + "(" + attributeValue + ")"
+	}
+	attributes = fmt.Sprintf(` %s="%s"`, a.attribute, attributeValue)
+	if at >= 0 {
+		return attributes, ""
+	}
+
+	times := make([]string, 0, len(a.frames))
+	values := make([]string, 0, len(a.frames))
+	for _, frame := range a.frames {
+		times = append(times, strconv.FormatFloat(frame.second/period, 'f', 9, 64))
+		values = append(values, a.formatValue(frame.value))
+	}
+	spline := ""
+	if a.mode == "spline" {
+		spline = cssEaseInOut
+	}
+	return attributes, animationSVG(a.attribute, a.transform, a.mode, spline, times, values)
+}
+
+func (a scalarAnimation) formatValue(value float64) string {
+	number := strconv.FormatFloat(value, 'f', -1, 64)
+	switch a.transform {
+	case "translate":
+		return "0 " + number
+	case "scale":
+		return number + " 1"
+	default:
+		return number
+	}
+}
+
+func (a scalarAnimation) valueAt(second float64) float64 {
+	for i, next := range a.frames[1:] {
+		if second < next.second {
+			prev := a.frames[i]
+			if a.mode == "discrete" || prev.value == next.value {
+				return prev.value
+			}
+			progress := (second - prev.second) / (next.second - prev.second)
+			if a.mode == "spline" {
+				progress = easeInOut(progress)
+			}
+			return prev.value + progress*(next.value-prev.value)
+		}
+	}
+	return a.frames[len(a.frames)-1].value
+}
+
+func easeInOut(progress float64) float64 {
+	// Invert the x component of cubic-bezier(.42, 0, .58, 1), then evaluate y.
+	lo, hi := 0.0, 1.0
+	for range 24 {
+		t := (lo + hi) / 2
+		u := 1 - t
+		x := 3*u*t*(.42*u+.58*t) + t*t*t
+		if x < progress {
+			lo = t
+		} else {
+			hi = t
+		}
+	}
+	return smooth((lo + hi) / 2)
+}
+
+func animationSVG(attribute, transform, mode, spline string, times, values []string) string {
+	elem := "animate"
+	extra := ""
+	if transform != "" {
+		elem = "animateTransform"
+		extra = fmt.Sprintf(` type="%s"`, transform)
+	}
+	if spline != "" {
+		extra += fmt.Sprintf(` keySplines="%s"`, strings.Repeat(spline+";", len(times)-2)+spline)
+	}
+	return fmt.Sprintf(`<%s attributeName="%s" dur="%gs" repeatCount="indefinite" calcMode="%s" keyTimes="%s"%s values="%s"/>`,
+		elem, attribute, period, mode, strings.Join(times, ";"), extra, strings.Join(values, ";"))
 }

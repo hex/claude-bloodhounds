@@ -1,5 +1,5 @@
 // ABOUTME: Builds assets/banner.svg: a dark band with the hound and the name over a terminal where /bloodhounds opens the
-// ABOUTME: pane. The hound looks down at the scrolling code with its pupils under its lids, then frowns and growls at the KEV match.
+// ABOUTME: pane. A shared SVG timeline keeps the hound’s downcast gaze and growl in step with the terminal and the KEV highlight.
 // ABOUTME: Run from the checkout root: go run ./assets/capture/banner [-at SECONDS -out FILE] (-at freezes one moment, for review).
 
 package main
@@ -27,7 +27,7 @@ const (
 	paneScrollStop  = 6.8
 	kevHighlighted  = 7.4
 	kevHoldEnd      = 9.8
-	kevFadeEnd      = 10.3
+	kevFadeEnd      = 10.3008
 )
 
 func main() {
@@ -58,20 +58,14 @@ func readScreen(name string) ([][]cell, error) {
 	return rows, nil
 }
 
-// pct is a moment of the loop as a keyframe percentage.
-func pct(seconds float64) string {
-	return fmt.Sprintf("%.2f%%", 100*seconds/period)
-}
-
-// keyframes writes one @keyframes rule from moments and the declarations that hold at each.
-func keyframes(name string, steps ...any) string {
-	var b strings.Builder
-	b.WriteString("@keyframes " + name + "{")
-	for i := 0; i+1 < len(steps); i += 2 {
-		b.WriteString(pct(steps[i].(float64)) + "{" + steps[i+1].(string) + "}")
+// appendSteps adds the right edge of each equal time slice. The previous
+// value holds until that edge, matching the original terminal's steps().
+func appendSteps(frames []keyframe, start, end, from, step float64, count int) []keyframe {
+	for i := 1; i <= count; i++ {
+		second := start + (end-start)*float64(i)/float64(count)
+		frames = append(frames, keyframe{second, from + step*float64(i)})
 	}
-	b.WriteString("}")
-	return b.String()
+	return frames
 }
 
 func build(at float64, out string) error {
@@ -134,52 +128,56 @@ func build(at float64, out string) error {
 		"@media(prefers-color-scheme:light){.bg{fill:%s}.frame{stroke:#d9d0c0}.title{fill:#8a8070}}", defaults["dark"][1], defaults["light"][1])
 	fmt.Fprintf(&css, ".band{fill:%s}.name,.line{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;white-space:normal}"+
 		".name{fill:#f2ebe5;font-size:28px;font-weight:600}.line{fill:#a8a097;font-size:15px}", bandColor)
-	anim := func(class, name, timing string) {
-		fmt.Fprintf(&css, ".%s{animation:%s %.0fs %s infinite}", class, name, period, timing)
-	}
+	fmt.Fprintf(&css, ".kev{fill:%s}.hound-still{display:none}", iconColor)
+	// Keep the same pane and text. The static styles take precedence over SMIL.
+	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){.start,.typing,.closed{display:none}.pane{opacity:1!important;transform:translateY(%.0fpx)!important}.kev{opacity:.2!important}.hound-reaction{display:none}.hound-still{display:inline}}", -float64(holdOffset)*lineHeight)
 
-	// The session starts with the note and the band, then /bloodhounds is typed and the pane opens.
-	css.WriteString(".start{opacity:0}")
-	css.WriteString(keyframes("start", 0.0, "opacity:1", 0.95, "opacity:1", 1.0, "opacity:0", period, "opacity:0"))
-	anim("start", "start", "linear")
-	css.WriteString(".typing,.closed{transform-box:fill-box;transform-origin:100% 50%}")
-	// The cover spans the command and the cell after it, which the prompt bar fills, so each step reveals one cell.
-	css.WriteString(keyframes("typing", 0.0, "transform:scaleX(1)", 1.2, "transform:scaleX(1);animation-timing-function:steps("+fmt.Sprint(typed+1)+",end)", 2.3, "transform:scaleX(0)", period, "transform:scaleX(0)"))
-	anim("typing", "typing", "linear")
-	css.WriteString(keyframes("closed", 0.0, "opacity:1", 2.65, "opacity:1", 2.7, "opacity:0", period, "opacity:0"))
-	anim("closed", "closed", "linear")
+	// These times preserve the positions of the old rounded CSS keyframes.
+	const noteFadeStart, noteFadeEnd = .9504, 1.0
+	const typingStart, typingEnd = 1.2, 2.2992
+	const closedFadeStart, closedFadeEnd = 2.6496, 2.7008
+	const scrollResume, scrollEnd = 10.4, 12.6
+	startAttrs, startAnim := (scalarAnimation{attribute: "opacity", mode: "linear",
+		frames: []keyframe{{0, 1}, {noteFadeStart, 1}, {noteFadeEnd, 0}, {period, 0}}}).svg(at)
+	closedAttrs, closedAnim := (scalarAnimation{attribute: "opacity", mode: "linear",
+		frames: []keyframe{{0, 1}, {closedFadeStart, 1}, {closedFadeEnd, 0}, {period, 0}}}).svg(at)
+	paneAttrs, paneAnim := (scalarAnimation{attribute: "opacity", mode: "linear",
+		frames: []keyframe{{0, 0}, {noteFadeStart, 0}, {noteFadeEnd, 1}, {period, 1}}}).svg(at)
 
-	// The view scrolls a whole row at a time, as a terminal does, so no row is ever cut in half.
-	lineSteps := func(rows int) string { return fmt.Sprintf("animation-timing-function:steps(%d,end)", max(1, rows)) }
-	off := func(rows int) string { return fmt.Sprintf("transform:translateY(%.0fpx)", -float64(rows)*lineHeight) }
-	css.WriteString(keyframes("pane", 0.0, "opacity:0;"+off(0), 0.95, "opacity:0;"+off(0), 1.0, "opacity:1;"+off(0),
-		paneScrollStart, off(0)+";"+lineSteps(holdOffset), paneScrollStop, off(holdOffset), 10.4, off(holdOffset)+";"+lineSteps(endOffset-holdOffset), 12.6, off(endOffset), period, "opacity:1;"+off(endOffset)))
-	anim("pane", "pane", "linear")
+	// The cover reveals one cell per step, including the cell with the prompt bar.
+	cells := typed + 1
+	typingFrames := appendSteps([]keyframe{{0, 1}}, typingStart, typingEnd, 1, -1/float64(cells), cells)
+	typingFrames = append(typingFrames, keyframe{period, 0})
+	typingAttrs, typingAnim := (scalarAnimation{attribute: "transform", transform: "scale", mode: "discrete",
+		frames: typingFrames}).svg(at)
+
+	// Scroll one whole row at a time so no terminal row is cut in half.
+	holdY, endY := -float64(holdOffset)*lineHeight, -float64(endOffset)*lineHeight
+	scrollFrames := appendSteps([]keyframe{{0, 0}}, paneScrollStart, paneScrollStop, 0, -lineHeight, holdOffset)
+	scrollFrames = appendSteps(scrollFrames, scrollResume, scrollEnd, holdY, -lineHeight, endOffset-holdOffset)
+	scrollFrames = append(scrollFrames, keyframe{period, endY})
+	scrollAttrs, scrollAnim := (scalarAnimation{attribute: "transform", transform: "translate", mode: "discrete",
+		frames: scrollFrames}).svg(at)
 
 	// The highlight holds on the row with the advisory in KEV.
-	fmt.Fprintf(&css, ".kev{fill:%s;opacity:0}", iconColor)
-	css.WriteString(keyframes("kev", 0.0, "opacity:0", 7.0, "opacity:0", kevHighlighted, "opacity:.2", kevHoldEnd, "opacity:.2", kevFadeEnd, "opacity:0", period, "opacity:0"))
-	anim("kev", "kev", "ease-in-out")
+	kevAttrs, kevAnim := (scalarAnimation{attribute: "opacity", mode: "spline",
+		frames: []keyframe{{0, 0}, {7, 0}, {kevHighlighted, .2}, {kevHoldEnd, .2}, {kevFadeEnd, 0}, {period, 0}}}).svg(at)
 
-	const eyesOpen, eyesCovered = "fill-opacity:1", "fill-opacity:0"
-	css.WriteString(keyframes("hound-gaze", 0.0, eyesOpen, 4.03, eyesOpen, 4.35, eyesCovered,
-		10.38, eyesCovered, 10.85, eyesOpen, period, eyesOpen))
-	anim("hound-pupils", "hound-gaze", "ease-in-out")
-	css.WriteString(".hound-still{display:none}")
-
-	// Reduced motion uses the resting trace and holds the pane at the highlighted KEV row.
-	fmt.Fprintf(&css, "@media(prefers-reduced-motion:reduce){*{animation:none!important}.start,.closed{opacity:0}.typing{transform:scaleX(0)}.kev{opacity:.2}.pane{opacity:1;%s}.hound-reaction{display:none}.hound-still{display:inline}}", off(holdOffset))
-	if at >= 0 {
-		fmt.Fprintf(&css, "*{animation-delay:-%.2fs!important;animation-play-state:paused!important}", at)
-	}
+	// The lids hide the pupils as the head pitches down and reveal them on the way back up.
+	gaze := scalarAnimation{attribute: "fill-opacity", mode: "spline",
+		frames: []keyframe{{0, 1}, {4.0304, 1}, {4.3504, 0}, {10.3808, 0}, {10.8496, 1}, {period, 1}}}
 
 	// Inside the pane's group, so they scroll with it: the KEV row's highlight under the text, then the covers that
 	// hide what is not typed or open yet.
 	row := func(r int) float64 { return textTop + float64(r)*lineHeight }
-	highlight := fmt.Sprintf(`<rect class="kev" x="%.1f" y="%.1f" width="%.1f" height="%.0f" rx="3"/>`, pad+3*cellWidth-4, row(kevRow)+1, 114*cellWidth+8, lineHeight)
-	covers := fmt.Sprintf(`<rect class="bg typing" x="%.1f" y="%.1f" width="%.1f" height="%.0f"/><rect class="bg closed" x="9.5" y="%.1f" width="%.0f" height="%.0f"/>`,
-		pad+float64(promptCol+2)*cellWidth, row(promptRow), float64(typed+1)*cellWidth+0.5, lineHeight,
-		row(promptRow+1), width-19, float64(len(paneDark))*lineHeight)
+	highlight := fmt.Sprintf(`<rect class="kev" x="%.1f" y="%.1f" width="%.1f" height="%.0f" rx="3"%s>%s</rect>`,
+		pad+3*cellWidth-4, row(kevRow)+1, 114*cellWidth+8, lineHeight, kevAttrs, kevAnim)
+	coverX := pad + float64(promptCol+2)*cellWidth
+	coverWidth := float64(cells)*cellWidth + 0.5
+	// Put the rectangle's right edge at the origin so scaling keeps it fixed.
+	covers := fmt.Sprintf(`<g transform="translate(%.1f 0)"><rect class="bg typing" x="%.1f" y="%.1f" width="%.1f" height="%.0f"%s>%s</rect></g><rect class="bg closed" x="9.5" y="%.1f" width="%.0f" height="%.0f"%s>%s</rect>`,
+		coverX+coverWidth, -coverWidth, row(promptRow), coverWidth, lineHeight, typingAttrs, typingAnim,
+		row(promptRow+1), width-19, float64(len(paneDark))*lineHeight, closedAttrs, closedAnim)
 
 	var svg strings.Builder
 	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f" role="img" aria-labelledby="title desc">`, width, height, width, height)
@@ -190,7 +188,7 @@ func build(at float64, out string) error {
 	fmt.Fprintf(&svg, `<rect class="bg" width="%.0f" height="%.0f" rx="12"/>`, width, height)
 	// The top band: the icon's dark in both themes, with the hound, the name and what it does.
 	fmt.Fprintf(&svg, `<rect class="band" width="%.0f" height="%.0f" rx="12"/><rect class="band" y="%.0f" width="%.0f" height="12"/>`, width, band, band-12, width)
-	svg.WriteString(houndSVG(hd, iconX, iconY, icon/1024, at))
+	svg.WriteString(houndSVG(hd, iconX, iconY, icon/1024, at, gaze))
 	textX := iconX + icon + 22
 	fmt.Fprintf(&svg, `<text class="name" x="%.0f" y="%.0f">claude-bloodhounds</text>`, textX, band/2-4)
 	fmt.Fprintf(&svg, `<text class="line" x="%.0f" y="%.0f">Finds the weak spots in your Mac's security, inside Claude Code.</text>`, textX, band/2+22)
@@ -201,7 +199,8 @@ func build(at float64, out string) error {
 		fmt.Fprintf(&svg, `<circle cx="%.0f" cy="%.0f" r="6" fill="%s"/>`, 30+20*float64(i), termTop+titleBar/2, c)
 	}
 	fmt.Fprintf(&svg, `<text class="title" x="%.0f" y="%.0f" text-anchor="middle">claude — example data</text>`, width/2, termTop+titleBar/2+4.5)
-	fmt.Fprintf(&svg, `<g clip-path="url(#view)"><g class="start">%s</g><g class="pane">%s%s%s</g></g>`, start, highlight, pane, covers)
+	fmt.Fprintf(&svg, `<g clip-path="url(#view)"><g class="start"%s>%s%s</g><g class="pane"%s%s>%s%s%s%s%s</g></g>`,
+		startAttrs, startAnim, start, paneAttrs, scrollAttrs, paneAnim, scrollAnim, highlight, pane, covers)
 	svg.WriteString("</svg>\n")
 	return os.WriteFile(out, []byte(svg.String()), 0o644)
 }
