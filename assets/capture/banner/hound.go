@@ -64,7 +64,13 @@ func pathData(points []point) string {
 		if i == 0 {
 			fmt.Fprintf(&b, "M%d %dl", x, y)
 		} else {
-			fmt.Fprintf(&b, " %d %d", x-prevX, y-prevY)
+			// A minus sign also separates adjacent SVG coordinates.
+			for _, delta := range [...]int{x - prevX, y - prevY} {
+				if delta >= 0 {
+					b.WriteByte(' ')
+				}
+				fmt.Fprint(&b, delta)
+			}
 		}
 		prevX, prevY = x, y
 	}
@@ -80,19 +86,21 @@ func houndSVG(hd hound, x, y, scale, at float64) string {
 		fmt.Fprintf(&b, `<path d="%s"/>`, pathData(pupil.Points))
 	}
 	b.WriteString(`</g><g class="hound-reaction">`)
-	facePath(&b, hd.head.Points, at, "hound-muzzle-tremor", func(_ int, p point, pose facePose) point {
+	growling := facePoses(true)
+	facePath(&b, hd.head.Points, at, growling, func(_ int, p point, pose facePose) point {
 		return headPoint(p, pose)
 	})
-	facePath(&b, hd.chin.Points, at, "hound-jaw-tremor", func(i int, p point, pose facePose) point {
+	facePath(&b, hd.chin.Points, at, growling, func(i int, p point, pose facePose) point {
 		target := growlJaw[i]
 		p.X += (target.X - p.X) * pose.frown
 		p.Y += (target.Y-p.Y)*pose.frown + 4*pose.lift + .72*pose.rumble
 		return p
 	})
 	b.WriteString(`<g class="hound-pupils">`)
+	steady := facePoses(false)
 	for _, pupil := range hd.pupils {
 		cx, cy := (pupil.MinX+pupil.MaxX)/2, (pupil.MinY+pupil.MaxY)/2
-		facePath(&b, pupil.Points, at, "", func(_ int, p point, pose facePose) point {
+		facePath(&b, pupil.Points, at, steady, func(_ int, p point, pose facePose) point {
 			p.X = cx + (p.X-cx)*(1-.24*pose.gaze)
 			p.Y = cy + (p.Y-cy)*(1-.50*pose.gaze) + 16*pose.gaze
 			return p

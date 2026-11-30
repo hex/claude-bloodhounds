@@ -12,7 +12,7 @@ import (
 const (
 	fullPitch    = 23.0 // degrees
 	tremorPeriod = .2
-	tremorCycles = (kevHoldEnd - kevHighlighted) / tremorPeriod
+	tremorCycles = int((kevHoldEnd - kevHighlighted) / tremorPeriod)
 	fullRumble   = 9.0
 )
 
@@ -21,42 +21,36 @@ type facePose struct {
 	pitch, gaze, frown, lift, rumble float64
 }
 
-var facePoses = []facePose{
-	{second: 0},
-	{second: paneScrollStart},
-	{second: 5.2, pitch: fullPitch, gaze: 1},
-	{second: paneScrollStop, pitch: fullPitch, gaze: 1},
-	growlPose(kevHighlighted, 0),
-	growlPose(kevHoldEnd, 0),
-	{second: 10.85},
-	{second: period},
+func facePoses(tremble bool) []facePose {
+	poses := []facePose{
+		{second: 0},
+		{second: paneScrollStart},
+		{second: 5.2, pitch: fullPitch, gaze: 1},
+		{second: paneScrollStop, pitch: fullPitch, gaze: 1},
+		growlPose(kevHighlighted, 0),
+	}
+	if tremble {
+		for cycle := range tremorCycles {
+			start := kevHighlighted + float64(cycle)*tremorPeriod
+			up, down := fullRumble, fullRumble
+			switch cycle {
+			case 0:
+				up, down = .12*fullRumble, .75*fullRumble
+			case tremorCycles - 1:
+				up, down = .75*fullRumble, .12*fullRumble
+			}
+			poses = append(poses, growlPose(start+.05, -up), growlPose(start+.15, down))
+			// Keep the neutral keyframes on either side of the steady tremor.
+			if cycle == 0 || cycle == tremorCycles-2 {
+				poses = append(poses, growlPose(start+tremorPeriod, 0))
+			}
+		}
+	}
+	return append(poses, growlPose(kevHoldEnd, 0), facePose{second: 10.85}, facePose{second: period})
 }
 
 func growlPose(second, rumble float64) facePose {
 	return facePose{second: second, pitch: fullPitch, gaze: 1, frown: 1, lift: 1, rumble: rumble}
-}
-
-type tremorPhase struct {
-	name          string
-	begin, cycles float64
-	poses         []facePose
-}
-
-func tremorCycle(up, down float64) []facePose {
-	return []facePose{
-		growlPose(0, 0),
-		growlPose(.05, -fullRumble*up),
-		growlPose(.15, fullRumble*down),
-		growlPose(tremorPeriod, 0),
-	}
-}
-
-// The first and last cycles taper the amplitude. Each phase starts and
-// ends on the held growl, so the three animations share their handover pose.
-var tremorPhases = []tremorPhase{
-	{name: "in", begin: kevHighlighted, cycles: 1, poses: tremorCycle(.12, .75)},
-	{name: "steady", begin: kevHighlighted + tremorPeriod, cycles: tremorCycles - 2, poses: tremorCycle(1, 1)},
-	{name: "out", begin: kevHoldEnd - tremorPeriod, cycles: 1, poses: tremorCycle(.75, .12)},
 }
 
 // smooth ramps between zero and one with flat ends. The SVG key spline uses
@@ -143,7 +137,7 @@ func pitchedPoint(p point, pitch float64) point {
 	return point{centerX + x*scale, axisY + turnedY*scale}
 }
 
-func facePath(b *strings.Builder, shape []point, at float64, tremorID string, move func(int, point, facePose) point) {
+func facePath(b *strings.Builder, shape []point, at float64, poses []facePose, move func(int, point, facePose) point) {
 	pathAt := func(pose facePose) string {
 		points := make([]point, len(shape))
 		for i, p := range shape {
@@ -152,44 +146,20 @@ func facePath(b *strings.Builder, shape []point, at float64, tremorID string, mo
 		return pathData(points)
 	}
 	if at >= 0 {
-		second := math.Mod(at, period)
-		pose := poseAt(facePoses, second)
-		if tremorID != "" {
-			for _, phase := range tremorPhases {
-				elapsed := second - phase.begin
-				if elapsed >= 0 && elapsed < phase.cycles*tremorPeriod {
-					pose = poseAt(phase.poses, math.Mod(elapsed, tremorPeriod))
-					break
-				}
-			}
-		}
-		fmt.Fprintf(b, `<path d="%s"/>`, pathAt(pose))
+		fmt.Fprintf(b, `<path d="%s"/>`, pathAt(poseAt(poses, math.Mod(at, period))))
 		return
 	}
 
-	fmt.Fprintf(b, `<path d="%s">`, pathData(shape))
-	writeMorph(b, facePoses, period, `repeatCount="indefinite"`, pathAt)
-	if tremorID != "" {
-		for _, phase := range tremorPhases {
-			id := tremorID + "-" + phase.name
-			// Each phase restarts at the same point of the next banner loop.
-			timing := fmt.Sprintf(`id="%s" begin="%.2fs;%s.end+%.2fs" repeatCount="%.0f"`,
-				id, phase.begin, id, period-phase.cycles*tremorPeriod, phase.cycles)
-			writeMorph(b, phase.poses, tremorPeriod, timing, pathAt)
-		}
-	}
-	b.WriteString(`</path>`)
-}
-
-func writeMorph(b *strings.Builder, poses []facePose, duration float64, timing string, pathAt func(facePose) string) {
+	// Keep one morph active for the whole loop. WebKit can show the static
+	// path for a frame when a shorter morph on the same path ends.
 	times := make([]string, 0, len(poses))
 	paths := make([]string, 0, len(poses))
 	for _, pose := range poses {
-		times = append(times, fmt.Sprintf("%.6f", pose.second/duration))
+		times = append(times, fmt.Sprintf("%.6f", pose.second/period))
 		paths = append(paths, pathAt(pose))
 	}
 	const spline = ".333333 0 .666667 1"
 	splines := strings.Repeat(spline+";", len(poses)-2) + spline
-	fmt.Fprintf(b, `<animate attributeName="d" dur="%gs" %s calcMode="spline" keyTimes="%s" keySplines="%s" values="%s"/>`,
-		duration, timing, strings.Join(times, ";"), splines, strings.Join(paths, ";"))
+	fmt.Fprintf(b, `<path d="%s"><animate attributeName="d" dur="%gs" repeatCount="indefinite" calcMode="spline" keyTimes="%s" keySplines="%s" values="%s"/></path>`,
+		paths[0], period, strings.Join(times, ";"), splines, strings.Join(paths, ";"))
 }
