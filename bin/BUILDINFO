@@ -1,8 +1,8 @@
-Commit: 06f052eadb4c400c81bfa4894f47f54f632d42a0
+Commit: 2ca28f65e05290684e1a48eab68e16a01e9eb026
 Go: go1.27.3
-Clang: Apple clang version 21.0.0 (clang-2100.3.34.2)
-Xcode: 27.0 (27A266a)
-macOS SDK: 27.0
+Clang: Apple clang version 21.0.0 (clang-2100.4.1.1)
+Xcode: 27.2 (27B52)
+macOS SDK: 27.2
 GOTOOLCHAIN=local
 GOPROXY=off
 GOENV=off

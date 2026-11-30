@@ -4,6 +4,17 @@ Notable changes to claude-bloodhounds, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow
 `YYYY.M.BUILD`, and `BUILD` resets each month.
 
+## 2026.11.3
+
+The plugin itself is the same as 2026.11.2: this release adds a README banner and an end-to-end test, and splits the README.
+
+### Added
+- An animated banner at the top of the README, `assets/banner.svg`: Claude Code opens the bloodhounds pane on a made-up Mac, scrolls to a Homebrew advisory in the KEV catalog, and the hound turns its head down to it and growls. `assets/capture/` builds it from real captures of the plugin over a made-up data folder, and `go run ./assets/capture/banner` writes the same file every time. A test fails if the banner or the captures hold an IP address, a host name, a home path, an email or a word from your name, user name or host.
+- An end-to-end test, `e2e/` behind the `e2e` build tag: two real scans with a built binary, then ten `status` runs that each finish under 300 ms. `TESTING.md` says how to run it, also on an Intel Mac.
+
+### Changed
+- The README covers what the plugin does, installing it, the first run and uninstalling it. Everything else it said moved to `docs/REFERENCE.md`, and its example band shows made-up data.
+
 ## 2026.11.2
 
 `bloodhounds` rewritten in Go. The hooks, skills and band run the binary at `bin/bloodhounds`, which in the repo stays the Python launcher until the release build puts the Go binary there. The Go build writes the same files and prints the same output as the Python version, apart from the changes below.
