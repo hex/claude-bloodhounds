@@ -1,0 +1,4 @@
+[38;2;153;153;153m  ⎿  SessionStart:startup says: claude-bloodhounds: 5 new findings (1 critical, 2 high, 1 medium, 1 info); 2 new KEV [39m
+     [38;2;153;153;153mentries (2 possible matches). Run /claude-bloodhounds:brief.[39m
+                                                                                                                    [38;2;153;153;153m[-][39m
+[1m[38;2;255;107;128m◉ bloodhounds[0m [38;2;80;80;80m│[39m [1m1[38;2;255;107;128m critical[0m[38;2;153;153;153m · [1m[39m2[0m[38;2;255;107;128m high[38;2;153;153;153m · [1m[39m1[0m[38;2;255;193;7m medium[38;2;153;153;153m · [1m[39m1[0m[38;2;153;153;153m info open[1m[39m · 5 new[3m · 2 new KE…[0m [38;2;177;185;249m[ Brief ][39m [38;2;177;185;249m[ Details ][39m  [38;2;177;185;249m[ Dismiss ][39m
