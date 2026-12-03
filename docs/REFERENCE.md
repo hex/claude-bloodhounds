@@ -146,10 +146,13 @@ for the CVE id's record, then for the Bitnami record its aliases list as `BIT-<n
 where the name is the formula's without its tap and `@` version (for `openjdk`, also `java` and
 `jre`). It asks about 30 CVE ids a scan at most, stops asking after a request that gets no answer,
 and gives up after 60 s. It keeps each record in `osv.json` and asks again after 20 h; when a request
-gets no answer or a server error it uses the kept record, and the report's Coverage and every verdict
-that record gives, in the report, the brief and the pane, state its age. Any other answer, such as a
-404 or a Bitnami record that no longer lists the CVE id, sets the kept record aside: the check is
-unverified and `osv.json` drops that record. When `osv.json` is malformed, the next scan that looks up
+fails it uses the kept record, and the report's Coverage and every verdict that record gives, in the
+report, the brief and the pane, state its age. A request fails when it gets no answer or an HTTP error
+other than 404, or when its answer is not JSON, is over 1 MiB, or holds a record under another id or in
+a form the check can't read. Only a definite answer about the record sets the kept record aside: a 404
+on a Bitnami id, or a Bitnami record that no longer lists the CVE id. The check is then unverified and
+`osv.json` drops that record. A 404 on a CVE id means OSV has no record of it. A record OSV sends
+replaces the kept one, even one that no longer counts, such as a withdrawn record. When `osv.json` is malformed, the next scan that looks up
 OSV asks again for every record, says in the report's Coverage why the file was malformed, and
 rewrites it.
 

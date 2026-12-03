@@ -288,7 +288,7 @@ func TestOnlyThe30FirstCVEsAreLookedUp(t *testing.T) {
 	}
 }
 
-func TestOnlyNoAnswerOrAServerErrorLetsAnOldCachedRecordStandIn(t *testing.T) {
+func TestAnOldCachedRecordStandsInForAnyFailedFetchButNotForADefiniteAnswer(t *testing.T) {
 	at := formatTime(scanTime.Add(-30 * time.Hour))
 	cache := map[string]any{
 		"CVE-2026-132825": map[string]any{"fetched_at": at, "record": cveRecord("CVE-2026-132825", "BIT-ruby-2026-132825")},
@@ -299,29 +299,54 @@ func TestOnlyNoAnswerOrAServerErrorLetsAnOldCachedRecordStandIn(t *testing.T) {
 		Affected: []OSVAffected{{Package: OSVPackage{Ecosystem: "Bitnami", Name: "ruby"}, Ranges: []OSVRange{{Type: "SEMVER",
 			Events: []map[string]string{{"introduced": "0"}, {"fixed": "4.0.10"}}}}}}}
 	otherCVE := encoded(t, bitnamiRecord("BIT-ruby-2026-132825", "CVE-2026-999", "ruby", map[string]any{"introduced": "0"}))
-	wrongID := encoded(t, cveRecord("CVE-2026-999", "BIT-ruby-2026-132825"))
+	withdrawn := bitnamiRecord("BIT-ruby-2026-132825", "CVE-2026-132825", "ruby", map[string]any{"introduced": "0"})
+	withdrawn["withdrawn"] = "2026-11-19T00:00:00Z"
+	withdrawnRuby := &OSVRecord{ID: "BIT-ruby-2026-132825", Aliases: []string{"CVE-2026-132825"},
+		Withdrawn: "2026-11-19T00:00:00Z", Affected: []OSVAffected{{Package: OSVPackage{Ecosystem: "Bitnami", Name: "ruby"},
+			Ranges: []OSVRange{{Type: "SEMVER", Events: []map[string]string{{"introduced": "0"}}}}}}}
+	wrongBitnamiID := encoded(t, bitnamiRecord("BIT-ruby-2026-999", "CVE-2026-132825", "ruby", map[string]any{"introduced": "0"}))
+	wrongCVEID := encoded(t, cveRecord("CVE-2026-999", "BIT-ruby-2026-132825"))
+	oversized := strings.Repeat(" ", 1<<20) + "{}"
+	misshapen := `{"id": "BIT-ruby-2026-132825", "affected": {}}`
+	// A failed fetch of either id stands the cached record in, with its age, and keeps it in osv.json. A fetch of the
+	// CVE id that fails leaves the Bitnami id to its own fetch, which succeeds unless OSV gave no answer at all.
+	standsIn := func(record *OSVRecord) OSVResult { return OSVResult{Outcome: OSVFound, Record: record, StandIn: &at} }
+	setAside := OSVResult{Outcome: OSVUnavailable}
 	cases := []struct {
-		name    string
-		id      string
-		status  int
-		body    string
-		down    bool
-		outcome string
-		record  *OSVRecord
-		state   string
+		name   string
+		id     string
+		status int
+		body   string
+		down   bool
+		want   OSVResult
+		state  string
+		kept   bool
 	}{
-		{"the Bitnami id answers 404", "BIT-ruby-2026-132825", 404, "", false, OSVUnavailable, nil, Unavailable},
-		{"the Bitnami record no longer lists the CVE", "BIT-ruby-2026-132825", 200, otherCVE, false, OSVUnavailable, nil,
-			Unavailable},
-		{"the Bitnami id answers 403", "BIT-ruby-2026-132825", 403, "", false, OSVUnavailable, nil, Unavailable},
-		{"the Bitnami id answers invalid JSON", "BIT-ruby-2026-132825", 200, "{", false, OSVUnavailable, nil, Unavailable},
-		{"the Bitnami id answers 500", "BIT-ruby-2026-132825", 500, "busy", false, OSVFound, cachedRuby, Stale},
-		{"the Bitnami id gets no answer", "BIT-ruby-2026-132825", 200, "", true, OSVFound, cachedRuby, Stale},
-		{"the CVE id answers 404", "CVE-2026-132825", 404, "", false, OSVNoRecord, nil, Fresh},
-		{"the CVE id answers another id", "CVE-2026-132825", 200, wrongID, false, OSVUnavailable, nil, Unavailable},
-		{"the CVE id answers invalid JSON", "CVE-2026-132825", 200, "{", false, OSVUnavailable, nil, Unavailable},
-		{"the CVE id answers 500", "CVE-2026-132825", 500, "busy", false, OSVFound, rubyRecord, Stale},
-		{"the CVE id gets no answer", "CVE-2026-132825", 200, "", true, OSVFound, cachedRuby, Stale},
+		{"the Bitnami id answers 404", "BIT-ruby-2026-132825", 404, "", false, setAside, Unavailable, false},
+		{"the Bitnami record no longer lists the CVE", "BIT-ruby-2026-132825", 200, otherCVE, false, setAside, Unavailable,
+			false},
+		{"the Bitnami record is withdrawn", "BIT-ruby-2026-132825", 200, encoded(t, withdrawn), false,
+			OSVResult{Outcome: OSVFound, Record: withdrawnRuby}, Fresh, true},
+		{"the Bitnami id answers 400", "BIT-ruby-2026-132825", 400, "", false, standsIn(cachedRuby), Stale, true},
+		{"the Bitnami id answers 403", "BIT-ruby-2026-132825", 403, "", false, standsIn(cachedRuby), Stale, true},
+		{"the Bitnami id answers 429", "BIT-ruby-2026-132825", 429, "", false, standsIn(cachedRuby), Stale, true},
+		{"the Bitnami id answers 500", "BIT-ruby-2026-132825", 500, "busy", false, standsIn(cachedRuby), Stale, true},
+		{"the Bitnami id answers invalid JSON", "BIT-ruby-2026-132825", 200, "{", false, standsIn(cachedRuby), Stale, true},
+		{"the Bitnami id answers over 1 MiB", "BIT-ruby-2026-132825", 200, oversized, false, standsIn(cachedRuby), Stale,
+			true},
+		{"the Bitnami id answers another id", "BIT-ruby-2026-132825", 200, wrongBitnamiID, false, standsIn(cachedRuby),
+			Stale, true},
+		{"the Bitnami id answers a record of the wrong shape", "BIT-ruby-2026-132825", 200, misshapen, false,
+			standsIn(cachedRuby), Stale, true},
+		{"the Bitnami id gets no answer", "BIT-ruby-2026-132825", 200, "", true, standsIn(cachedRuby), Stale, true},
+		{"the CVE id answers 404", "CVE-2026-132825", 404, "", false, OSVResult{Outcome: OSVNoRecord}, Fresh, false},
+		{"the CVE record no longer lists the Bitnami id", "CVE-2026-132825", 200, encoded(t, cveRecord("CVE-2026-132825")),
+			false, OSVResult{Outcome: OSVNoRecord}, Fresh, true},
+		{"the CVE id answers 429", "CVE-2026-132825", 429, "", false, standsIn(rubyRecord), Stale, true},
+		{"the CVE id answers 500", "CVE-2026-132825", 500, "busy", false, standsIn(rubyRecord), Stale, true},
+		{"the CVE id answers invalid JSON", "CVE-2026-132825", 200, "{", false, standsIn(rubyRecord), Stale, true},
+		{"the CVE id answers another id", "CVE-2026-132825", 200, wrongCVEID, false, standsIn(rubyRecord), Stale, true},
+		{"the CVE id gets no answer", "CVE-2026-132825", 200, "", true, standsIn(cachedRuby), Stale, true},
 	}
 	for _, c := range cases {
 		data, server := t.TempDir(), rubyServer(t)
@@ -337,17 +362,12 @@ func TestOnlyNoAnswerOrAServerErrorLetsAnOldCachedRecordStandIn(t *testing.T) {
 			server.endpoints())
 
 		got := osv.Results[OSVKey{"CVE-2026-132825", "ruby"}]
-		var standIn *string
-		if c.outcome == OSVFound {
-			standIn = &at
-		}
-		want := OSVResult{Outcome: c.outcome, Record: c.record, StandIn: standIn}
-		if err != nil || osv.State() != c.state || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: LookupOSV = %s, %+v, %v; want %s, %+v", c.name, osv.State(), got, err, c.state, want)
+		if err != nil || osv.State() != c.state || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: LookupOSV = %s, %+v, %v; want %s, %+v", c.name, osv.State(), got, err, c.state, c.want)
 		}
 		records := jsonFile(t, filepath.Join(data, "osv.json")).(map[string]any)["records"].(map[string]any)
-		if _, kept := records[c.id]; kept != (c.outcome == OSVFound) {
-			t.Errorf("%s: osv.json keeps %s: %v, want %v", c.name, c.id, kept, c.outcome == OSVFound)
+		if _, kept := records[c.id]; kept != c.kept {
+			t.Errorf("%s: osv.json keeps %s: %v, want %v", c.name, c.id, kept, c.kept)
 		}
 	}
 }

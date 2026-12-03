@@ -39,7 +39,8 @@ const (
 	OSVFound = "found"
 	// OSVNoRecord is OSV knowing no such record: the CVE is unknown to it, or its aliases name no Bitnami id for the package.
 	OSVNoRecord = "no-record"
-	// OSVUnavailable is a lookup that failed, or whose answer OSV refused, with no cached record standing in.
+	// OSVUnavailable is a lookup that failed with no cached record standing in, or that OSV answered with HTTP 404 on a
+	// Bitnami id or a Bitnami record that no longer lists the CVE.
 	OSVUnavailable = "unavailable"
 	// OSVOverLimit is a CVE past the first OSVMaxCVEs of the scan, never looked up.
 	OSVOverLimit = "over-limit"
@@ -284,8 +285,10 @@ func readOSVCache(dataDir string, now time.Time) (map[string]osvEntry, string, e
 // LookupOSV looks up each CVE id for its package names, the first OSVMaxCVEs of them, within one 60 s deadline. A CVE's
 // record names the Bitnami ids among its aliases; only the id BIT-<name>-<the CVE's year and number> is fetched, and only
 // for a name that may go into a URL. A record is used from osv.json while it is younger than 20 hours, and an older one
-// only when its fetch gets no answer or a server error: any other answer sets it aside. A failure to connect ends every
-// lookup after it. osv.json keeps the records this scan used.
+// when its fetch fails: no answer, an HTTP error, or an answer the check cannot read. Only a definite answer about the
+// record sets it aside: HTTP 404 on that id, or a fetched record that no longer lists the CVE (a fetched record that no
+// longer counts, such as a withdrawn one, replaces it). A failure to connect ends every lookup after it. osv.json keeps
+// the records this scan used.
 func LookupOSV(dataDir string, lookups []OSVLookup, now time.Time, endpoints Endpoints) (OSV, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), osvDeadline)
 	defer cancel()
@@ -306,8 +309,8 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 	var staleSince *osvEntry
 	unreached := false
 	// get is the record id, which must list lists when that is not empty, as fresh from the cache, fetched, or stale from
-	// the cache when the fetch gets no answer or a server error, with that stale entry; or why there is none. Any other
-	// answer OSV gives, such as 404 or a record that no longer lists lists, sets the cached record aside.
+	// the cache when the fetch fails, with that stale entry; or why there is none. A definite answer about the record, a
+	// 404 on id or a fetched record that does not list lists, sets the cached record aside.
 	get := func(id, lists string) (*OSVRecord, string, *osvEntry, error) {
 		listing := func(record *OSVRecord) bool { return lists == "" || slices.Contains(record.Aliases, lists) }
 		entry, cached := cache[id]
@@ -317,12 +320,15 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			return entry.Record, OSVFound, nil, nil
 		}
 		if !unreached {
-			record, err := fetchOSV(ctx, endpoints, id, lists)
+			record, err := fetchOSV(ctx, endpoints, id)
 			var failed *feedError
 			switch {
-			case err == nil:
+			case err == nil && listing(record):
 				used[id] = osvEntry{FetchedAt: formatTime(now), Record: record, fetched: now}
 				return record, OSVFound, nil, nil
+			case err == nil:
+				failures = append(failures, fmt.Sprintf("OSV's record %s does not list %s", id, lists))
+				return nil, OSVUnavailable, nil, nil
 			case !errors.As(err, &failed):
 				return nil, "", nil, err
 			case failed.status == 404 && lists == "":
@@ -330,7 +336,7 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			}
 			unreached = failed.unreached
 			failures = append(failures, failed.message)
-			if !failed.unreached && failed.status < 500 {
+			if failed.status == 404 {
 				return nil, OSVUnavailable, nil, nil
 			}
 		}
@@ -424,19 +430,11 @@ func oldestFetch(used map[string]osvEntry, now time.Time) string {
 	return formatTime(oldest)
 }
 
-// fetchOSV fetches the record id, which must come back under that id and, when lists is not empty, list it among its
-// aliases or upstream ids.
-func fetchOSV(ctx context.Context, endpoints Endpoints, id, lists string) (*OSVRecord, error) {
+// fetchOSV fetches the record id, which must come back under that id.
+func fetchOSV(ctx context.Context, endpoints Endpoints, id string) (*OSVRecord, error) {
 	doc, err := fetchJSONContext(ctx, endpoints.Client, endpoints.OSV+url.PathEscape(id), osvLimit)
 	if err != nil {
 		return nil, err
 	}
-	record, err := parseOSVRecord(doc, id, fmt.Sprintf("OSV answered %s with a record of another id", id))
-	if err != nil {
-		return nil, err
-	}
-	if lists != "" && !slices.Contains(record.Aliases, lists) {
-		return nil, refused("OSV's record %s does not list %s", id, lists)
-	}
-	return record, nil
+	return parseOSVRecord(doc, id, fmt.Sprintf("OSV answered %s with a record of another id", id))
 }
