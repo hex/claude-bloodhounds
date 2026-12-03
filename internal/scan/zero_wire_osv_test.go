@@ -234,6 +234,36 @@ func TestACarriedFindingBesideAnAdvisoryPromisesNoMoreOfTheUpgradeThanTheAdvisor
 	}
 }
 
+// An advisory brew vulns did not recheck this run is carried, and still caps the upgrade of a carried zero-wire finding.
+func TestACarriedAdvisoryStillCapsTheUpgradeOfACarriedFinding(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [{"name": "node", ` +
+		`"installed_versions": ["26.12.0"], "current_version": "26.12.1", "pinned": false}], "casks": []}`})
+	c.scan(now)
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
+		fakemac.Formula("node", "26.12.0", fakemac.Vuln("CVE-2026-140001", "HIGH", "26.12.2"))}})
+	c.scan(now.Add(time.Hour))
+	c.mac.Respond("brew", "vulns --json", fakemac.Response{Err: "Error: OSV is unreachable", Code: 1})
+
+	doc := c.scan(now.Add(2 * time.Hour))
+
+	if vulns := c.snapshot()["brew"].(map[string]any)["vulns"]; vulns != nil {
+		t.Fatalf("brew.vulns = %v, want it unread", vulns)
+	}
+	advisory := c.finding(doc, "brew-vuln:node:CVE-2026-140001")
+	if advisory.CarriedFrom == nil || text(advisory.Formula.Upgrade) != "short-of-fix" {
+		t.Errorf("advisory = carried from %q, upgrade %s; want carried, short-of-fix", text(advisory.CarriedFrom),
+			text(advisory.Formula.Upgrade))
+	}
+	found := c.finding(doc, nodeFingerprint)
+	fix := "brew upgrade node (26.12.0 to 26.12.1): not fixed by the upgrade"
+	if found.CarriedFrom == nil || found.Fix != fix || text(found.Formula.Upgrade) != "short-of-fix" {
+		t.Errorf("zero-wire finding = carried from %q, %q, %s; want carried, %q, short-of-fix", text(found.CarriedFrom),
+			found.Fix, text(found.Formula.Upgrade), fix)
+	}
+}
+
 func TestACarriedFindingWhoseVersionChangedOffersNoUpgrade(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)

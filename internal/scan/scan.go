@@ -70,8 +70,9 @@ func Run(dataDir string, sources collect.Sources, now time.Time, endpoints feeds
 
 // loadPrevious reads the last scan's findings.json, or nil when there is none. A file that is not JSON, is of another
 // schema, has no snapshot_taken_at, or holds findings this scan cannot read (a field of the wrong type, an unknown
-// severity, an advisory or Zero Wire finding with no formula, a zero-wire: fingerprint on a finding of another kind, no
-// status) is a *store.DataError, before the scan collects anything.
+// severity, an advisory or Zero Wire finding with no formula, a Zero Wire finding whose cves is not one CVE id, a
+// zero-wire: fingerprint on a finding of another kind, no status) is a *store.DataError, before the scan collects
+// anything.
 func loadPrevious(path string) (*analyze.Previous, error) {
 	state, err := store.ReadState(path)
 	if state == nil || err != nil {
@@ -105,6 +106,10 @@ func loadPrevious(path string) (*analyze.Previous, error) {
 		if old.Kind == "zero-wire" && old.Formula == nil {
 			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds the Zero Wire finding %s with no formula",
 				path, old.Fingerprint)}
+		}
+		if old.Kind == "zero-wire" && len(old.CVEs) != 1 {
+			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds the Zero Wire finding %s with %d ids in cves, "+
+				"not one CVE id", path, old.Fingerprint, len(old.CVEs))}
 		}
 		// A finding that is null in the file has no fields, so it reads as one with no status.
 		entry, _ := rawFindings[i].(map[string]any)

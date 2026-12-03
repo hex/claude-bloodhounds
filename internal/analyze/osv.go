@@ -372,37 +372,35 @@ func boundText(b *bound) *string {
 	return &text
 }
 
-// upgradeJudge labels the upgrade on offer for a scan's zero-wire findings: results and now are the scan's OSV lookups
-// and time, and advisories are its findings so far, among them the brew vulns advisories it found or carried.
-type upgradeJudge struct {
-	results    map[feeds.OSVKey]feeds.OSVResult
-	now        time.Time
-	advisories []Finding
-}
+// upgradeJudge is the upgrade key for upgrading formula to target against cve, for a scan's zero-wire findings.
+// newUpgradeJudge is the only way to make one, so none goes without the scan's advisories.
+type upgradeJudge func(formula, cve, target string) string
 
-// reach is the upgrade key for upgrading formula to target against cve: what a check of target would say with the
-// scan's OSV results, and never more than an open brew vulns advisory of the formula for cve says of the same upgrade.
-// Fixed reaches the fix and affected falls short. Unverified, for any reason or because the scan did not look the CVE
-// up, leaves the fix unverified.
-func (j upgradeJudge) reach(formula, cve, target string) string {
-	key := j.checked(formula, cve, target)
-	for _, item := range j.advisories {
-		if item.Kind == "brew-vuln" && namesFormula(item.Formula.Name, formula) && slices.Contains(item.CVEs, cve) &&
-			item.Formula.Upgrade != nil && promise(*item.Formula.Upgrade) < promise(key) {
-			key = *item.Formula.Upgrade
+// newUpgradeJudge judges an upgrade by what a check of target would say with results and now, the scan's OSV lookups
+// and time, and never more than an open brew vulns advisory of the formula for cve among advisories, the scan's findings
+// so far, says of the same upgrade. Fixed reaches the fix and affected falls short. Unverified, for any reason or because
+// the scan did not look the CVE up, leaves the fix unverified.
+func newUpgradeJudge(results map[feeds.OSVKey]feeds.OSVResult, now time.Time, advisories []Finding) upgradeJudge {
+	return func(formula, cve, target string) string {
+		key := checkedReach(results, now, formula, cve, target)
+		for _, item := range advisories {
+			if item.Kind == "brew-vuln" && namesFormula(item.Formula.Name, formula) && slices.Contains(item.CVEs, cve) &&
+				item.Formula.Upgrade != nil && promise(*item.Formula.Upgrade) < promise(key) {
+				key = *item.Formula.Upgrade
+			}
 		}
+		return key
 	}
-	return key
 }
 
-// checked is the upgrade key a check of target against cve gives with the scan's OSV results.
-func (j upgradeJudge) checked(formula, cve, target string) string {
+// checkedReach is the upgrade key a check of target against cve gives with results, the scan's OSV lookups, at now.
+func checkedReach(results map[feeds.OSVKey]feeds.OSVResult, now time.Time, formula, cve, target string) string {
 	for _, name := range bitnamiCandidates(formula) {
-		if _, looked := j.results[feeds.OSVKey{CVE: cve, Candidate: name}]; !looked {
+		if _, looked := results[feeds.OSVKey{CVE: cve, Candidate: name}]; !looked {
 			return fixUnverified
 		}
 	}
-	switch checkCVE(formula, &snapshot.Installed{Name: formula, Version: &target}, cve, j.results, false, j.now).Verdict {
+	switch checkCVE(formula, &snapshot.Installed{Name: formula, Version: &target}, cve, results, false, now).Verdict {
 	case verdictFixed:
 		return reachesFix
 	case verdictAffected:
@@ -502,7 +500,7 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, judge upgr
 		evidence += " CISA lists it as exploited in the wild (KEV)."
 	}
 	fix, upgradeTo, upgrade := upgradeOffer(snap.Brew.Outdated, outdatedName(snap, check.Formula), checkedAtInstalled,
-		func(target string) string { return judge.reach(check.Formula, check.CVE, target) })
+		func(target string) string { return judge(check.Formula, check.CVE, target) })
 	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
 		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
 	found.CVEs = []string{check.CVE}
@@ -549,13 +547,8 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 				"finds that version fixed.", formula.Name, *installed.Version)
 			formula.UpgradeTo, formula.Upgrade = nil, nil
 		} else {
-			// A finding names one CVE; one that names another count is judged against none, so its fix stays unverified.
-			cve := ""
-			if len(old.CVEs) == 1 {
-				cve = old.CVEs[0]
-			}
 			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeOffer(snap.Brew.Outdated, outdatedName(snap, formula.Name),
-				checkedAtInstalled, func(target string) string { return judge.reach(formula.Name, cve, target) })
+				checkedAtInstalled, func(target string) string { return judge(formula.Name, old.CVEs[0], target) })
 		}
 		item.Formula = &formula
 		carried = append(carried, item)

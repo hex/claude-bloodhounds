@@ -168,9 +168,9 @@ func TestAnUpgradeOntoASuffixedBitnamiBoundsPatchLineLeavesTheFixUnverified(t *t
 			Outdated: []snapshot.Outdated{{Name: "openjdk", Installed: "27.0.0", Current: c.current}}}}
 		fix := "brew upgrade openjdk (27.0.0 to " + c.current + "): " + c.label
 
-		finding := zeroWireFinding(check, snap, false, upgradeJudge{results: results, now: checkedAt})
+		finding := zeroWireFinding(check, snap, false, newUpgradeJudge(results, checkedAt, nil))
 		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
-			snap, upgradeJudge{results: results, now: checkedAt})
+			snap, newUpgradeJudge(results, checkedAt, nil))
 
 		if finding.Fix != fix || text(finding.Formula.Upgrade) != c.upgrade || finding.Evidence != evidence {
 			t.Errorf("to %s: finding = %q, %s, %q; want %q, %s, %q", c.current, finding.Fix, text(finding.Formula.Upgrade),
@@ -207,9 +207,9 @@ func TestAnUpgradeReadsAsACheckOfTheTargetVersionWould(t *testing.T) {
 			Outdated: []snapshot.Outdated{{Name: "ruby", Installed: "3.3.13", Current: c.current}}}}
 		fix := "brew upgrade ruby (3.3.13 to " + c.current + "): " + c.label
 
-		finding := zeroWireFinding(check, snap, false, upgradeJudge{results: results, now: checkedAt})
+		finding := zeroWireFinding(check, snap, false, newUpgradeJudge(results, checkedAt, nil))
 		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
-			snap, upgradeJudge{results: results, now: checkedAt})
+			snap, newUpgradeJudge(results, checkedAt, nil))
 
 		if finding.Fix != fix || text(finding.Formula.Upgrade) != c.upgrade {
 			t.Errorf("to %s: finding = %q, %s; want %q, %s", c.current, finding.Fix, text(finding.Formula.Upgrade), fix, c.upgrade)
@@ -223,14 +223,50 @@ func TestAnUpgradeReadsAsACheckOfTheTargetVersionWould(t *testing.T) {
 	// A finding carried through a scan whose lookup failed, or that did not look the CVE up, has no check to go by.
 	snap := snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Installed: []snapshot.Installed{installed},
 		Outdated: []snapshot.Outdated{{Name: "ruby", Installed: "3.3.13", Current: "4.0.10"}}}}
-	finding := zeroWireFinding(check, snap, false, upgradeJudge{results: results, now: checkedAt})
+	finding := zeroWireFinding(check, snap, false, newUpgradeJudge(results, checkedAt, nil))
 	unavailable := map[feeds.OSVKey]feeds.OSVResult{{CVE: testCVE, Candidate: "ruby"}: {Outcome: feeds.OSVUnavailable}}
 	for name, lookups := range map[string]map[feeds.OSVKey]feeds.OSVResult{"unavailable": unavailable, "not looked up": {}} {
 		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
-			snap, upgradeJudge{results: lookups, now: checkedAt})
+			snap, newUpgradeJudge(lookups, checkedAt, nil))
 		if want := "brew upgrade ruby (3.3.13 to 4.0.10): fix unverified"; len(carried) != 1 || carried[0].Fix != want ||
 			text(carried[0].Formula.Upgrade) != "fix-unverified" {
 			t.Errorf("%s: carried = %v; want one with %q, fix-unverified", name, carried, want)
+		}
+	}
+}
+
+func TestAnUpgradePromisesNoMoreThanTheLeastOfItsCheckAndEveryAdvisoryOfTheFormulaForTheCVE(t *testing.T) {
+	results := found(map[string]*feeds.OSVRecord{"ruby": rubyRanges})
+	advisory := func(formula, cve, upgrade string) Finding {
+		return Finding{Fingerprint: "brew-vuln:" + formula + ":" + cve, Kind: "brew-vuln", CVEs: []string{cve},
+			Formula: &Formula{Name: formula, Version: "3.3.13", Upgrade: &upgrade}}
+	}
+	cases := []struct {
+		name       string
+		results    map[feeds.OSVKey]feeds.OSVResult
+		target     string
+		advisories []Finding
+		want       string
+	}{
+		{"a check short of the fix beside an advisory that reaches it", results, "4.0.9",
+			[]Finding{advisory("ruby", testCVE, "reaches-fix")}, "short-of-fix"},
+		{"a CVE not looked up beside an advisory short of the fix", map[feeds.OSVKey]feeds.OSVResult{}, "4.0.10",
+			[]Finding{advisory("ruby", testCVE, "short-of-fix")}, "short-of-fix"},
+		{"a CVE not looked up beside an advisory that reaches the fix", map[feeds.OSVKey]feeds.OSVResult{}, "4.0.10",
+			[]Finding{advisory("ruby", testCVE, "reaches-fix")}, "fix-unverified"},
+		{"a check that reaches the fix beside an unverified advisory, then one short of it", results, "4.0.10",
+			[]Finding{advisory("ruby", testCVE, "fix-unverified"), advisory("ruby", testCVE, "short-of-fix")}, "short-of-fix"},
+		{"a check that reaches the fix beside an advisory of the formula from a tap", results, "4.0.10",
+			[]Finding{advisory("example/tap/ruby", testCVE, "short-of-fix")}, "short-of-fix"},
+		{"an advisory of the formula for another CVE", results, "4.0.10",
+			[]Finding{advisory("ruby", "CVE-2026-999", "short-of-fix")}, "reaches-fix"},
+		{"an advisory of another formula for the CVE", results, "4.0.10",
+			[]Finding{advisory("python", testCVE, "short-of-fix")}, "reaches-fix"},
+		{"no advisory", results, "4.0.10", nil, "reaches-fix"},
+	}
+	for _, c := range cases {
+		if got := newUpgradeJudge(c.results, checkedAt, c.advisories)("ruby", testCVE, c.target); got != c.want {
+			t.Errorf("%s: upgrade to %s = %s, want %s", c.name, c.target, got, c.want)
 		}
 	}
 }

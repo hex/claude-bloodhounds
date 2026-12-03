@@ -166,6 +166,16 @@ func TestAFindingsFileWithoutAFieldTheAnalysisReadsStopsTheScanBeforeCollecting(
 		{`{"schema": 3, "snapshot_taken_at": "2026-11-19T09:00:00Z", "findings": [{"fingerprint": ` +
 			`"zero-wire:CVE-2026-140001:node", "kind": "sharing", "source": "zero-wire", "severity": "high", "formula": null, ` +
 			`"status": "new"}]}`, ` holds the finding zero-wire:CVE-2026-140001:node of kind "sharing", not zero-wire`},
+		{`{"schema": 3, "snapshot_taken_at": "2026-11-19T09:00:00Z", "findings": [{"fingerprint": ` +
+			`"zero-wire:CVE-2026-140001:node", "kind": "zero-wire", "source": "zero-wire", "severity": "high", "cves": [], ` +
+			`"formula": {"name": "node", "version": "26.12.0", "fixed_versions": ["26.12.1"], "upgrade_to": null, ` +
+			`"upgrade": null}, "status": "new"}]}`,
+			" holds the Zero Wire finding zero-wire:CVE-2026-140001:node with 0 ids in cves, not one CVE id"},
+		{`{"schema": 3, "snapshot_taken_at": "2026-11-19T09:00:00Z", "findings": [{"fingerprint": ` +
+			`"zero-wire:CVE-2026-140001:node", "kind": "zero-wire", "source": "zero-wire", "severity": "high", ` +
+			`"cves": ["CVE-2026-140001", "CVE-2026-140002"], "formula": {"name": "node", "version": "26.12.0", ` +
+			`"fixed_versions": ["26.12.1"], "upgrade_to": null, "upgrade": null}, "status": "new"}]}`,
+			" holds the Zero Wire finding zero-wire:CVE-2026-140001:node with 2 ids in cves, not one CVE id"},
 	}
 	for _, c := range cases {
 		s := newScanCase(t)
