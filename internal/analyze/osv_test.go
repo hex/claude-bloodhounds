@@ -4,6 +4,7 @@ package analyze
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -258,6 +259,49 @@ func TestAnInstalledVersionTheCheckCannotUseAndALookupWithNoAnswerAreUnverified(
 	}
 }
 
+func TestAVerdictFromOldCachedRecordsStatesTheOldestRecordsAge(t *testing.T) {
+	thirty, forty := ptr("2026-11-19T03:00:00Z"), ptr("2026-11-18T17:00:00Z")
+	standing := func(r *feeds.OSVRecord, fetched *string) feeds.OSVResult {
+		return feeds.OSVResult{Outcome: feeds.OSVFound, Record: r, StandIn: fetched}
+	}
+	java := record("java", events("introduced", "0", "fixed", "21.0.5"))
+	jre := record("jre", events("introduced", "0", "fixed", "21.0.6"))
+	openjdk := func(javaFetched, jreFetched *string) map[feeds.OSVKey]feeds.OSVResult {
+		return map[feeds.OSVKey]feeds.OSVResult{
+			{CVE: testCVE, Candidate: "openjdk"}: {Outcome: feeds.OSVNoRecord},
+			{CVE: testCVE, Candidate: "java"}:    standing(java, javaFetched),
+			{CVE: testCVE, Candidate: "jre"}:     standing(jre, jreFetched),
+		}
+	}
+	age := func(hours float64) *float64 { return &hours }
+	cases := []struct {
+		name string
+		got  Check
+		want Check
+	}{
+		{"affected from a record cached 30 h before",
+			checkCVE("ruby", installedAt("4.0.9"), testCVE, map[feeds.OSVKey]feeds.OSVResult{
+				{CVE: testCVE, Candidate: "ruby"}: standing(rubyRanges, thirty)}, false, checkedAt),
+			Check{Formula: "ruby", Installed: ptr("4.0.9"), CVE: testCVE, Verdict: "affected", FixedIn: ptr("4.0.10"),
+				RecordAgeHours: age(30)}},
+		{"fixed by java cached 30 h and jre cached 40 h before",
+			checkCVE("openjdk", &snapshot.Installed{Name: "openjdk", Version: ptr("21.0.7")}, testCVE, openjdk(thirty, forty),
+				false, checkedAt),
+			Check{Formula: "openjdk", Installed: ptr("21.0.7"), CVE: testCVE, Verdict: "fixed", FixedIn: ptr("21.0.6"),
+				RecordAgeHours: age(40)}},
+		{"fixed by java cached 40 h and jre cached 30 h before",
+			checkCVE("openjdk", &snapshot.Installed{Name: "openjdk", Version: ptr("21.0.7")}, testCVE, openjdk(forty, thirty),
+				false, checkedAt),
+			Check{Formula: "openjdk", Installed: ptr("21.0.7"), CVE: testCVE, Verdict: "fixed", FixedIn: ptr("21.0.6"),
+				RecordAgeHours: age(40)}},
+	}
+	for _, c := range cases {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s: check = %v, want %v", c.name, describe(c.got), describe(c.want))
+		}
+	}
+}
+
 func TestAnOpenBrewVulnsAdvisoryMakesTheCheckAffected(t *testing.T) {
 	got := checkCVE("ruby", installedAt("4.0.10"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": rubyRanges}), true,
 		checkedAt)
@@ -285,6 +329,10 @@ func describe(c Check) map[string]string {
 		}
 		return *p
 	}
+	age := "<nil>"
+	if c.RecordAgeHours != nil {
+		age = strconv.FormatFloat(*c.RecordAgeHours, 'f', 1, 64)
+	}
 	return map[string]string{"formula": c.Formula, "installed": text(c.Installed), "cve": c.CVE, "verdict": c.Verdict,
-		"fixed_in": text(c.FixedIn), "reason": text(c.Reason)}
+		"fixed_in": text(c.FixedIn), "reason": text(c.Reason), "record_age_hours": age}
 }

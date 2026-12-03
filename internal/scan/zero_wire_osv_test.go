@@ -187,6 +187,71 @@ func TestAnOpenBrewVulnsAdvisoryMakesTheCheckAffectedWithoutASecondFinding(t *te
 	}
 }
 
+func TestACarriedFindingWhoseVersionChangedOffersNoUpgrade(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	outdated := func(installed string) {
+		c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [{"name": "node", ` +
+			`"installed_versions": ["` + installed + `"], "current_version": "26.12.2", "pinned": false}], "casks": []}`})
+	}
+	outdated("26.12.0")
+	c.scan(now)
+	before := c.findingIn(c.findingsJSON(), nodeFingerprint)["formula"].(map[string]any)
+	if before["upgrade_to"] != "26.12.2" || before["upgrade"] == nil {
+		t.Fatalf("first scan: formula %v; want an upgrade to 26.12.2", before)
+	}
+	if err := os.Remove(filepath.Join(c.data, "osv.json")); err != nil {
+		t.Fatal(err)
+	}
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "brotli 1.2.0\nnode 26.12.1\n" +
+		"openjdk@21 27.0.1\nruby 4.0.10\n"})
+	outdated("26.12.1")
+
+	c.scanWith(now.Add(time.Hour), c.down("osv"))
+
+	found := c.findingIn(c.findingsJSON(), nodeFingerprint)
+	want := map[string]any{"name": "node", "version": "26.12.0", "fixed_versions": []any{"26.12.1"}, "upgrade_to": nil,
+		"upgrade": nil}
+	fix := "Carried from an earlier scan; node is 26.12.1 now, and this finding stays open until a check finds that " +
+		"version fixed."
+	if !reflect.DeepEqual(found["formula"], want) || found["fix"] != fix {
+		t.Errorf("carried finding: formula %v, fix %q; want %v, %q", found["formula"], found["fix"], want, fix)
+	}
+}
+
+// brew outdated names a cask from a tap in full; a cask is never the formula brew list names.
+func TestAnOutdatedCaskOfTheFormulasNameIsNotItsUpgrade(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [], "casks": [{"name": ` +
+		`"example/tap/node", "installed_versions": ["1.0"], "current_version": "1.1", "pinned": false}]}`})
+
+	doc := c.scan(now)
+
+	if fix := c.finding(doc, nodeFingerprint).Fix; fix != "Homebrew has no newer version of node yet. Remove it if you do not need it." {
+		t.Errorf("fix = %q, want Homebrew to have no newer version of node", fix)
+	}
+}
+
+// brew vulns names a formula from a tap in full, so only the part after its last slash names a formula brew list gives.
+func TestAnAdvisoryOfAnotherFormulaWhoseNameEndsTheSameLeavesTheCheckToOSV(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
+		fakemac.Formula("xnode", "1.0.0", fakemac.Vuln("CVE-2026-140001", "HIGH", "1.0.1"))}})
+
+	doc := c.scan(now)
+
+	want := []any{check("brotli", "1.2.0", "CVE-2026-140001", "unverified", nil, "no-bitnami-record"),
+		check("node", "26.12.0", "CVE-2026-140001", "affected", "26.12.1", nil)}
+	if got := checksIn(c.findingsJSON())["node2shell"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("node2shell checks = %v, want %v", got, want)
+	}
+	if found := c.finding(doc, nodeFingerprint); found.Status != "new" {
+		t.Errorf("%s = %s, want new", nodeFingerprint, found.Status)
+	}
+}
+
 func TestWithOSVUnavailableEveryCheckIsUnverifiedAndTheScanGoesOn(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)

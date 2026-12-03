@@ -37,7 +37,7 @@ const NODE2SHELL = {
       verdict: 'unverified', fixed_in: null, reason: 'no-bitnami-record',
       reason_label: 'OSV has no Bitnami record of this formula for the CVE', record_age_hours: null },
     { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
-      verdict: 'affected', fixed_in: '26.12.1', reason: null, reason_label: null, record_age_hours: null },
+      verdict: 'affected', fixed_in: '26.12.1', reason: null, reason_label: null, record_age_hours: 30 },
     { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0602', url: NVD + 'CVE-2099-0602' },
       verdict: 'fixed', fixed_in: '26.11.0', reason: null, reason_label: null, record_age_hours: 21 },
   ],
@@ -649,8 +649,9 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
     expect(seen(drawn, 'possible match: app:Widget Viewer · reviewed 2026-11-18')?.dimColor).toBe(true)
     expect(seen(drawn, 'reviewed 2026-11-17')?.dimColor).toBe(true)
     expect(seen(drawn, 'could not verify brotli: OSV has no Bitnami record of this formula for the CVE')?.dimColor).toBe(true)
-    expect(seen(drawn, 'affected: node 26.12.0 is below 26.12.1')).toEqual({ text: 'affected: node 26.12.0 is below 26.12.1',
-      color: 'error', weight: undefined, dimColor: undefined })
+    expect(seen(drawn, 'affected: node 26.12.0 is below 26.12.1, from a record cached 30.0 h before the scan')).toEqual({
+      text: 'affected: node 26.12.0 is below 26.12.1, from a record cached 30.0 h before the scan', color: 'error',
+      weight: undefined, dimColor: undefined })
     expect(
       seen(drawn, "fixed here per OSV's Bitnami record: node 26.12.0 is at or past 26.11.0, from a record cached 21.0 h before the scan")
         ?.dimColor,

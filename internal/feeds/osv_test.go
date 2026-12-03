@@ -352,6 +352,45 @@ func TestOnlyNoAnswerOrAServerErrorLetsAnOldCachedRecordStandIn(t *testing.T) {
 	}
 }
 
+func TestAResultStandsInWithTheAgeOfItsOldestRecord(t *testing.T) {
+	stamp := func(age time.Duration) string { return formatTime(scanTime.Add(-age)) }
+	cases := []struct {
+		name     string
+		cveAge   time.Duration
+		aliasAge time.Duration
+		failing  string
+		oldest   string
+	}{
+		{"a fresh CVE record and an old Bitnami record", time.Hour, 30 * time.Hour, "BIT-ruby-2026-132825",
+			stamp(30 * time.Hour)},
+		{"a CVE record older than the Bitnami record", 40 * time.Hour, 30 * time.Hour, "CVE-2026-132825",
+			stamp(40 * time.Hour)},
+		{"a Bitnami record older than the CVE record", 30 * time.Hour, 40 * time.Hour, "CVE-2026-132825",
+			stamp(40 * time.Hour)},
+	}
+	for _, c := range cases {
+		data, server := t.TempDir(), rubyServer(t)
+		server.down = map[string]bool{c.failing: true}
+		writeOSVCache(t, data, map[string]any{
+			"CVE-2026-132825": map[string]any{"fetched_at": stamp(c.cveAge),
+				"record": cveRecord("CVE-2026-132825", "BIT-ruby-2026-132825")},
+			"BIT-ruby-2026-132825": map[string]any{"fetched_at": stamp(c.aliasAge), "record": bitnamiRecord(
+				"BIT-ruby-2026-132825", "CVE-2026-132825", "ruby", map[string]any{"introduced": "0"},
+				map[string]any{"fixed": "4.0.10"})},
+		})
+
+		osv, err := LookupOSV(data, []OSVLookup{{CVE: "CVE-2026-132825", Candidates: []string{"ruby"}}}, scanTime,
+			server.endpoints())
+
+		got := osv.Results[OSVKey{"CVE-2026-132825", "ruby"}]
+		if err != nil || got.Outcome != OSVFound || text(got.StandIn) != c.oldest || text(osv.StandIn) != c.oldest ||
+			osv.State() != Stale || text(osv.FetchedAt()) != c.oldest {
+			t.Errorf("%s: LookupOSV = %s fetched at %q, stand-in %q, result %s with stand-in %q, %v; want stale, all %q",
+				c.name, osv.State(), text(osv.FetchedAt()), text(osv.StandIn), got.Outcome, text(got.StandIn), err, c.oldest)
+		}
+	}
+}
+
 func TestACachedRecordIsUsedFor20HoursThenOnlyWhenItsFetchFails(t *testing.T) {
 	cached := func(age time.Duration) map[string]any {
 		at := formatTime(scanTime.Add(-age))
