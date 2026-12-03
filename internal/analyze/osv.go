@@ -1,0 +1,325 @@
+// ABOUTME: Checks a formula a Zero Wire briefing names against OSV's Bitnami version ranges for one CVE: fixed, affected,
+// ABOUTME: or unverified with a reason. No record is guessed at: anything a check cannot read leaves it unverified.
+package analyze
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"claude-bloodhounds/internal/feeds"
+	"claude-bloodhounds/internal/snapshot"
+)
+
+// The verdicts a check gives.
+const (
+	verdictFixed      = "fixed"
+	verdictAffected   = "affected"
+	verdictUnverified = "unverified"
+)
+
+// The keys a check stores in reason when it is unverified.
+const (
+	reasonOSVUnavailable  = "osv-unavailable"
+	reasonNoRecord        = "no-bitnami-record"
+	reasonVersionUnknown  = "version-unknown"
+	reasonSeveralVersions = "several-versions"
+	reasonSamePatchLine   = "same-patch-line"
+	reasonOverLimit       = "over-limit"
+	reasonRecordUnusable  = "record-unusable"
+)
+
+// ReasonLabels gives each reason key the words the report, the brief and the pane use for it.
+var ReasonLabels = []struct{ Key, Label string }{
+	{reasonOSVUnavailable, "OSV could not be reached and no cached record stood in"},
+	{reasonNoRecord, "OSV has no Bitnami record of this formula for the CVE"},
+	{reasonVersionUnknown, "the installed version is unknown or not a plain dotted version"},
+	{reasonSeveralVersions, "more than one version is installed"},
+	{reasonSamePatchLine, "the installed version is on the patch line of a Bitnami build, which may hold the fix or not"},
+	{reasonOverLimit, fmt.Sprintf("the scan looks up %d CVE ids at most", feeds.OSVMaxCVEs)},
+	{reasonRecordUnusable, "OSV's Bitnami record is in a form this check does not read"},
+}
+
+// ReasonLabel is a reason key's words; it panics on a key no check writes.
+func ReasonLabel(key string) string {
+	for _, label := range ReasonLabels {
+		if label.Key == key {
+			return label.Label
+		}
+	}
+	panic("unknown check reason " + key)
+}
+
+// Check is a formula here checked against one CVE of a briefing: its installed version (nil when unknown), the verdict,
+// the fixed version that decided it when there is one, and why it is unverified.
+type Check struct {
+	Formula   string  `json:"formula"`
+	Installed *string `json:"installed"`
+	CVE       string  `json:"cve"`
+	Verdict   string  `json:"verdict"`
+	FixedIn   *string `json:"fixed_in"`
+	Reason    *string `json:"reason"`
+}
+
+// bitnamiNames are the Bitnami package names of formulae Bitnami spells differently, beside the formula's own name.
+var bitnamiNames = map[string][]string{"openjdk": {"java", "jre"}}
+
+// bitnamiCandidates are the Bitnami package names a formula may go by: its name without tap and @version, then any
+// other spelling bitnamiNames gives.
+func bitnamiCandidates(formula string) []string {
+	name := formula[strings.LastIndex(formula, "/")+1:]
+	name, _, _ = strings.Cut(name, "@")
+	return append([]string{name}, bitnamiNames[name]...)
+}
+
+// packageRevision is a Bitnami version with a package revision after its last hyphen, as in 27.0.1-1.
+var packageRevision = regexp.MustCompile(`^(.+)-[0-9]+$`)
+
+// bound is a version in a Bitnami range: the version without a package revision, its key, and whether it had one. A
+// bound with a revision is a Bitnami build of that version, which may or may not hold a fix the version itself lacks.
+type bound struct {
+	version string
+	key     []string
+	revised bool
+}
+
+func parseBound(text string) (bound, bool) {
+	version, revised := text, false
+	if match := packageRevision.FindStringSubmatch(text); match != nil {
+		version, revised = match[1], true
+	}
+	key, ok := versionKey(version)
+	return bound{version, key, revised}, ok
+}
+
+// patchLine is a version key's first three parts, with zeros for any it lacks.
+func patchLine(key []string) []string {
+	line := slices.Clone(key)
+	for len(line) < 3 {
+		line = append(line, "0")
+	}
+	return line[:3]
+}
+
+// A three-way answer: whether an installed version meets a condition, or that it cannot be told.
+type answer int
+
+const (
+	no answer = iota
+	yes
+	unknown
+)
+
+func both(a, b answer) answer {
+	switch {
+	case a == no || b == no:
+		return no
+	case a == unknown || b == unknown:
+		return unknown
+	}
+	return yes
+}
+
+// order is where installed lies against b: -1 below, 0 at, 1 above, or ok false when installed shares the patch line
+// of a revised bound.
+func order(installed []string, b bound) (int, bool) {
+	if !b.revised {
+		return compareKeys(installed, b.key), true
+	}
+	side := compareKeys(patchLine(installed), patchLine(b.key))
+	return side, side != 0
+}
+
+// holds answers whether installed is at or past b (atLeast) or, when not atLeast, below b or at it when inclusive.
+func holds(installed []string, b bound, atLeast, inclusive bool) answer {
+	side, known := order(installed, b)
+	switch {
+	case !known:
+		return unknown
+	case atLeast && side >= 0, !atLeast && (side < 0 || inclusive && side == 0):
+		return yes
+	}
+	return no
+}
+
+// interval is an affected interval of a range: from its introduced version to its fixed version (excluded) or its
+// last_affected version (included), or without end when to is nil.
+type interval struct {
+	from      bound
+	to        *bound
+	inclusive bool
+}
+
+func (i interval) contains(installed []string) answer {
+	inside := holds(installed, i.from, true, false)
+	if i.to == nil {
+		return inside
+	}
+	return both(inside, holds(installed, *i.to, false, i.inclusive))
+}
+
+// intervals reads a range's events as intervals: each event one introduced, fixed or last_affected version that
+// parses, in strictly rising order, every fixed or last_affected closing an introduced one. Anything else is false.
+func intervals(events []map[string]string) ([]interval, bool) {
+	var found []interval
+	var previous []string
+	open := false
+	for _, event := range events {
+		if len(event) != 1 {
+			return nil, false
+		}
+		for kind, text := range event {
+			b, ok := parseBound(text)
+			if !ok || previous != nil && compareKeys(previous, b.key) >= 0 {
+				return nil, false
+			}
+			previous = b.key
+			switch {
+			case kind == "introduced" && !open:
+				found = append(found, interval{from: b})
+				open = true
+			case (kind == "fixed" || kind == "last_affected") && open:
+				found[len(found)-1].to, found[len(found)-1].inclusive = &b, kind == "last_affected"
+				open = false
+			default:
+				return nil, false
+			}
+		}
+	}
+	return found, len(found) > 0
+}
+
+// reading is what one Bitnami record says of an installed version: affected, fixed, on a revised bound's patch line,
+// or unusable; with the fixed version that decides it, when one does.
+type reading struct {
+	says  string
+	fixed *bound
+}
+
+// readRecord reads a record's ranges for the package name. It counts only when it is not withdrawn, lists no bare
+// versions, and has at least one ECOSYSTEM or SEMVER range for name in the Bitnami ecosystem, every such range readable.
+func readRecord(record *feeds.OSVRecord, name string, installed []string) reading {
+	unusable := reading{says: reasonRecordUnusable}
+	if record.Withdrawn != "" {
+		return unusable
+	}
+	var all []interval
+	for _, affected := range record.Affected {
+		if affected.Package.Ecosystem != "Bitnami" || affected.Package.Name != name {
+			continue
+		}
+		if len(affected.Versions) > 0 {
+			return unusable
+		}
+		for _, r := range affected.Ranges {
+			if r.Type != "ECOSYSTEM" && r.Type != "SEMVER" {
+				continue
+			}
+			found, ok := intervals(r.Events)
+			if !ok {
+				return unusable
+			}
+			all = append(all, found...)
+		}
+	}
+	if len(all) == 0 {
+		return unusable
+	}
+	uncertain := false
+	var passed *bound
+	for _, i := range all {
+		switch i.contains(installed) {
+		case yes:
+			var fixed *bound
+			if i.to != nil && !i.inclusive {
+				fixed = i.to
+			}
+			return reading{says: verdictAffected, fixed: fixed}
+		case unknown:
+			uncertain = true
+		}
+		if i.to != nil && !i.inclusive && holds(installed, *i.to, true, false) == yes &&
+			(passed == nil || compareKeys(i.to.key, passed.key) > 0) {
+			passed = i.to
+		}
+	}
+	if uncertain {
+		return reading{says: reasonSamePatchLine}
+	}
+	return reading{says: verdictFixed, fixed: passed}
+}
+
+// checkCVE checks the formula, installed as Homebrew lists it (nil when it does not), against cve with OSV's lookup
+// results. advised is true when brew vulns has an open advisory of the formula for cve, which makes it affected.
+// Otherwise it is affected when any Bitnami record holds the installed version, fixed when every name OSV answered for
+// has a record that clears it, and unverified for anything less.
+func checkCVE(formula string, installed *snapshot.Installed, cve string, results map[feeds.OSVKey]feeds.OSVResult, advised bool) Check {
+	check := Check{Formula: formula, CVE: cve}
+	if installed != nil {
+		check.Installed = installed.Version
+	}
+	unverified := func(reason string) Check {
+		check.Verdict, check.Reason = verdictUnverified, &reason
+		return check
+	}
+	if advised {
+		check.Verdict = verdictAffected
+		return check
+	}
+	if installed == nil || installed.Version == nil {
+		return unverified(reasonVersionUnknown)
+	}
+	if installed.SeveralVersions {
+		return unverified(reasonSeveralVersions)
+	}
+	key, ok := versionKey(*installed.Version)
+	if !ok {
+		return unverified(reasonVersionUnknown)
+	}
+	says := map[string]bool{}
+	var clear *bound
+	for _, name := range bitnamiCandidates(formula) {
+		result, looked := results[feeds.OSVKey{CVE: cve, Candidate: name}]
+		if !looked {
+			panic(fmt.Sprintf("OSV was not asked about %s for %s", cve, name))
+		}
+		if result.Outcome != feeds.OSVFound {
+			says[result.Outcome] = true
+			continue
+		}
+		read := readRecord(result.Record, name, key)
+		if read.says == verdictAffected {
+			check.Verdict, check.FixedIn = verdictAffected, versionOf(read.fixed)
+			return check
+		}
+		says[read.says] = true
+		if read.says == verdictFixed && read.fixed != nil && (clear == nil || compareKeys(read.fixed.key, clear.key) > 0) {
+			clear = read.fixed
+		}
+	}
+	for _, reason := range []struct{ said, reason string }{
+		{reasonRecordUnusable, reasonRecordUnusable},
+		{reasonSamePatchLine, reasonSamePatchLine},
+		{feeds.OSVUnavailable, reasonOSVUnavailable},
+		{feeds.OSVOverLimit, reasonOverLimit},
+	} {
+		if says[reason.said] {
+			return unverified(reason.reason)
+		}
+	}
+	if !says[verdictFixed] {
+		return unverified(reasonNoRecord)
+	}
+	check.Verdict, check.FixedIn = verdictFixed, versionOf(clear)
+	return check
+}
+
+// versionOf is a bound's version without its package revision, or nil with no bound.
+func versionOf(b *bound) *string {
+	if b == nil {
+		return nil
+	}
+	version := b.version
+	return &version
+}
