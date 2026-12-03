@@ -209,20 +209,25 @@ func TestAnUnreadableAppBundleIsAnErrorAndTheOtherAppsAreRead(t *testing.T) {
 // The unreadable Info.plist error names the first 20 bundles and counts the rest, so the report says how many it skipped.
 func TestAnUnreadableInfoPlistErrorCountsTheBundlesItDoesNotName(t *testing.T) {
 	t.Parallel()
-	c := newScanCase(t)
-	named := []string{}
-	for i := 1; i <= 22; i++ {
-		name := fmt.Sprintf("Broken %02d", i)
-		c.mac.AddBundle(name, []byte{})
-		if i <= 20 {
-			named = append(named, name+".app")
+	for _, test := range []struct {
+		bundles int
+		rest    string
+	}{{20, ""}, {21, " and 1 more"}} {
+		c := newScanCase(t)
+		named := []string{}
+		for i := 1; i <= test.bundles; i++ {
+			name := fmt.Sprintf("Broken %02d", i)
+			c.mac.AddBundle(name, []byte{})
+			if i <= 20 {
+				named = append(named, name+".app")
+			}
 		}
-	}
 
-	c.scan(now)
+		c.scan(now)
 
-	if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: "+strings.Join(named, ", ")+" and 2 more"); !reflect.DeepEqual(got, want) {
-		t.Errorf("errors = %q, want %q", got, want)
+		if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: "+strings.Join(named, ", ")+test.rest); !reflect.DeepEqual(got, want) {
+			t.Errorf("%d bundles: errors = %q, want %q", test.bundles, got, want)
+		}
 	}
 }
 

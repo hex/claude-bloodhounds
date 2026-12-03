@@ -24,7 +24,7 @@ type Doc = Record<string, unknown>
 const NVD = 'https://nvd.nist.gov/vuln/detail/'
 const APPLE = 'https://support.apple.com/en-us/100100'
 
-// bloodhounds brief --json output shaped as lib/bloodhounds/brief.py prints it: Remote Login on, a pending macOS update,
+// bloodhounds brief --json output shaped as internal/brief prints it: Remote Login on, a pending macOS update,
 // the firewall off, examplelib upgradable, otherlib in KEV with no newer version, one CVE in both, one possible KEV match,
 // and two Zero Wire briefings: one sharing a CVE with examplelib, one a possible match.
 const ZERO_WIRE = 'https://radar.cloudflare.com/zero-wire/'
