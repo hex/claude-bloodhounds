@@ -396,7 +396,7 @@ one gets.
 | "no data folder" | Run it from Claude Code, or set `BLOODHOUNDS_DATA_DIR`. |
 | "another scan is already running" | Wait for it. The lock is an flock on `scan.lock`, released when the scan's process exits, so it never goes stale. |
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
-| `coverage:partial` names skipped items | The Coverage section of `report.md` names each one and why: a name, version, advisory id, severity or fixed version the scan doesn't accept, a control or invisible character, or an `Info.plist` it can't read. Check those items yourself. A rerun skips them again until they change. |
+| `coverage:partial` says a check skipped items | The Coverage section of `report.md` says what the scan skipped and why: a name, version, advisory id, severity or fixed version the scan doesn't accept, a control or invisible character, or an `Info.plist` it can't read. It names an item only where the name is safe to show: it counts the apps and system extensions it skipped, leaves out a package name or advisory id it refused, and names at most 20 apps whose `Info.plist` it can't read. Check those items yourself. A rerun skips them again until they change. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
 | A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`. `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
 | "is not a schema 3 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |

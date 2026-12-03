@@ -431,14 +431,14 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	if got, want := [4]string{skipped.Severity, skipped.Title, skipped.Evidence, skipped.Fix}, [4]string{"info",
 		"Checked apps but skipped some items",
 		"skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
-		"Check the items that report.md names under Coverage yourself: the scan skipped them or read part of them as unknown. The rest of this part of the report is checked."}; got != want {
+		"report.md says under Coverage what the scan skipped or read in part as unknown. Check those items yourself; the rest of this part of the report is checked."}; got != want {
 		t.Errorf("coverage:partial:apps severity, title, evidence, fix = %q, want %q", got, want)
 	}
 	section := "- These checks failed; what they cover is unknown. Their messages quote command output:\n\n" +
 		"```text\npending_updates: softwareupdate listed an update whose label, title or version holds a control or invisible " +
 		"character\n```\n\n" +
-		"- These checks skipped some items, which their messages name; the rest of what they cover is checked. Their messages " +
-		"quote command output:\n\n```text\n" +
+		"- These checks skipped some items or read part of them as unknown, and checked the rest of what they cover. Their " +
+		"messages say what they skipped and quote command output:\n\n```text\n" +
 		"management.system_extensions: skipped 1 system extension whose name holds a control or invisible character\n" +
 		"apps: skipped 5 apps whose folder name, bundle id or version holds a control or invisible character\n" +
 		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +

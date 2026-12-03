@@ -168,8 +168,8 @@ func coverageFindings(snap snapshot.Snapshot, kev feeds.Status) []Finding {
 		if !failed[collector] {
 			found = append(found, newFinding("coverage:partial:"+collector, "coverage", "coverage", "info",
 				"Checked "+collector+" but skipped some items", strings.Join(messages[collector], " "),
-				"Check the items that report.md names under Coverage yourself: the scan skipped them or read part "+
-					"of them as unknown. The rest of this part of the report is checked."))
+				"report.md says under Coverage what the scan skipped or read in part as unknown. Check those items "+
+					"yourself; the rest of this part of the report is checked."))
 			continue
 		}
 		fix := "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."

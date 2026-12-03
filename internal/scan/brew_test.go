@@ -230,8 +230,8 @@ func TestFixedVersionsAndUpstreamCommitsAreListedAndOtherValuesDropped(t *testin
 		t.Errorf("coverage:partial:brew.vulns title = %q, want Checked brew.vulns but skipped some items", got)
 	}
 	section := "- Every collector answered.\n" +
-		"- These checks skipped some items, which their messages name; the rest of what they cover is checked. Their messages " +
-		"quote command output:\n\n```text\n" +
+		"- These checks skipped some items or read part of them as unknown, and checked the rest of what they cover. Their " +
+		"messages say what they skipped and quote command output:\n\n```text\n" +
 		"brew.vulns: dropped 1 fixed version of CVE-2099-0102 that is neither a version nor a 40-hex commit\n" +
 		"brew.vulns: read the severity of CVE-2099-0103 as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW\n```\n\n"
 	if report := c.read("report.md"); !strings.Contains(report, section) {

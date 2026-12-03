@@ -148,8 +148,8 @@ func coverage(doc analyze.Doc, snap snapshot.Snapshot) []string {
 		lines = append(lines, "- Every collector answered.")
 	}
 	if len(skips) > 0 {
-		lines = append(lines, "- These checks skipped some items, which their messages name; the rest of what they cover is "+
-			"checked. Their messages quote command output:", "")
+		lines = append(lines, "- These checks skipped some items or read part of them as unknown, and checked the rest of what "+
+			"they cover. Their messages say what they skipped and quote command output:", "")
 		lines = append(append(lines, fence(strings.Join(skips, "\n"))...), "")
 	}
 	carried := 0

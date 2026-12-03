@@ -198,7 +198,7 @@ func TestACollectorThatOnlySkippedItemsGetsAPartialFindingAndAnyFailureMakesItFa
 			Title: "Checked brew.vulns but skipped some items",
 			Evidence: "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : - dropped the summary of " +
 				"CVE-2099-0901: it holds a control or invisible character",
-			Fix:  "Check the items that report.md names under Coverage yourself: the scan skipped them or read part of them as unknown. The rest of this part of the report is checked.",
+			Fix:  "report.md says under Coverage what the scan skipped or read in part as unknown. Check those items yourself; the rest of this part of the report is checked.",
 			CVEs: []string{}, ZeroWire: []string{}},
 	}
 	if !reflect.DeepEqual(got, want) {
