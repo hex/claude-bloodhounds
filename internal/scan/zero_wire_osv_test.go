@@ -137,45 +137,51 @@ func TestEachFormulaABriefingNamesIsCheckedAgainstOSVsBitnamiRanges(t *testing.T
 	}
 }
 
+// brew outdated names a formula from a tap in full, and brew list by its short name.
 func TestAnAffectedCheckUpgradesWithHomebrewAndIsCriticalInKEV(t *testing.T) {
 	t.Parallel()
-	c := newOSVCase(t)
-	c.fixtures.KEV(kevEntry("CVE-2026-140001", "Nodejs", "Node", "2026-11-19"))
-	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [{"name": "node", ` +
-		`"installed_versions": ["26.12.0"], "current_version": "26.12.2", "pinned": false}], "casks": []}`})
+	for _, name := range []string{"node", "example/tap/node"} {
+		c := newOSVCase(t)
+		c.fixtures.KEV(kevEntry("CVE-2026-140001", "Nodejs", "Node", "2026-11-19"))
+		c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [{"name": "` + name +
+			`", "installed_versions": ["26.12.0"], "current_version": "26.12.2", "pinned": false}], "casks": []}`})
 
-	doc := c.scan(now)
+		doc := c.scan(now)
 
-	found := c.finding(doc, nodeFingerprint)
-	if found.Severity != "critical" || !found.KEV ||
-		found.Fix != "brew upgrade node (26.12.0 to 26.12.2): fixed by the upgrade" ||
-		found.Evidence != "OSV's Bitnami ranges for CVE-2026-140001 hold node 26.12.0; fixed in 26.12.1. "+
-			"CISA lists it as exploited in the wild (KEV)." {
-		t.Errorf("finding = %s, kev %v, %q, %q; want critical, in KEV, the upgrade, the KEV evidence", found.Severity,
-			found.KEV, found.Fix, found.Evidence)
+		found := c.finding(doc, nodeFingerprint)
+		if found.Severity != "critical" || !found.KEV ||
+			found.Fix != "brew upgrade "+name+" (26.12.0 to 26.12.2): fixed by the upgrade" ||
+			found.Evidence != "OSV's Bitnami ranges for CVE-2026-140001 hold node 26.12.0; fixed in 26.12.1. "+
+				"CISA lists it as exploited in the wild (KEV)." {
+			t.Errorf("%s: finding = %s, kev %v, %q, %q; want critical, in KEV, the upgrade, the KEV evidence", name,
+				found.Severity, found.KEV, found.Fix, found.Evidence)
+		}
 	}
 }
 
+// brew vulns names a formula from a tap in full, and brew list by its short name.
 func TestAnOpenBrewVulnsAdvisoryMakesTheCheckAffectedWithoutASecondFinding(t *testing.T) {
 	t.Parallel()
-	c := newOSVCase(t)
-	c.fixtures.OSV(osvBitnami("BIT-node-2026-140001", "CVE-2026-140001", "node", "introduced", "0", "fixed", "26.11.0"))
-	c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
-		fakemac.Formula("node", "26.12.0", fakemac.Vuln("CVE-2026-140001", "HIGH", "26.12.1"))}})
+	for _, name := range []string{"node", "example/tap/node"} {
+		c := newOSVCase(t)
+		c.fixtures.OSV(osvBitnami("BIT-node-2026-140001", "CVE-2026-140001", "node", "introduced", "0", "fixed", "26.11.0"))
+		c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
+			fakemac.Formula(name, "26.12.0", fakemac.Vuln("CVE-2026-140001", "HIGH", "26.12.1"))}})
 
-	doc := c.scan(now)
+		doc := c.scan(now)
 
-	want := []any{check("brotli", "1.2.0", "CVE-2026-140001", "unverified", nil, "no-bitnami-record"),
-		check("node", "26.12.0", "CVE-2026-140001", "affected", nil, nil)}
-	if got := checksIn(c.findingsJSON())["node2shell"]; !reflect.DeepEqual(got, want) {
-		t.Errorf("node2shell checks = %v, want %v", got, want)
-	}
-	if got, want := doc.ZeroWire.Briefings[1].Findings, []string{"brew-vuln:node:CVE-2026-140001"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("node2shell findings = %q, want %q", got, want)
-	}
-	for _, item := range doc.Findings {
-		if item.Kind == "zero-wire" {
-			t.Errorf("the scan made the zero-wire finding %s beside brew vulns' advisory", item.Fingerprint)
+		want := []any{check("brotli", "1.2.0", "CVE-2026-140001", "unverified", nil, "no-bitnami-record"),
+			check("node", "26.12.0", "CVE-2026-140001", "affected", nil, nil)}
+		if got := checksIn(c.findingsJSON())["node2shell"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: node2shell checks = %v, want %v", name, got, want)
+		}
+		if got, want := doc.ZeroWire.Briefings[1].Findings, []string{"brew-vuln:" + name + ":CVE-2026-140001"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: node2shell findings = %q, want %q", name, got, want)
+		}
+		for _, item := range doc.Findings {
+			if item.Kind == "zero-wire" {
+				t.Errorf("%s: the scan made the zero-wire finding %s beside brew vulns' advisory", name, item.Fingerprint)
+			}
 		}
 	}
 }

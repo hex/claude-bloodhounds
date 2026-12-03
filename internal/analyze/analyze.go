@@ -237,7 +237,7 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 	// The checks read the advisories brew vulns found or that were carried, so they follow them.
 	advised := func(formula, cve string) bool {
 		return slices.ContainsFunc(found, func(item Finding) bool {
-			return item.Kind == "brew-vuln" && item.Formula.Name == formula && slices.Contains(item.CVEs, cve)
+			return item.Kind == "brew-vuln" && namesFormula(item.Formula.Name, formula) && slices.Contains(item.CVEs, cve)
 		})
 	}
 	checks := zeroWireChecks(zeroWire.Briefings, snap, osv, advised)

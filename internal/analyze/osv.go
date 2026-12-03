@@ -396,6 +396,17 @@ func zeroWireFindings(briefings []feeds.Briefing, checks map[string][]Check, sna
 	return found
 }
 
+// outdatedName is the name brew outdated gives the formula brew list names name: in full for a formula from a tap. It is
+// name itself when brew outdated does not list the formula.
+func outdatedName(snap snapshot.Snapshot, name string) string {
+	for _, entry := range snap.Brew.Outdated {
+		if !entry.Cask && namesFormula(entry.Name, name) {
+			return entry.Name
+		}
+	}
+	return name
+}
+
 func zeroWireFingerprint(cve, formula string) string {
 	return "zero-wire:" + cve + ":" + formula
 }
@@ -415,7 +426,8 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
 		severity = "critical"
 		evidence += " CISA lists it as exploited in the wild (KEV)."
 	}
-	fix, upgradeTo, upgrade := upgradeAdvice(snap.Brew.Outdated, check.Formula, version, fixed, checkedAtInstalled)
+	fix, upgradeTo, upgrade := upgradeAdvice(snap.Brew.Outdated, outdatedName(snap, check.Formula), version, fixed,
+		checkedAtInstalled)
 	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
 		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
 	found.CVEs = []string{check.CVE}
@@ -455,8 +467,8 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 			item.CarriedFrom = previous.SnapshotTakenAt
 		}
 		formula := *old.Formula
-		item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeAdvice(snap.Brew.Outdated, formula.Name, formula.Version,
-			formula.FixedVersions, checkedAtInstalled)
+		item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeAdvice(snap.Brew.Outdated, outdatedName(snap, formula.Name),
+			formula.Version, formula.FixedVersions, checkedAtInstalled)
 		item.Formula = &formula
 		carried = append(carried, item)
 	}

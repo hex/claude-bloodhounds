@@ -300,6 +300,9 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 		formulae = append(formulae, fakemac.Formula(name, "1.0.0"))
 	}
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: formulae})
+	// brew list names a formula from a tap by its short name, as brew vulns does not.
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "node 1.0.0\nopenssl@3 1.0.0\n" +
+		"pam-reattach 1.0.0\nproxy 1.0.0\nruby 1.0.0\nruby-build 1.0.0\nterraform 1.0.0\n"})
 	c.fixtures.ZeroWire(
 		briefing("pam-flaw", "PAM flaw", []string{}, []string{"PAM", "SSH"}, ""),
 		briefing("ruby-flaw", "Ruby flaw", []string{}, []string{"Build", "Ruby"}, ""),
@@ -319,7 +322,7 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 		{"ruby-flaw", "formula:ruby"},
 		{"openssl-flaw", "formula:openssl@3"},
 		{"node-flaw", "formula:node"},
-		{"terraform-flaw", "formula:hashicorp/tap/terraform"},
+		{"terraform-flaw", "formula:terraform"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("(slug, matched_on) = %q, want %q", got, want)
