@@ -352,8 +352,8 @@ function checkRow(ui: Ui, check: Check) {
     switch (check.verdict) {
       case 'fixed':
         return check.fixedIn === null
-          ? `fixed here: ${formula} is outside every Bitnami affected range`
-          : `fixed here: ${formula} is at or past ${check.fixedIn}`
+          ? `fixed here per OSV's Bitnami record: ${formula} is outside every affected range`
+          : `fixed here per OSV's Bitnami record: ${formula} is at or past ${check.fixedIn}`
       case 'affected':
         return check.fixedIn === null ? `affected: ${formula}` : `affected: ${formula} is below ${check.fixedIn}`
       case 'unverified':

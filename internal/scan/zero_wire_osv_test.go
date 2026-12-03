@@ -334,7 +334,7 @@ func TestTheReportAndTheBriefSayEachChecksVerdict(t *testing.T) {
 		"the versions are checked. Titles are quoted from Cloudflare Radar.\n\n" +
 		"```text\n" +
 		"https://radar.cloudflare.com/zero-wire/ruby2shell\nreviewed: 2026-11-19\nfindings: none\npossible match: none\n" +
-		"check: fixed here: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825)\ntitle: ruby2shell\n\n" +
+		"check: fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825)\ntitle: ruby2shell\n\n" +
 		"https://radar.cloudflare.com/zero-wire/node2shell\nreviewed: 2026-11-19\nfindings: " + nodeFingerprint + "\n" +
 		"possible match: none\n" +
 		"check: could not verify brotli (CVE-2026-140001): OSV has no Bitnami record of this formula for the CVE\n" +
@@ -358,7 +358,8 @@ func TestTheReportAndTheBriefSayEachChecksVerdict(t *testing.T) {
 
 	markdown := c.markdown(doc, 0)
 	want := "### Zero Wire\n\n" +
-		"- [ruby2shell](https://radar.cloudflare.com/zero-wire/ruby2shell): fixed here: ruby 4.0.10 is at or past 4.0.10 " +
+		"- [ruby2shell](https://radar.cloudflare.com/zero-wire/ruby2shell): fixed here per OSV's Bitnami record: ruby 4.0.10 " +
+		"is at or past 4.0.10 " +
 		"([CVE-2026-132825](https://nvd.nist.gov/vuln/detail/CVE-2026-132825)).\n" +
 		"- [node2shell](https://radar.cloudflare.com/zero-wire/node2shell): " +
 		"[CVE-2026-140001](https://nvd.nist.gov/vuln/detail/CVE-2026-140001) in node; could not verify brotli " +

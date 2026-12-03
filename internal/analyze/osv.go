@@ -63,8 +63,8 @@ type Check struct {
 }
 
 // CheckLine says a check's verdict in words, cve standing for its CVE id as the caller writes it (a link or the id):
-// "fixed here: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-1)", "affected: node 26.12.0 is below 26.12.1 (...)" or
-// "could not verify brotli (...): <the reason's label>".
+// "fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-1)", "affected: node 26.12.0 is
+// below 26.12.1 (...)" or "could not verify brotli (...): <the reason's label>".
 func CheckLine(check Check, cve string) string {
 	formula := check.Formula
 	if check.Installed != nil {
@@ -72,9 +72,9 @@ func CheckLine(check Check, cve string) string {
 	}
 	switch {
 	case check.Verdict == verdictFixed && check.FixedIn != nil:
-		return fmt.Sprintf("fixed here: %s is at or past %s (%s)", formula, *check.FixedIn, cve)
+		return fmt.Sprintf("fixed here per OSV's Bitnami record: %s is at or past %s (%s)", formula, *check.FixedIn, cve)
 	case check.Verdict == verdictFixed:
-		return fmt.Sprintf("fixed here: %s is outside every Bitnami affected range (%s)", formula, cve)
+		return fmt.Sprintf("fixed here per OSV's Bitnami record: %s is outside every affected range (%s)", formula, cve)
 	case check.Verdict == verdictAffected && check.FixedIn != nil:
 		return fmt.Sprintf("affected: %s is below %s (%s)", formula, *check.FixedIn, cve)
 	case check.Verdict == verdictAffected:

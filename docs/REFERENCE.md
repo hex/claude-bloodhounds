@@ -152,7 +152,8 @@ check can read. Each check gives one verdict:
 - **affected**: a range holds the installed version, or `brew vulns` has an open advisory for that
   formula and CVE. An affected check is a finding, `zero-wire:<CVE id>:<formula>`, with Homebrew's
   upgrade as its fix, unless `brew vulns` already reports that advisory.
-- **fixed**: at least one record counts and none of them holds the installed version.
+- **fixed**: at least one record counts and none of them holds the installed version. The report, the
+  brief and the pane say "fixed here per OSV's Bitnami record", naming where the verdict came from.
 - **unverified**, with one of these reasons: OSV could not be reached and no cached record stood in;
   OSV has no Bitnami record of this formula for the CVE; the installed version is unknown or not a
   plain dotted version; more than one version is installed; the installed version is on the patch line

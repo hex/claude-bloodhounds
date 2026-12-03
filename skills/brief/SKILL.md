@@ -79,7 +79,8 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    `checks` is a formula its tags name, checked against one of its CVE ids in OSV's Bitnami version
    ranges: `verdict` is `fixed`, `affected` (also a `zero-wire:<CVE id>:<formula>` finding, unless a
    `brew-vuln` finding already covers it) or `unverified`, with `reason` saying why. Report each
-   verdict as the brief gives it. Never call a match fixed unless its check says `fixed`. Check by
+   verdict as the brief gives it, with its source: a `fixed` verdict is OSV's Bitnami record, so say
+   "fixed per OSV's Bitnami record". Never call a match fixed unless its check says `fixed`. Check by
    hand only the unverified checks and the possible matches: the apps and formulae in `matched_on`
    that no check covers, such as an app, a cask, or a formula in a briefing with no CVE ids. Check each
    as above, by its `cves` against the installed version; do not fetch the briefing's page. Say you
