@@ -79,6 +79,7 @@ func check(path string, fields map[string]any, doc analyze.Doc) error {
 			for _, key := range []string{"formula", "cve", "verdict"} {
 				need("zero_wire", "briefings", i, "checks", j, key)
 			}
+			have("zero_wire", "briefings", i, "checks", j, "record_age_hours")
 			if !slices.Contains(analyze.Verdicts, check.Verdict) {
 				refuse("holds a check of the Zero Wire briefing %s with the verdict %q, which no scan writes", b.Slug, check.Verdict)
 			}

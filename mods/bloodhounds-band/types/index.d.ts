@@ -69,7 +69,8 @@ export type FormulaRow = {
 export type KevMatch = { cve: Ref; vendor: string; product: string; matchedOn: readonly string[] }
 
 // A formula a briefing's tags name, checked against OSV's Bitnami ranges for one of the briefing's CVE ids: fixed, affected,
-// or unverified for the reason reasonLabel words.
+// or unverified for the reason reasonLabel words. recordAgeHours is the age at the scan of an old cached record that gave
+// the verdict, when one stood in for a failed fetch.
 export type Check = {
   formula: string
   installed: string | null
@@ -77,6 +78,7 @@ export type Check = {
   verdict: 'fixed' | 'affected' | 'unverified'
   fixedIn: string | null
   reasonLabel: string | null
+  recordAgeHours: number | null
 }
 
 // A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or one

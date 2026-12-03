@@ -256,7 +256,7 @@ func TestBriefingsJoinFindingsByCVEAndFlagAppsAndFormulaeTheirTagsName(t *testin
 		map[string]any{"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712",
 			"last_reviewed": "2026-11-19", "cves": []any{"CVE-2099-0798"}, "findings": []any{}, "matched_on": []any{"formula:php"},
 			"checks": []any{map[string]any{"formula": "php", "installed": nil, "cve": "CVE-2099-0798", "verdict": "unverified",
-				"fixed_in": nil, "reason": "version-unknown"}}},
+				"fixed_in": nil, "reason": "version-unknown", "record_age_hours": nil}}},
 	}
 	if !reflect.DeepEqual(zeroWire["briefings"], want) {
 		t.Errorf("briefings = %v, want %v", zeroWire["briefings"], want)

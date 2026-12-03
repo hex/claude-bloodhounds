@@ -5,12 +5,16 @@ package analyze
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/snapshot"
 )
 
 const testCVE = "CVE-2026-132825"
+
+// checkedAt is when the checks run.
+var checkedAt = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 
 // events is a SEMVER range's events from kind and version pairs.
 func events(pairs ...string) []map[string]string {
@@ -66,7 +70,8 @@ func TestAnInstalledVersionIsCheckedAgainstTheReleaseLineItIsOn(t *testing.T) {
 		{"5.0.0", "fixed", ptr("4.0.10")},
 	}
 	for _, c := range cases {
-		got := checkCVE("ruby", installedAt(c.installed), testCVE, found(map[string]*feeds.OSVRecord{"ruby": rubyRanges}), false)
+		got := checkCVE("ruby", installedAt(c.installed), testCVE, found(map[string]*feeds.OSVRecord{"ruby": rubyRanges}), false,
+			checkedAt)
 
 		want := Check{Formula: "ruby", Installed: ptr(c.installed), CVE: testCVE, Verdict: c.verdict, FixedIn: c.fixedIn}
 		if !reflect.DeepEqual(got, want) {
@@ -89,7 +94,7 @@ func TestLastAffectedIsInclusiveAndAnOpenRangeHasNoFix(t *testing.T) {
 	}
 	for _, c := range cases {
 		got := checkCVE("ruby", installedAt(c.installed), testCVE, found(map[string]*feeds.OSVRecord{"ruby": record("ruby", c.list)}),
-			false)
+			false, checkedAt)
 
 		want := Check{Formula: "ruby", Installed: ptr(c.installed), CVE: testCVE, Verdict: c.verdict}
 		if !reflect.DeepEqual(got, want) {
@@ -124,7 +129,7 @@ func TestASuffixedBitnamiBoundLeavesItsWholePatchLineUnverified(t *testing.T) {
 	for _, c := range cases {
 		installed := &snapshot.Installed{Name: "openjdk", Version: &c.installed}
 		got := checkCVE("openjdk", installed, testCVE, found(map[string]*feeds.OSVRecord{"openjdk": nil, "java": c.r, "jre": nil}),
-			false)
+			false, checkedAt)
 
 		want := Check{Formula: "openjdk", Installed: ptr(c.installed), CVE: testCVE, Verdict: c.verdict, FixedIn: c.fixedIn,
 			Reason: c.reason}
@@ -168,7 +173,7 @@ func TestWithSeveralRecordsAnyAffectedWinsAndFixedNeedsEveryRecordToClearIt(t *t
 	}
 	for _, c := range cases {
 		installed := &snapshot.Installed{Name: "openjdk@21", Version: ptr("21.0.7")}
-		got := checkCVE("openjdk@21", installed, testCVE, c.results, false)
+		got := checkCVE("openjdk@21", installed, testCVE, c.results, false, checkedAt)
 
 		want := Check{Formula: "openjdk@21", Installed: ptr("21.0.7"), CVE: testCVE, Verdict: c.verdict, FixedIn: c.fixedIn,
 			Reason: c.reason}
@@ -209,7 +214,7 @@ func TestARecordTheCheckCannotReadLeavesItUnverified(t *testing.T) {
 		"a link as a version":    record("ruby", events("introduced", "0", "fixed", "[4.0.10](https://example.invalid) | x")),
 	}
 	for name, r := range cases {
-		got := checkCVE("ruby", installedAt("4.0.11"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": r}), false)
+		got := checkCVE("ruby", installedAt("4.0.11"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": r}), false, checkedAt)
 
 		want := Check{Formula: "ruby", Installed: ptr("4.0.11"), CVE: testCVE, Verdict: "unverified", Reason: ptr("record-unusable")}
 		if !reflect.DeepEqual(got, want) {
@@ -218,7 +223,7 @@ func TestARecordTheCheckCannotReadLeavesItUnverified(t *testing.T) {
 	}
 	withGit := record("ruby", good)
 	withGit.Affected[0].Ranges = append(withGit.Affected[0].Ranges, feeds.OSVRange{Type: "GIT", Events: events("introduced", "abc")})
-	got := checkCVE("ruby", installedAt("4.0.11"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": withGit}), false)
+	got := checkCVE("ruby", installedAt("4.0.11"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": withGit}), false, checkedAt)
 	if want := (Check{Formula: "ruby", Installed: ptr("4.0.11"), CVE: testCVE, Verdict: "fixed", FixedIn: ptr("4.0.10")}); !reflect.DeepEqual(got, want) {
 		t.Errorf("a GIT range beside a SEMVER one: check = %v, want %v", describe(got), describe(want))
 	}
@@ -244,7 +249,7 @@ func TestAnInstalledVersionTheCheckCannotUseAndALookupWithNoAnswerAreUnverified(
 			Outcome: feeds.OSVUnavailable}}, ptr("4.0.10"), "osv-unavailable"},
 	}
 	for _, c := range cases {
-		got := checkCVE("ruby", c.installed, testCVE, c.results, false)
+		got := checkCVE("ruby", c.installed, testCVE, c.results, false, checkedAt)
 
 		want := Check{Formula: "ruby", Installed: c.shown, CVE: testCVE, Verdict: "unverified", Reason: &c.reason}
 		if !reflect.DeepEqual(got, want) {
@@ -254,7 +259,8 @@ func TestAnInstalledVersionTheCheckCannotUseAndALookupWithNoAnswerAreUnverified(
 }
 
 func TestAnOpenBrewVulnsAdvisoryMakesTheCheckAffected(t *testing.T) {
-	got := checkCVE("ruby", installedAt("4.0.10"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": rubyRanges}), true)
+	got := checkCVE("ruby", installedAt("4.0.10"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": rubyRanges}), true,
+		checkedAt)
 
 	want := Check{Formula: "ruby", Installed: ptr("4.0.10"), CVE: testCVE, Verdict: "affected"}
 	if !reflect.DeepEqual(got, want) {

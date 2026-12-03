@@ -170,7 +170,7 @@ func briefingRow(briefing analyze.Briefing, byFingerprint map[string]analyze.Fin
 	checks := []CheckRow{}
 	for _, check := range briefing.Checks {
 		row := CheckRow{Formula: check.Formula, Installed: check.Installed, CVE: CVELink{check.CVE, CVEURL(check.CVE)},
-			Verdict: check.Verdict, FixedIn: check.FixedIn, Reason: check.Reason}
+			Verdict: check.Verdict, FixedIn: check.FixedIn, Reason: check.Reason, RecordAgeHours: check.RecordAgeHours}
 		if check.Reason != nil {
 			label := analyze.ReasonLabel(*check.Reason)
 			row.ReasonLabel = &label

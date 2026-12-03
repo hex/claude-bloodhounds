@@ -102,7 +102,7 @@ func homebrewLines(b Brief) []string {
 // checkLine is a check's verdict in words, its CVE id written as cve.
 func checkLine(row CheckRow, cve string) string {
 	return analyze.CheckLine(analyze.Check{Formula: row.Formula, Installed: row.Installed, CVE: row.CVE.CVE,
-		Verdict: row.Verdict, FixedIn: row.FixedIn, Reason: row.Reason}, cve)
+		Verdict: row.Verdict, FixedIn: row.FixedIn, Reason: row.Reason, RecordAgeHours: row.RecordAgeHours}, cve)
 }
 
 func newKEVLine(b Brief) string {

@@ -84,13 +84,23 @@ func (b Briefing) Unchecked() []string {
 }
 
 // OSVState is how the OSV lookups of the checks stood for this scan: fresh, stale when a cached record stood in for a
-// failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no answer, or not-needed. Status
-// is empty in a findings.json written before checks were made.
+// failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no answer (FetchedAt is the oldest
+// record's that stood in for the other lookups, nil when none did), or not-needed. Status is empty in a findings.json
+// written before checks were made.
 type OSVState struct {
 	Status    string   `json:"status"`
 	FetchedAt *string  `json:"fetched_at"`
 	AgeHours  *float64 `json:"age_hours"`
 	Error     *string  `json:"error"`
+}
+
+// osvState is how the OSV lookups stood at now, with the age of the old records that stood in for failed fetches.
+func osvState(osv feeds.OSV, now time.Time) OSVState {
+	fetchedAt := osv.FetchedAt()
+	if osv.State() == feeds.Unavailable {
+		fetchedAt = osv.StandIn
+	}
+	return OSVState{Status: osv.State(), FetchedAt: fetchedAt, AgeHours: hoursSince(now, fetchedAt), Error: osv.FetchError()}
 }
 
 // NewKEVEntry is a KEV entry added since the last scan saw the catalog, and what on this Mac it may concern.
@@ -240,7 +250,7 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 			return item.Kind == "brew-vuln" && namesFormula(item.Formula.Name, formula) && slices.Contains(item.CVEs, cve)
 		})
 	}
-	checks := zeroWireChecks(zeroWire.Briefings, snap, osv, advised)
+	checks := zeroWireChecks(zeroWire.Briefings, snap, osv, advised, now)
 	found = append(found, zeroWireFindings(zeroWire.Briefings, checks, snap, advised, kevIDs)...)
 	found = append(found, carryZeroWire(previous, found, checks, snap)...)
 	// A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
@@ -281,12 +291,11 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 		KEV:             kevState,
 		EPSS:            EPSSState{Status: epss.State(), FetchedAt: epss.FetchedAt(), Error: epss.FetchError()},
 		ZeroWire:        zeroWireState,
-		OSV: OSVState{Status: osv.State(), FetchedAt: osv.FetchedAt(), AgeHours: hoursSince(now, osv.FetchedAt()),
-			Error: osv.FetchError()},
-		Counts:       counts,
-		Findings:     found,
-		Resolved:     resolved,
-		NewKEV:       newKEV,
-		KEVWatermark: watermark,
+		OSV:             osvState(osv, now),
+		Counts:          counts,
+		Findings:        found,
+		Resolved:        resolved,
+		NewKEV:          newKEV,
+		KEVWatermark:    watermark,
 	}
 }

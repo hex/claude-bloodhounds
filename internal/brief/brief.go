@@ -153,15 +153,17 @@ type BriefingRow struct {
 }
 
 // CheckRow is a formula checked against one CVE id of a briefing: its installed version, the verdict (fixed, affected or
-// unverified), the fixed version that decided it, and the reason it is unverified with that reason's words.
+// unverified), the fixed version that decided it, the reason it is unverified with that reason's words, and the age in
+// hours at the scan of an old cached record that gave the verdict.
 type CheckRow struct {
-	Formula     string  `json:"formula"`
-	Installed   *string `json:"installed"`
-	CVE         CVELink `json:"cve"`
-	Verdict     string  `json:"verdict"`
-	FixedIn     *string `json:"fixed_in"`
-	Reason      *string `json:"reason"`
-	ReasonLabel *string `json:"reason_label"`
+	Formula        string   `json:"formula"`
+	Installed      *string  `json:"installed"`
+	CVE            CVELink  `json:"cve"`
+	Verdict        string   `json:"verdict"`
+	FixedIn        *string  `json:"fixed_in"`
+	Reason         *string  `json:"reason"`
+	ReasonLabel    *string  `json:"reason_label"`
+	RecordAgeHours *float64 `json:"record_age_hours"`
 }
 
 // NewKEV is how many KEV entries are new since the last scan, and those that may concern this Mac.

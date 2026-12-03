@@ -85,19 +85,23 @@ func TestAFindingsFileTheBriefCannotReadIsRefused(t *testing.T) {
 			"holds the Zero Wire briefing examplelib-flaw, which names the finding brew-vuln:examplelib:CVE-2099-0711 that " +
 				"the file does not hold"},
 		{"a check with a verdict no scan writes", func(doc map[string]any) {
-			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711", "verdict": "safe"}}
+			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711", "verdict": "safe",
+				"record_age_hours": nil}}
 		}, `holds a check of the Zero Wire briefing examplelib-flaw with the verdict "safe", which no scan writes`},
 		{"an unverified check with an unknown reason", func(doc map[string]any) {
 			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711",
-				"verdict": "unverified", "reason": "busy"}}
+				"verdict": "unverified", "reason": "busy", "record_age_hours": nil}}
 		}, "holds an unverified check of the Zero Wire briefing examplelib-flaw with no reason a scan writes"},
 		{"a fixed check with a reason", func(doc map[string]any) {
 			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711",
-				"verdict": "fixed", "reason": "busy"}}
+				"verdict": "fixed", "reason": "busy", "record_age_hours": nil}}
 		}, "holds a fixed check of the Zero Wire briefing examplelib-flaw with a reason, which only an unverified check has"},
 		{"a check with no verdict", func(doc map[string]any) {
 			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711"}}
 		}, "has no zero_wire.briefings[0].checks[0].verdict"},
+		{"a check with no record age", func(doc map[string]any) {
+			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711", "verdict": "fixed"}}
+		}, "has no zero_wire.briefings[0].checks[0].record_age_hours"},
 		{"a scan time that is no time", func(doc map[string]any) { doc["generated_at"] = "yesterday" },
 			`has a generated_at that is no time: "yesterday" is not of the form %Y-%m-%dT%H:%M:%SZ`},
 	}

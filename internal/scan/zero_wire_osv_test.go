@@ -6,6 +6,7 @@
 package scan
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -76,7 +77,7 @@ func checksIn(doc map[string]any) map[string]any {
 
 func check(formula string, installed any, cve, verdict string, fixedIn, reason any) map[string]any {
 	return map[string]any{"formula": formula, "installed": installed, "cve": cve, "verdict": verdict, "fixed_in": fixedIn,
-		"reason": reason}
+		"reason": reason, "record_age_hours": nil}
 }
 
 func TestEachFormulaABriefingNamesIsCheckedAgainstOSVsBitnamiRanges(t *testing.T) {
@@ -381,9 +382,10 @@ func TestTheReportAndTheBriefSayEachChecksVerdict(t *testing.T) {
 	cve := map[string]any{"cve": "CVE-2026-140001", "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-140001"}
 	wantChecks := []any{
 		map[string]any{"formula": "brotli", "installed": "1.2.0", "cve": cve, "verdict": "unverified", "fixed_in": nil,
-			"reason": "no-bitnami-record", "reason_label": "OSV has no Bitnami record of this formula for the CVE"},
+			"reason": "no-bitnami-record", "reason_label": "OSV has no Bitnami record of this formula for the CVE",
+			"record_age_hours": nil},
 		map[string]any{"formula": "node", "installed": "26.12.0", "cve": cve, "verdict": "affected", "fixed_in": "26.12.1",
-			"reason": nil, "reason_label": nil},
+			"reason": nil, "reason_label": nil, "record_age_hours": nil},
 	}
 	if !reflect.DeepEqual(node["checks"], wantChecks) || !reflect.DeepEqual(node["possible_match"], []any{}) {
 		t.Errorf("node2shell checks = %v, possible match %v; want %v, []", node["checks"], node["possible_match"], wantChecks)
@@ -399,8 +401,41 @@ func TestTheReportSaysHowOSVStood(t *testing.T) {
 	c.scanWith(now.Add(21*time.Hour), c.down("osv"))
 	lines = append(lines, "- OSV: stale. A lookup failed; using records cached 21.0 h ago.\n",
 		"- The failed fetches, with their errors:\n\n```text\nOSV: could not fetch "+
-			"https://down.example/unreachable/CVE-2026-132825: connection refused\n```\n")
+			"https://down.example/unreachable/CVE-2026-132825: connection refused\n```\n",
+		"check: fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825), from a record "+
+			"cached 21.0 h before the scan\n")
 	stale := c.read("report.md")
+	// With node's CVE record gone from osv.json, its lookup has no answer while the others use their old records.
+	var cache map[string]map[string]any
+	if err := json.Unmarshal([]byte(c.read("osv.json")), &cache); err != nil {
+		t.Fatal(err)
+	}
+	delete(cache["records"], "CVE-2026-140001")
+	if text, err := json.Marshal(cache); err != nil {
+		t.Fatal(err)
+	} else if err := os.WriteFile(filepath.Join(c.data, "osv.json"), text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	partly := c.scanWith(now.Add(21*time.Hour+30*time.Minute), c.down("osv"))
+	partlyReport := c.read("report.md")
+	for _, line := range []string{"- OSV: unavailable for some checks. A lookup failed with no cached record, so those " +
+		"checks are unverified. Other checks used records cached 21.5 h ago.\n",
+		"check: fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825), from a record " +
+			"cached 21.5 h before the scan\n",
+		"check: could not verify node (CVE-2026-140001): OSV could not be reached and no cached record stood in\n"} {
+		if !strings.Contains(partlyReport, line) {
+			t.Errorf("the partly unavailable report lacks %q:\n%s", line, partlyReport)
+		}
+	}
+	if line := "- [ruby2shell](https://radar.cloudflare.com/zero-wire/ruby2shell): fixed here per OSV's Bitnami record: " +
+		"ruby 4.0.10 is at or past 4.0.10 ([CVE-2026-132825](https://nvd.nist.gov/vuln/detail/CVE-2026-132825)), from a " +
+		"record cached 21.5 h before the scan.\n"; !strings.Contains(c.markdown(partly, 22), line) {
+		t.Errorf("the brief lacks %q:\n%s", line, c.markdown(partly, 22))
+	}
+	ruby := c.view(partly, 22)["zero_wire"].(map[string]any)["briefings"].([]any)[0].(map[string]any)["checks"].([]any)[0]
+	if age := ruby.(map[string]any)["record_age_hours"]; age != 21.5 {
+		t.Errorf("ruby's check in brief --json has record_age_hours %v, want 21.5", age)
+	}
 	if err := os.Remove(filepath.Join(c.data, "osv.json")); err != nil {
 		t.Fatal(err)
 	}

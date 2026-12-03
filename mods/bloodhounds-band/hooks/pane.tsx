@@ -344,11 +344,13 @@ function newKev(ui: Ui, brief: Brief, columns: number) {
   )
 }
 
-// A check's verdict in words, after its CVE id: affected in the error colour, the others dim.
+// A check's verdict in words, after its CVE id, with the age of an old cached record that gave it: affected in the error
+// colour, the others dim.
 function checkRow(ui: Ui, check: Check) {
   const { Box, Text } = ui
   const formula = check.installed === null ? check.formula : `${check.formula} ${check.installed}`
-  const words = (() => {
+  const age = check.recordAgeHours === null ? '' : `, from a record cached ${check.recordAgeHours.toFixed(1)} h before the scan`
+  const verdict = (() => {
     switch (check.verdict) {
       case 'fixed':
         return check.fixedIn === null
@@ -360,6 +362,7 @@ function checkRow(ui: Ui, check: Check) {
         return `could not verify ${check.formula}: ${check.reasonLabel}`
     }
   })()
+  const words = verdict + age
   return (
     <Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
       {link(ui, check.cve)}

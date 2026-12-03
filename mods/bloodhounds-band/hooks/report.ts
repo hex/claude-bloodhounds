@@ -73,6 +73,11 @@ function score(value: unknown, path: string): number {
   return value
 }
 
+function hours(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !(value >= 0)) throw new Error(`${path} is ${JSON.stringify(value)}, not an age in hours`)
+  return value
+}
+
 function list<T>(value: unknown, path: string, item: (value: unknown, path: string) => T): T[] {
   if (!Array.isArray(value)) throw new Error(`${path} is ${JSON.stringify(value)}, not a list`)
   return value.map((one, index) => item(one, `${path}[${index}]`))
@@ -212,6 +217,7 @@ function check(value: unknown, path: string): Check {
     verdict,
     fixedIn: nullable(item.fixed_in, `${path}.fixed_in`, text),
     reasonLabel,
+    recordAgeHours: nullable(item.record_age_hours, `${path}.record_age_hours`, hours),
   }
 }
 

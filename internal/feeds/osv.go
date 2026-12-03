@@ -54,17 +54,22 @@ type OSVKey struct {
 	Candidate string
 }
 
-// OSVResult is a lookup's outcome, and the Bitnami record when it is OSVFound.
+// OSVResult is a lookup's outcome, the Bitnami record when it is OSVFound, and StandIn: when the oldest record behind
+// the result was fetched, if a cached record older than 20 hours stood in for a failed fetch, nil otherwise.
 type OSVResult struct {
 	Outcome string
 	Record  *OSVRecord
+	StandIn *string
 }
 
 // OSV is how the lookups stood (fresh, stale when a cached record stood in for a failed fetch, unavailable when a lookup
-// failed with none, or not-needed), and each lookup's result.
+// failed with none, or not-needed), each lookup's result, and StandIn: when the oldest record that stood in for a failed
+// fetch was fetched, nil when none did. Status keeps no fetch time once a lookup is unavailable, so StandIn gives the
+// age of the old records the other lookups used.
 type OSV struct {
 	Status
 	Results map[OSVKey]OSVResult
+	StandIn *string
 }
 
 // OSVRecord is what a check reads of an OSV record, in the OSV schema's shape: Aliases holds its aliases and upstream
@@ -292,14 +297,14 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 	var staleSince *osvEntry
 	unreached := false
 	// get is the record id, which must list lists when that is not empty, as fresh from the cache, fetched, or stale from
-	// the cache when the fetch fails; or why there is none.
-	get := func(id, lists string) (*OSVRecord, string, error) {
+	// the cache when the fetch fails, with that stale entry; or why there is none.
+	get := func(id, lists string) (*OSVRecord, string, *osvEntry, error) {
 		listing := func(record *OSVRecord) bool { return lists == "" || slices.Contains(record.Aliases, lists) }
 		entry, cached := cache[id]
 		cached = cached && listing(entry.Record)
 		if cached && now.Sub(entry.fetched) < osvMaxAge {
 			used[id] = entry
-			return entry.Record, OSVFound, nil
+			return entry.Record, OSVFound, nil, nil
 		}
 		if !unreached {
 			record, err := fetchOSV(ctx, endpoints, id, lists)
@@ -307,23 +312,21 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			switch {
 			case err == nil:
 				used[id] = osvEntry{FetchedAt: formatTime(now), Record: record, fetched: now}
-				return record, OSVFound, nil
+				return record, OSVFound, nil, nil
 			case !errors.As(err, &failed):
-				return nil, "", err
+				return nil, "", nil, err
 			case failed.status == 404 && lists == "":
-				return nil, OSVNoRecord, nil
+				return nil, OSVNoRecord, nil, nil
 			}
 			unreached = failed.unreached
 			failures = append(failures, failed.message)
 		}
 		if cached {
 			used[id] = entry
-			if staleSince == nil || entry.fetched.Before(staleSince.fetched) {
-				staleSince = &entry
-			}
-			return entry.Record, OSVFound, nil
+			staleSince = older(staleSince, &entry)
+			return entry.Record, OSVFound, &entry, nil
 		}
-		return nil, OSVUnavailable, nil
+		return nil, OSVUnavailable, nil, nil
 	}
 	unavailable := false
 	for i, lookup := range lookups {
@@ -333,7 +336,7 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			}
 			continue
 		}
-		cveRecord, outcome, err := get(lookup.CVE, "")
+		cveRecord, outcome, cveStandIn, err := get(lookup.CVE, "")
 		if err != nil {
 			return OSV{}, err
 		}
@@ -346,11 +349,15 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			case !osvPackageName.MatchString(name) || !slices.Contains(cveRecord.Aliases, alias):
 				results[key] = OSVResult{Outcome: OSVNoRecord}
 			default:
-				record, found, err := get(alias, lookup.CVE)
+				record, found, standIn, err := get(alias, lookup.CVE)
 				if err != nil {
 					return OSV{}, err
 				}
-				results[key] = OSVResult{Outcome: found, Record: record}
+				result := OSVResult{Outcome: found, Record: record}
+				if standIn = older(cveStandIn, standIn); standIn != nil && found == OSVFound {
+					result.StandIn = &standIn.FetchedAt
+				}
+				results[key] = result
 			}
 			unavailable = unavailable || results[key].Outcome == OSVUnavailable
 		}
@@ -369,7 +376,19 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 	default:
 		status = fresh(oldestFetch(used, now))
 	}
-	return OSV{Status: status, Results: results}, nil
+	osv := OSV{Status: status, Results: results}
+	if staleSince != nil {
+		osv.StandIn = &staleSince.FetchedAt
+	}
+	return osv, nil
+}
+
+// older is whichever of two cached entries was fetched first, either being nil when there is none.
+func older(a, b *osvEntry) *osvEntry {
+	if a == nil || b != nil && b.fetched.Before(a.fetched) {
+		return b
+	}
+	return a
 }
 
 // unavailableStatus is the first failure's message, with how many other lookups failed when any did.

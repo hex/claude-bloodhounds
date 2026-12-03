@@ -7,8 +7,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"claude-bloodhounds/internal/feeds"
+	"claude-bloodhounds/internal/pyvalue"
 	"claude-bloodhounds/internal/snapshot"
 )
 
@@ -52,33 +54,40 @@ func ReasonLabel(key string) string {
 }
 
 // Check is a formula here checked against one CVE of a briefing: its installed version (nil when unknown), the verdict,
-// the fixed version that decided it when there is one, and why it is unverified.
+// the fixed version that decided it when there is one, why it is unverified, and the age in hours at the scan of the
+// oldest record behind a fixed or affected verdict when a cached record older than 20 hours stood in for a failed fetch.
 type Check struct {
-	Formula   string  `json:"formula"`
-	Installed *string `json:"installed"`
-	CVE       string  `json:"cve"`
-	Verdict   string  `json:"verdict"`
-	FixedIn   *string `json:"fixed_in"`
-	Reason    *string `json:"reason"`
+	Formula        string   `json:"formula"`
+	Installed      *string  `json:"installed"`
+	CVE            string   `json:"cve"`
+	Verdict        string   `json:"verdict"`
+	FixedIn        *string  `json:"fixed_in"`
+	Reason         *string  `json:"reason"`
+	RecordAgeHours *float64 `json:"record_age_hours"`
 }
 
 // CheckLine says a check's verdict in words, cve standing for its CVE id as the caller writes it (a link or the id):
 // "fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-1)", "affected: node 26.12.0 is
-// below 26.12.1 (...)" or "could not verify brotli (...): <the reason's label>".
+// below 26.12.1 (...)" or "could not verify brotli (...): <the reason's label>". A verdict an old cached record gave
+// ends with its age: "(CVE-2026-1), from a record cached 21.0 h before the scan".
 func CheckLine(check Check, cve string) string {
 	formula := check.Formula
 	if check.Installed != nil {
 		formula += " " + *check.Installed
 	}
+	about := "(" + cve + ")"
+	if check.RecordAgeHours != nil {
+		about += fmt.Sprintf(", from a record cached %s h before the scan", pyvalue.Float(*check.RecordAgeHours))
+	}
 	switch {
 	case check.Verdict == verdictFixed && check.FixedIn != nil:
-		return fmt.Sprintf("fixed here per OSV's Bitnami record: %s is at or past %s (%s)", formula, *check.FixedIn, cve)
+		return fmt.Sprintf("fixed here per OSV's Bitnami record: %s is at or past %s %s", formula, *check.FixedIn, about)
 	case check.Verdict == verdictFixed:
-		return fmt.Sprintf("fixed here per OSV's Bitnami record: %s is outside every affected range (%s)", formula, cve)
+		return fmt.Sprintf("fixed here per OSV's Bitnami record: %s is outside every affected range %s", formula, about)
 	case check.Verdict == verdictAffected && check.FixedIn != nil:
-		return fmt.Sprintf("affected: %s is below %s (%s)", formula, *check.FixedIn, cve)
+		return fmt.Sprintf("affected: %s is below %s %s", formula, *check.FixedIn, about)
 	case check.Verdict == verdictAffected:
-		return fmt.Sprintf("affected: %s (%s)", formula, cve)
+		return fmt.Sprintf("affected: %s %s", formula, about)
 	case check.Verdict == verdictUnverified:
 		return fmt.Sprintf("could not verify %s (%s): %s", check.Formula, cve, ReasonLabel(*check.Reason))
 	}
@@ -283,8 +292,10 @@ func readRecord(record *feeds.OSVRecord, name string, installed []string) readin
 // checkCVE checks the formula, installed as Homebrew lists it (nil when it does not), against cve with OSV's lookup
 // results. advised is true when brew vulns has an open advisory of the formula for cve, which makes it affected.
 // Otherwise it is affected when any Bitnami record holds the installed version, fixed when every name OSV answered for
-// has a record that clears it, and unverified for anything less.
-func checkCVE(formula string, installed *snapshot.Installed, cve string, results map[feeds.OSVKey]feeds.OSVResult, advised bool) Check {
+// has a record that clears it, and unverified for anything less. A fixed or affected verdict from a cached record that
+// stood in for a failed fetch carries that record's age at now.
+func checkCVE(formula string, installed *snapshot.Installed, cve string, results map[feeds.OSVKey]feeds.OSVResult, advised bool,
+	now time.Time) Check {
 	check := Check{Formula: formula, CVE: cve}
 	if installed != nil {
 		check.Installed = installed.Version
@@ -309,6 +320,7 @@ func checkCVE(formula string, installed *snapshot.Installed, cve string, results
 	}
 	says := map[string]bool{}
 	var clear *bound
+	var oldest *float64
 	for _, name := range bitnamiCandidates(formula) {
 		result, looked := results[feeds.OSVKey{CVE: cve, Candidate: name}]
 		if !looked {
@@ -319,13 +331,17 @@ func checkCVE(formula string, installed *snapshot.Installed, cve string, results
 			continue
 		}
 		read := readRecord(result.Record, name, key)
+		age := hoursSince(now, result.StandIn)
 		if read.says == verdictAffected {
-			check.Verdict, check.FixedIn = verdictAffected, versionOf(read.fixed)
+			check.Verdict, check.FixedIn, check.RecordAgeHours = verdictAffected, versionOf(read.fixed), age
 			return check
 		}
 		says[read.says] = true
 		if read.says == verdictFixed && read.fixed != nil && (clear == nil || compareKeys(read.fixed.key, clear.key) > 0) {
 			clear = read.fixed
+		}
+		if read.says == verdictFixed && age != nil && (oldest == nil || *age > *oldest) {
+			oldest = age
 		}
 	}
 	for _, reason := range []struct{ said, reason string }{
@@ -341,7 +357,7 @@ func checkCVE(formula string, installed *snapshot.Installed, cve string, results
 	if !says[verdictFixed] {
 		return unverified(reasonNoRecord)
 	}
-	check.Verdict, check.FixedIn = verdictFixed, versionOf(clear)
+	check.Verdict, check.FixedIn, check.RecordAgeHours = verdictFixed, versionOf(clear), oldest
 	return check
 }
 

@@ -5,6 +5,7 @@ package analyze
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"claude-bloodhounds/internal/feeds"
 	"claude-bloodhounds/internal/snapshot"
@@ -119,9 +120,9 @@ func ZeroWireLookups(snap snapshot.Snapshot, zeroWire feeds.ZeroWire) []feeds.OS
 
 // zeroWireChecks are the checks of each briefing by slug: every formula its tags name against each of its CVE ids, in
 // the order of the formulae, then the CVE ids. advised tells whether brew vulns has an open advisory of a formula for
-// a CVE id.
+// a CVE id. now is the scan's time, from which an old record's age is told.
 func zeroWireChecks(briefings []feeds.Briefing, snap snapshot.Snapshot, osv feeds.OSV,
-	advised func(formula, cve string) bool) map[string][]Check {
+	advised func(formula, cve string) bool, now time.Time) map[string][]Check {
 	checks := map[string][]Check{}
 	haystack := matchHaystack(snap)
 	for _, briefing := range briefings {
@@ -129,7 +130,7 @@ func zeroWireChecks(briefings []feeds.Briefing, snap snapshot.Snapshot, osv feed
 		for _, name := range formulaeHit(briefingHits(briefing, haystack), snap) {
 			installed, _ := installedFormula(snap, name)
 			for _, cve := range briefing.CVEs {
-				list = append(list, checkCVE(name, installed, cve, osv.Results, advised(name, cve)))
+				list = append(list, checkCVE(name, installed, cve, osv.Results, advised(name, cve), now))
 			}
 		}
 		checks[briefing.Slug] = list

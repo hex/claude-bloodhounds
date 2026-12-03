@@ -255,7 +255,7 @@ func TestTheBriefLinksEachBriefingBySlugAndThePaneGetsItsTitle(t *testing.T) {
 		 "checks": [{"formula": "php", "installed": null,
 		   "cve": {"cve": "CVE-2099-0798", "url": "https://nvd.nist.gov/vuln/detail/CVE-2099-0798"}, "verdict": "unverified",
 		   "fixed_in": null, "reason": "version-unknown",
-		   "reason_label": "the installed version is unknown or not a plain dotted version"}],
+		   "reason_label": "the installed version is unknown or not a plain dotted version", "record_age_hours": null}],
 		 "possible_match": []}]}`)
 	if !reflect.DeepEqual(view["zero_wire"], zeroWire) {
 		t.Errorf("zero_wire =\n%v\nwant\n%v", view["zero_wire"], zeroWire)

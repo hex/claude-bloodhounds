@@ -35,11 +35,11 @@ const NODE2SHELL = {
   found_cves: [], formulae: [], matched_on: ['formula:brotli', 'formula:node'], possible_match: [], checks: [
     { formula: 'brotli', installed: '1.2.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
       verdict: 'unverified', fixed_in: null, reason: 'no-bitnami-record',
-      reason_label: 'OSV has no Bitnami record of this formula for the CVE' },
+      reason_label: 'OSV has no Bitnami record of this formula for the CVE', record_age_hours: null },
     { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
-      verdict: 'affected', fixed_in: '26.12.1', reason: null, reason_label: null },
+      verdict: 'affected', fixed_in: '26.12.1', reason: null, reason_label: null, record_age_hours: null },
     { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0602', url: NVD + 'CVE-2099-0602' },
-      verdict: 'fixed', fixed_in: '26.11.0', reason: null, reason_label: null },
+      verdict: 'fixed', fixed_in: '26.11.0', reason: null, reason_label: null, record_age_hours: 21 },
   ],
 }
 const BRIEF = {
@@ -651,7 +651,10 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
     expect(seen(drawn, 'could not verify brotli: OSV has no Bitnami record of this formula for the CVE')?.dimColor).toBe(true)
     expect(seen(drawn, 'affected: node 26.12.0 is below 26.12.1')).toEqual({ text: 'affected: node 26.12.0 is below 26.12.1',
       color: 'error', weight: undefined, dimColor: undefined })
-    expect(seen(drawn, "fixed here per OSV's Bitnami record: node 26.12.0 is at or past 26.11.0")?.dimColor).toBe(true)
+    expect(
+      seen(drawn, "fixed here per OSV's Bitnami record: node 26.12.0 is at or past 26.11.0, from a record cached 21.0 h before the scan")
+        ?.dimColor,
+    ).toBe(true)
     expect(seen(drawn, 'Full report: ~/data/report.md')?.text).toBeDefined()
     expect(drawn.links).toEqual([
       ['Apple security releases', APPLE],
@@ -788,6 +791,7 @@ test('brief output of another version, or with a link that is not https, is refu
   for (const [change, error] of [
     [{ verdict: 'safe' }, 'zero_wire.briefings[0].checks[1].verdict is "safe", not a verdict'],
     [{ reason_label: 'busy' }, 'zero_wire.briefings[0].checks[1].reason_label is "busy" for the verdict affected'],
+    [{ record_age_hours: 'old' }, 'zero_wire.briefings[0].checks[1].record_age_hours is "old", not an age in hours'],
   ] as const) {
     const checks = [NODE2SHELL.checks[0], { ...NODE2SHELL.checks[1], ...change }]
     state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, zero_wire: { status: 'fresh', briefings: [{ ...NODE2SHELL, checks }] } }) }

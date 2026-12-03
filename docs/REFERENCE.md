@@ -144,7 +144,8 @@ for the CVE id's record, then for the Bitnami record its aliases list as `BIT-<n
 where the name is the formula's without its tap and `@` version (for `openjdk`, also `java` and
 `jre`). It asks about 30 CVE ids a scan at most, stops asking after a request that gets no answer,
 and gives up after 60 s. It keeps each record in `osv.json` and asks again after 20 h; when a request
-fails it uses the kept record and the report gives its age.
+fails it uses the kept record, and the report's Coverage and every verdict that record gives, in the
+report, the brief and the pane, state its age.
 
 A record counts only when it is a Bitnami record of that name, not withdrawn, with version ranges the
 check can read. Each check gives one verdict:
