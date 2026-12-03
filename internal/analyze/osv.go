@@ -372,22 +372,19 @@ func boundText(b *bound) *string {
 	return &text
 }
 
-// boundReach is the upgrade key for upgrading to target, for a zero-wire finding fixed at the bounds fixedVersions holds
-// as OSV gives them, at most one: at or past the bound, or past the patch line of a Bitnami build's bound, the upgrade
-// reaches the fix; below it, it falls short; on that patch line, the fix is unverified, as a check of that version is.
-func boundReach(target string, fixedVersions []string) string {
-	targetKey, ok := versionKey(target)
-	if !ok || len(fixedVersions) != 1 {
-		return fixUnverified
+// upgradeVerdict is the upgrade key for upgrading formula to target against cve: what a check of target would say with
+// results, this scan's OSV lookups. Fixed reaches the fix and affected falls short. Unverified, for any reason or because
+// this scan did not look the CVE up, leaves the fix unverified, so no label promises more than a check of target would.
+func upgradeVerdict(formula, cve, target string, results map[feeds.OSVKey]feeds.OSVResult, now time.Time) string {
+	for _, name := range bitnamiCandidates(formula) {
+		if _, looked := results[feeds.OSVKey{CVE: cve, Candidate: name}]; !looked {
+			return fixUnverified
+		}
 	}
-	fixed, ok := parseBound(fixedVersions[0])
-	if !ok {
-		return fixUnverified
-	}
-	switch holds(targetKey, fixed, true, false) {
-	case yes:
+	switch checkCVE(formula, &snapshot.Installed{Name: formula, Version: &target}, cve, results, false, now).Verdict {
+	case verdictFixed:
 		return reachesFix
-	case no:
+	case verdictAffected:
 		return shortOfFix
 	}
 	return fixUnverified
@@ -417,9 +414,11 @@ func comparable(installed *snapshot.Installed) bool {
 
 // zeroWireFindings are the findings of the affected checks, one per formula and CVE id, leaving out a check that is
 // affected because brew vulns has an open advisory for it: that advisory is the finding. KEV makes one critical, as it
-// does an advisory. EPSS scores are fetched before the checks are made, so these findings have none.
+// does an advisory. EPSS scores are fetched before the checks are made, so these findings have none. results and now
+// are the checks' OSV lookups and time, which judge the upgrade on offer.
 func zeroWireFindings(briefings []feeds.Briefing, checks map[string][]Check, snap snapshot.Snapshot,
-	advised func(formula, cve string) bool, kevIDs map[string]bool) []Finding {
+	advised func(formula, cve string) bool, kevIDs map[string]bool, results map[feeds.OSVKey]feeds.OSVResult,
+	now time.Time) []Finding {
 	var found []Finding
 	seen := map[string]bool{}
 	for _, briefing := range briefings {
@@ -429,7 +428,7 @@ func zeroWireFindings(briefings []feeds.Briefing, checks map[string][]Check, sna
 				continue
 			}
 			seen[fingerprint] = true
-			found = append(found, zeroWireFinding(check, snap, kevIDs[check.CVE]))
+			found = append(found, zeroWireFinding(check, snap, kevIDs[check.CVE], results, now))
 		}
 	}
 	return found
@@ -450,7 +449,8 @@ func zeroWireFingerprint(cve, formula string) string {
 	return "zero-wire:" + cve + ":" + formula
 }
 
-func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
+func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, results map[feeds.OSVKey]feeds.OSVResult,
+	now time.Time) Finding {
 	version := *check.Installed
 	fixed := []string{}
 	evidence := fmt.Sprintf("OSV's Bitnami ranges for %s hold %s %s; ", check.CVE, check.Formula, version)
@@ -470,7 +470,7 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
 		evidence += " CISA lists it as exploited in the wild (KEV)."
 	}
 	fix, upgradeTo, upgrade := upgradeOffer(snap.Brew.Outdated, outdatedName(snap, check.Formula), checkedAtInstalled,
-		func(target string) string { return boundReach(target, fixed) })
+		func(target string) string { return upgradeVerdict(check.Formula, check.CVE, target, results, now) })
 	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
 		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
 	found.CVEs = []string{check.CVE}
@@ -482,8 +482,10 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
 // carryZeroWire returns the last scan's zero-wire findings this scan did not find again, carried with the time of the
 // scan that last found them. Only proof settles one: a check of the formula against the CVE that says fixed, Homebrew
 // gone, or brew list read without the formula. Anything else (OSV unreachable or over the limit, the briefing gone, brew
-// list unread, an open brew vulns advisory, the version unknown or changed) leaves it open, whatever the version.
-func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check, snap snapshot.Snapshot) []Finding {
+// list unread, an open brew vulns advisory, the version unknown or changed) leaves it open, whatever the version. Its
+// upgrade reads as a check of the target would with results, this scan's OSV lookups, at now.
+func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check, snap snapshot.Snapshot,
+	results map[feeds.OSVKey]feeds.OSVResult, now time.Time) []Finding {
 	if previous == nil {
 		return nil
 	}
@@ -515,8 +517,13 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 				"finds that version fixed.", formula.Name, *installed.Version)
 			formula.UpgradeTo, formula.Upgrade = nil, nil
 		} else {
+			// A finding names one CVE; one that names another count is judged against none, so its fix stays unverified.
+			cve := ""
+			if len(old.CVEs) == 1 {
+				cve = old.CVEs[0]
+			}
 			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeOffer(snap.Brew.Outdated, outdatedName(snap, formula.Name),
-				checkedAtInstalled, func(target string) string { return boundReach(target, formula.FixedVersions) })
+				checkedAtInstalled, func(target string) string { return upgradeVerdict(formula.Name, cve, target, results, now) })
 		}
 		item.Formula = &formula
 		carried = append(carried, item)

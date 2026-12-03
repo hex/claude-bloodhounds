@@ -256,8 +256,8 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 		})
 	}
 	checks := zeroWireChecks(zeroWire.Briefings, snap, osv, advised, now)
-	found = append(found, zeroWireFindings(zeroWire.Briefings, checks, snap, advised, kevIDs)...)
-	found = append(found, carryZeroWire(previous, found, checks, snap)...)
+	found = append(found, zeroWireFindings(zeroWire.Briefings, checks, snap, advised, kevIDs, osv.Results, now)...)
+	found = append(found, carryZeroWire(previous, found, checks, snap, osv.Results, now)...)
 	// A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
 	for i := range found {
 		found[i].ZeroWire = []string{}

@@ -173,8 +173,15 @@ check can read. Each check gives one verdict:
 A Bitnami bound such as `27.0.1-1` is a rebuild of 27.0.1, so it covers the whole 27.0.1 patch line:
 the check calls an installed 27.0.1 unverified, never fixed or affected. A verdict and a finding give
 such a bound as OSV does, `27.0.1-1`, and the finding's evidence says 27.0.1 itself may or may not
-hold the fix. Its fix calls an upgrade to a version on that patch line "fix unverified", never "fixed
-by the upgrade", which only an upgrade past the patch line earns.
+hold the fix.
+
+A `zero-wire` finding's fix labels Homebrew's newer version by what a check of that version would say
+against every range of every record the scan read for the formula and CVE: "fixed by the upgrade"
+when it would say fixed, "not fixed by the upgrade" when it would say affected, and "fix unverified"
+when it would be unverified for any reason, such as a version on a Bitnami build's patch line, or when
+the scan has no record to check it against. For example, ruby 3.3.13 with Homebrew at 4.0.9, which a
+range from 4.0.0 to 4.0.10 holds, reads "not fixed by the upgrade", though 4.0.9 is past the 3.3.14
+fix of its own line.
 
 A `zero-wire` finding resolves only when a check of that formula against that CVE says fixed, when
 you uninstall the formula, or when Homebrew is gone. Any other Go scan carries it, whatever the installed
@@ -309,7 +316,8 @@ Each offer labels every advisory of the formula:
 | fix unverified | The advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines. |
 
 A fixed version at or below the installed one belongs to another release line and does not count.
-The report's Homebrew advisories table and the session-start note use the same labels.
+A `zero-wire` finding's labels come from a check of Homebrew's version instead; see
+[Checking a formula match](#checking-a-formula-match). The report's Homebrew advisories table and the session-start note use the same labels.
 
 A vulnerable formula Homebrew has no newer version of gets the fix "Homebrew has no newer version
 yet". An advisory carried from an earlier scan whose formula is not outdated now asks for a recheck

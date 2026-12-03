@@ -143,8 +143,8 @@ func TestASuffixedBitnamiBoundLeavesItsWholePatchLineUnverified(t *testing.T) {
 func TestAnUpgradeOntoASuffixedBitnamiBoundsPatchLineLeavesTheFixUnverified(t *testing.T) {
 	java := record("java", events("introduced", "0", "fixed", "27.0.1-1"))
 	installed := snapshot.Installed{Name: "openjdk", Version: ptr("27.0.0")}
-	check := checkCVE("openjdk", &installed, testCVE, found(map[string]*feeds.OSVRecord{"openjdk": nil, "java": java, "jre": nil}),
-		false, checkedAt)
+	results := found(map[string]*feeds.OSVRecord{"openjdk": nil, "java": java, "jre": nil})
+	check := checkCVE("openjdk", &installed, testCVE, results, false, checkedAt)
 	evidence := "OSV's Bitnami ranges for " + testCVE + " hold openjdk 27.0.0; fixed in 27.0.1-1, a Bitnami build of 27.0.1, " +
 		"so 27.0.1 itself may or may not hold the fix."
 	cases := []struct {
@@ -168,9 +168,9 @@ func TestAnUpgradeOntoASuffixedBitnamiBoundsPatchLineLeavesTheFixUnverified(t *t
 			Outdated: []snapshot.Outdated{{Name: "openjdk", Installed: "27.0.0", Current: c.current}}}}
 		fix := "brew upgrade openjdk (27.0.0 to " + c.current + "): " + c.label
 
-		finding := zeroWireFinding(check, snap, false)
+		finding := zeroWireFinding(check, snap, false, results, checkedAt)
 		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
-			snap)
+			snap, results, checkedAt)
 
 		if finding.Fix != fix || text(finding.Formula.Upgrade) != c.upgrade || finding.Evidence != evidence {
 			t.Errorf("to %s: finding = %q, %s, %q; want %q, %s, %q", c.current, finding.Fix, text(finding.Formula.Upgrade),
@@ -178,6 +178,59 @@ func TestAnUpgradeOntoASuffixedBitnamiBoundsPatchLineLeavesTheFixUnverified(t *t
 		}
 		if len(carried) != 1 || carried[0].Fix != fix || text(carried[0].Formula.Upgrade) != c.upgrade {
 			t.Errorf("to %s: carried = %v; want one with %q, %s", c.current, carried, fix, c.upgrade)
+		}
+	}
+}
+
+func TestAnUpgradeReadsAsACheckOfTheTargetVersionWould(t *testing.T) {
+	installed := snapshot.Installed{Name: "ruby", Version: ptr("3.3.13")}
+	results := found(map[string]*feeds.OSVRecord{"ruby": rubyRanges})
+	check := checkCVE("ruby", &installed, testCVE, results, false, checkedAt)
+	cases := []struct {
+		current string
+		upgrade string
+		label   string
+	}{
+		{"3.3.14", "reaches-fix", "fixed by the upgrade"},
+		{"3.4.5", "short-of-fix", "not fixed by the upgrade"},
+		{"4.0.9", "short-of-fix", "not fixed by the upgrade"},
+		{"4.0.10", "reaches-fix", "fixed by the upgrade"},
+	}
+	text := func(value *string) string {
+		if value == nil {
+			return "nil"
+		}
+		return *value
+	}
+	for _, c := range cases {
+		snap := snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Installed: []snapshot.Installed{installed},
+			Outdated: []snapshot.Outdated{{Name: "ruby", Installed: "3.3.13", Current: c.current}}}}
+		fix := "brew upgrade ruby (3.3.13 to " + c.current + "): " + c.label
+
+		finding := zeroWireFinding(check, snap, false, results, checkedAt)
+		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
+			snap, results, checkedAt)
+
+		if finding.Fix != fix || text(finding.Formula.Upgrade) != c.upgrade {
+			t.Errorf("to %s: finding = %q, %s; want %q, %s", c.current, finding.Fix, text(finding.Formula.Upgrade), fix, c.upgrade)
+		}
+		if len(carried) != 1 || carried[0].Fix != fix || text(carried[0].Formula.Upgrade) != c.upgrade {
+			t.Errorf("to %s: carried = %q, %s; want %q, %s", c.current, carried[0].Fix, text(carried[0].Formula.Upgrade), fix,
+				c.upgrade)
+		}
+	}
+
+	// A finding carried through a scan whose lookup failed, or that did not look the CVE up, has no check to go by.
+	snap := snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Installed: []snapshot.Installed{installed},
+		Outdated: []snapshot.Outdated{{Name: "ruby", Installed: "3.3.13", Current: "4.0.10"}}}}
+	finding := zeroWireFinding(check, snap, false, results, checkedAt)
+	unavailable := map[feeds.OSVKey]feeds.OSVResult{{CVE: testCVE, Candidate: "ruby"}: {Outcome: feeds.OSVUnavailable}}
+	for name, lookups := range map[string]map[feeds.OSVKey]feeds.OSVResult{"unavailable": unavailable, "not looked up": {}} {
+		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
+			snap, lookups, checkedAt)
+		if want := "brew upgrade ruby (3.3.13 to 4.0.10): fix unverified"; len(carried) != 1 || carried[0].Fix != want ||
+			text(carried[0].Formula.Upgrade) != "fix-unverified" {
+			t.Errorf("%s: carried = %v; want one with %q, fix-unverified", name, carried, want)
 		}
 	}
 }
