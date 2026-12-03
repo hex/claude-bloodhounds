@@ -190,6 +190,7 @@ mkdir "$scratch/tmp-corrupt"
 TMPDIR=$scratch/tmp-corrupt RELEASE_TEST_BUILD=corrupt run_release "$dir" 2026.12.1
 expect_refusal 'checksum mismatch' 1 "$built"$'\n''release.sh: bin/SHA256SUMS in the release commit does not match the binaries it lists' "$dir" "$tip"
 [[ -z $(ls -A "$scratch/tmp-corrupt") ]] || fail 'checksum mismatch' "left $(ls -A "$scratch/tmp-corrupt") in TMPDIR"
+[[ ! -e $dir/build/plugin ]] || fail 'checksum mismatch' 'left build/plugin'
 
 dir=$(make_repo 2026.12.1 2026.11)
 tip=$(git -C "$dir" rev-parse release)
@@ -259,6 +260,7 @@ want_files=$(printf '%s\n' .claude-plugin/plugin.json .gitignore bin/SHA256SUMS 
     fail release 'main moved'
 [[ -z $(git -C "$dir" status --porcelain --untracked-files=all) ]] || fail release 'the worktree changed'
 [[ -z $(ls -A "$scratch/tmp-release") ]] || fail release "left $(ls -A "$scratch/tmp-release") in TMPDIR"
+[[ ! -e $dir/build/plugin ]] || fail release 'left build/plugin'
 
 if ((failures > 0)); then
     printf '%d failed\n' "$failures" >&2

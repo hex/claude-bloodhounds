@@ -145,7 +145,9 @@ runs the band's and the pane's tests, `mods/bloodhounds-band/hooks/register.test
 read, a `bin/bloodhounds` that is missing or whose `data-dir` run rejects, ends in silence, ends with another program's line or with a code it never exits with, a `data-dir` run that times out, a fresh report, a stale one and its Scan button, a quiet one the band hides, a check the scan could not run, which shows the band until a scan finds it suppressed, and one that ran and only skipped some items, which does not, an open Zero Wire match, which keeps the band up on a later scan that finds it unchanged and says how many in red, until Dismiss or a scan that finds it suppressed, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
 Open Settings buttons, an `open` that fails, and a fingerprint they refuse, the buttons' blue and the plain buttons another surface draws, a brief that fails and that the next poll reads again, a `findings.json` read that fails and that the next poll reads again, a brief that refuses the data folder, which runs again only once `findings.json` changes and gets no Scan button, a brief that carries a link that is not https, a Zero Wire briefing's checks, an affected one in the error color, a check whose verdict or reason label does not fit, a brief whose checks that skipped some items show under their own heading, and briefs whose `partial` is missing, is not a list or holds an entry without text, the
 buttons, and `/bloodhounds`. `internal/brief/band_test.go` holds the mod's schema
-number, brief version and stale age to the ones `bin/bloodhounds` uses.
+number, brief version and stale age to the ones `bin/bloodhounds` uses. `claude plugin test .` also runs the copy of those
+tests in a `build/plugin/` that `scripts/build.sh` left, which fails once `main` has moved past that build: delete
+`build/plugin/`, or build again. `scripts/release.sh` deletes the one it builds.
 
 `tsc -p mods/bloodhounds-band` type-checks the mod once Claude Code has loaded the plugin with
 `claude --plugin-dir .`, which writes the API types into `.claude-plugin/types/`.
@@ -168,5 +170,5 @@ out, a file outside `bin/` that differs from main's, a binary that is not execut
 release commit cannot hold, a tracked dangling link `diff` cannot read, a `release` branch that
 moves while the script runs, and one whose lock file is in the way. For a release, from an annotated tag in a repository that records no file modes,
 it checks the one new commit: its parent, message and files, an executable `bin/bloodhounds`, a tracked file that `.gitignore` matches,
-`main` and the worktree left as they were, and nothing left in `TMPDIR`. It opens no socket and
+`main` and the worktree left as they were, and nothing left in `TMPDIR`, and no `build/plugin/`, which a refusal after the build removes too. It opens no socket and
 pushes nothing.
