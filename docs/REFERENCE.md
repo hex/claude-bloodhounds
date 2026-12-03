@@ -214,7 +214,7 @@ the note.
 
 ## The band above the prompt
 
-A row above the prompt shows the last scan: how many of its checks failed, how many Zero Wire checks found a formula affected, open findings by severity, how many are new, the new
+A row above the prompt shows the last scan: how many of its checks failed, how many Zero Wire findings are open, open findings by severity, how many are new, the new
 KEV entries and their possible matches, and how many hours ago the scan ran. It shows only when
 something needs a look: no report yet, a report it can't read, a scan over 26 h old, new findings,
 a critical finding, a new KEV entry that may match an app or formula here, a check the scan could not
