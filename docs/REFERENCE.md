@@ -163,19 +163,19 @@ the note.
 
 ## The band above the prompt
 
-A row above the prompt shows the last scan: open findings by severity, how many are new, the new
+A row above the prompt shows the last scan: how many of its checks failed, open findings by severity, how many are new, the new
 KEV entries and their possible matches, and how many hours ago the scan ran. It shows only when
 something needs a look: no report yet, a report it can't read, a scan over 26 h old, new findings,
 a critical finding, a new KEV entry that may match an app or formula here, or a check the scan could not
-run, such as the list of installed Homebrew packages. Otherwise it hides,
+run, such as the list of installed Homebrew packages. A failed check you suppressed doesn't count, nor does a `brew vulns` run that skipped formulae from untrusted taps. Otherwise it hides,
 as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```
 ◉ bloodhounds │ 1 critical · 2 high · 1 medium · 1 info open · 5 new · 2 new KEV entries (2 possible matches) · scanned 0 h ago [ Brief ] [ Details ]  [ Dismiss ]
 ```
 
-The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. Once the scan is over 26 h old its
-age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
+The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. The number of failed checks is yellow and leads the row. Once the scan is over 26 h old its
+age turns yellow and moves to the front of the row, ahead of the failed checks. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
 session until a scan writes a new report: the mod keeps the time of the dismissed scan in its own
 store, and each session reads it once a minute. A report over 26 h old shows anyway, with Scan in place of
 Dismiss: it runs `/claude-bloodhounds:scan`. When `bloodhounds` refuses the data folder, a stale row offers no

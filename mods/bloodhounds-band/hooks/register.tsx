@@ -139,13 +139,16 @@ export const register: Register = on => {
     const isStale = shown.ageHours >= STALE_HOURS
     if (!needsLook(shown) || isDismissedOut(shown)) return next(e)
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
-    // A stale age leads, so its warning survives the cut.
+    // A stale age and failed checks lead, so their warnings survive the cut.
     return (
       <Box flexDirection="row" gap={1} paddingTop={1}>
         {label}
         <Box flexShrink={1}>
           <Text wrap="truncate-end">
             {isStale ? <Text color={YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
+            {shown.failedChecks > 0 ? (
+              <Text color={YELLOW}>{`${plural(shown.failedChecks, 'check', 'checks')} failed · `}</Text>
+            ) : null}
             {shown.open.length === 0 ? <Text dimColor>nothing open</Text> : null}
             {shown.open.map((item, index) => (
               <Text>
@@ -160,9 +163,6 @@ export const register: Register = on => {
               <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0} italic>
                 {` · ${plural(shown.newKev, 'new KEV entry', 'new KEV entries')} (${plural(shown.kevMatches, 'possible match', 'possible matches')})`}
               </Text>
-            ) : null}
-            {shown.failedChecks > 0 ? (
-              <Text color={YELLOW}>{` · ${plural(shown.failedChecks, 'check', 'checks')} failed`}</Text>
             ) : null}
             {isStale ? null : <Text dimColor>{` · scanned ${shown.ageHours} h ago`}</Text>}
           </Text>

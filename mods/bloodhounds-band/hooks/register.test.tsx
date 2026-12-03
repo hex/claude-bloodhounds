@@ -327,11 +327,13 @@ test('the band hides while nothing needs a look: nothing new, no critical, no po
   const failed = (collector: string, status: string) => ({ fingerprint: `coverage:collector:${collector}`, severity: 'info', status })
   write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged'), failed('apps', 'new')] }))
   await clock.advance(MINUTE_MS)
-  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 2 checks failed · scanned 25 h ago')
+  const twoFailed = await bandNow($)
+  expect(twoFailed[2]?.text).toBe('2 checks failed · 16 high · 72 medium · 27 low · 3 info open · scanned 25 h ago')
+  expect(twoFailed[3]).toEqual({ text: '2 checks failed · ', color: 'warning', weight: undefined, dimColor: undefined })
 
   write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged')] }))
   await clock.advance(MINUTE_MS)
-  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 1 check failed · scanned 25 h ago')
+  expect((await bandNow($))[2]?.text).toBe('1 check failed · 16 high · 72 medium · 27 low · 3 info open · scanned 25 h ago')
 
   write(findings({ counts: quiet, new_kev: [], findings: [
     failed('brew.installed', 'suppressed'),
@@ -505,6 +507,17 @@ test('findings.json that is not JSON, or misses a count, says what is wrong', as
   write(findings({ counts }))
   await clock.advance(MINUTE_MS)
   expect((await bandNow($))[2]?.text).toBe('cannot read findings.json: counts.new is undefined, not a count')
+
+  for (const [list, said] of [
+    [undefined, 'findings is undefined, not a list'],
+    [[3], 'findings[0] is 3, not an object'],
+    [[{ fingerprint: null, status: 'new' }], 'findings[0].fingerprint is null, not text'],
+    [[{ fingerprint: 'coverage:collector:apps' }], 'findings[0].status is undefined, not text'],
+  ] as const) {
+    write(findings({ findings: list }))
+    await clock.advance(MINUTE_MS)
+    expect((await bandNow($))[2]?.text).toBe(`cannot read findings.json: ${said}`)
+  }
 })
 
 test('BLOODHOUNDS_DATA_DIR wins over the plugin data folder, as it does for the CLI', async ($, on) => {
