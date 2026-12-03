@@ -157,6 +157,11 @@ func resolvedLines(resolved []analyze.Resolved) []string {
 	var lines []string
 	advisories := map[string][]string{}
 	for _, r := range resolved {
+		if cve, isZeroWire := strings.CutPrefix(r.Fingerprint, "zero-wire:"); isZeroWire {
+			cve, _, _ = strings.Cut(cve, ":")
+			lines = append(lines, fmt.Sprintf("- %s: %s resolved (`%s`, was %s)", *r.Formula, cve, r.Fingerprint, r.Severity))
+			continue
+		}
 		if r.Formula == nil || *r.Formula == "" {
 			lines = append(lines, fmt.Sprintf("- %s (`%s`, was %s)", r.Title, r.Fingerprint, r.Severity))
 			continue

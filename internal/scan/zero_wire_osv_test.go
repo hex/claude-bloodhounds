@@ -312,6 +312,10 @@ func TestAnAffectedFindingResolvesOnceOSVSaysFixedAndCanBeSuppressed(t *testing.
 	if !reflect.DeepEqual(second.Resolved, want) {
 		t.Errorf("resolved = %+v, want %+v", second.Resolved, want)
 	}
+	section := "## Resolved since the last scan\n\n- node: CVE-2026-140001 resolved (`" + nodeFingerprint + "`, was high)\n\n"
+	if report := c.read("report.md"); !strings.Contains(report, section) {
+		t.Errorf("report lacks %q:\n%s", section, report)
+	}
 }
 
 func ptrTo(text string) *string { return &text }
