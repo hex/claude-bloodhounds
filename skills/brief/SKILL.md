@@ -96,13 +96,17 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    advisory stays open), or `fix-unverified` ("fix unverified": the
    advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines).
    Offer all three, with these labels; never say an upgrade fixes an advisory that is not `reaches-fix`.
-   Rank them as in step 3. A `zero-wire` finding's label measures the upgrade against the fixed version
-   its check found, and the finding resolves only once a later scan's check says fixed.
+   Rank them as in step 3. A `zero-wire` finding's label is what its check would say of Homebrew's
+   version. The finding resolves only when a later scan's check says fixed, the user uninstalls the
+   formula, or the user removes Homebrew. A scan by the Python version, which has no Zero Wire checks, lists it
+   resolved; the next Go scan reports it again as new if the formula is still affected, so never call it
+   fixed on the Python scan's word.
    Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
    list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a
    fix. Never offer a formula whose fix starts "Carried from an earlier scan": for a `brew-vuln` finding,
    `brew vulns` did not recheck it this run, so say it stays open until `brew vulns` checks that formula
-   again; a `zero-wire` one stays open until a scan's check against OSV says fixed.
+   again; a `zero-wire` one stays open until a scan's check against OSV says fixed, the user
+   uninstalls the formula, or the user removes Homebrew.
    Never offer a pinned formula either (its fix names the pin): `brew upgrade` leaves it, so
    tell the user about the pin and leave `brew unpin` to them. Ask with AskUserQuestion, multiSelect,
    one option per formula named `<formula>` with its advisory count, worst severity and label counts (as
