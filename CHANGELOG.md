@@ -7,7 +7,7 @@ Notable changes to claude-bloodhounds, in the
 ## Unreleased
 
 ### Changed
-- `scripts/release.sh` deletes the `build/plugin/` it builds when it ends, whether it made the release commit or refused. A copy left there held `main`'s band tests, which `claude plugin test .` also ran and which failed once `main` moved past that build.
+- `scripts/release.sh` deletes the `build/plugin/` its build made when it ends, whether it made the release commit or refused after the build. A copy left there held `main`'s band tests, which `claude plugin test .` also ran and which failed once `main` moved past that build.
 
 ## 2026.12.1
 
