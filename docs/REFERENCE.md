@@ -52,6 +52,7 @@ current version because it could not tell the installed one (`outdated_without_s
 | FileVault, SIP or Gatekeeper off | `posture:filevault:off`, `posture:sip:off`, `posture:gatekeeper:off` | critical |
 | A sharing service on | `sharing:remote_login`, `sharing:screen_sharing`, `sharing:remote_management`, `sharing:file_sharing` | high with the firewall off or unknown, medium with it on |
 | A pending macOS update | `os-update:<title>` | high |
+| A formula whose installed version OSV's Bitnami ranges hold for a Zero Wire briefing's CVE | `zero-wire:<CVE id>:<formula>` | critical when the CVE is in KEV, high otherwise |
 | Another pending Apple update, such as the Command Line Tools | `os-update:<title>` | medium |
 | A formula advisory rated `HIGH` or `CRITICAL` with a published fix | `brew-vuln:<formula>:<advisory id>` | high |
 | A formula advisory rated `MEDIUM`, `MODERATE` or unrated, with a published fix | same | medium |
@@ -135,8 +136,40 @@ in it that concerns this Mac, not only those new since the last scan:
   names `hashicorp/tap/terraform`. PAM does not name `pam-reattach`, and for the same reason
   Kubernetes does not name `kubernetes-cli`.
 
-As with KEV, a possible match is not a finding. The brief checks the versions. The report, the brief
-and the pane each have a Zero Wire section; the session-start note never mentions a briefing.
+### Checking a formula match
+
+For each formula a briefing's tags name, installed here at one version, the scan checks the installed
+version against each of the briefing's CVE ids in OSV's Bitnami records, from `api.osv.dev`. It asks
+for the CVE id's record, then for the Bitnami record its aliases list as `BIT-<name>-<year>-<number>`,
+where the name is the formula's without its tap and `@` version (for `openjdk`, also `java` and
+`jre`). It asks about 30 CVE ids a scan at most, stops asking after a request that gets no answer,
+and gives up after 60 s. It keeps each record in `osv.json` and asks again after 20 h; when a request
+fails it uses the kept record and the report gives its age.
+
+A record counts only when it is a Bitnami record of that name, not withdrawn, with version ranges the
+check can read. Each check gives one verdict:
+
+- **affected**: a range holds the installed version, or `brew vulns` has an open advisory for that
+  formula and CVE. An affected check is a finding, `zero-wire:<CVE id>:<formula>`, with Homebrew's
+  upgrade as its fix, unless `brew vulns` already reports that advisory.
+- **fixed**: at least one record counts and none of them holds the installed version.
+- **unverified**, with one of these reasons: OSV could not be reached and no cached record stood in;
+  OSV has no Bitnami record of this formula for the CVE; the installed version is unknown or not a
+  plain dotted version; more than one version is installed; the installed version is on the patch line
+  of a Bitnami build, which may hold the fix or not; the scan looks up 30 CVE ids at most; OSV's Bitnami
+  record is in a form this check does not read.
+
+A Bitnami bound such as `27.0.1-1` is a rebuild of 27.0.1, so it covers the whole 27.0.1 patch line:
+the check calls an installed 27.0.1 unverified, never fixed or affected.
+
+A `zero-wire` finding stays open while later checks give no verdict, such as when OSV is down or the
+briefing has left the feed. It resolves when a check says fixed, when the installed version reaches the
+fixed version, or when you uninstall the formula.
+
+An app, a cask, or a formula match in a briefing with no CVE id stays a possible match. As with KEV, a
+possible match is not a finding. The brief checks the versions. The report, the brief and the pane
+each have a Zero Wire section, which gives each check's verdict; the session-start note never
+mentions a briefing.
 
 Cloudflare states that data from the Radar API is available under the
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) license, with Cloudflare credited.
@@ -195,7 +228,7 @@ label and the buttons keep their width and the counts lose their end.
 The pane shows the brief beside the transcript: open counts as severity badges, a table of the
 findings to fix first with their fixes, a table of Homebrew formulae with their open advisories by
 severity, highest single-CVE EPSS score and upgrade, new KEV matches, the Zero Wire briefings that
-concern this Mac, what the scan could not check, and links to the National Vulnerability Database
+concern this Mac with each check's verdict (affected in red), what the scan could not check, and links to the National Vulnerability Database
 (NVD), Homebrew, CISA, FIRST, OSV, Apple's security releases and Cloudflare Radar. Each section has a heading with a rule under it, and a thin rule separates the
 rows of a table. Details in
 the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to
@@ -242,7 +275,8 @@ this Mac, ask its IT team before you turn it off.
 
 `/claude-bloodhounds:brief` reads the report, and scans first when the report is over 26 h old. It
 explains the new findings and KEV entries, ranked by KEV, EPSS and exposure. Once it has checked the
-versions, it says which possible KEV and Zero Wire matches are real.
+versions, it says which possible KEV matches are real. For Zero Wire it reports each check's verdict and checks by hand only the
+unverified checks and the possible matches.
 
 Then it offers upgrades by name, for the vulnerable formulae that `brew outdated` lists. Upgrading
 any other formula changes nothing. It skips a pinned formula, which `brew upgrade` leaves untouched,
@@ -376,13 +410,14 @@ overrides both. With none of them, every command except `guard` exits 2.
 | --- | --- |
 | `snapshot.json` | The scan: everything it collected |
 | `kev.json`, `epss.json`, `zero_wire.json` | The scan: the last good KEV catalog, EPSS scores and Zero Wire briefings |
+| `osv.json` | The scan: the OSV records its last Zero Wire checks used, each with its fetch time |
 | `findings.json`, `report.md` | The scan: the analysis, and the same as a report |
 | `suppressions.json`, `suppressions.lock` | `bloodhounds suppress` |
 | `runtime.lock` | `schedule install` and `uninstall`, while they remove the Python version's copy |
 | `scan.lock` | The scan, as a lock |
 
-The scan reaches three hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org` and
-the Zero Wire feed at `radar.cloudflare.com`.
+The scan reaches four hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org`, the
+Zero Wire feed at `radar.cloudflare.com` and OSV's API at `api.osv.dev`.
 `brew vulns` queries OSV on its own. [Network](../SECURITY.md#network) in SECURITY.md says what each
 one gets.
 

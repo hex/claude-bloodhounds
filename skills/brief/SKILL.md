@@ -59,7 +59,7 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    first, then by severity, then reachable from the network (a sharing service, a listener on any
    interface) before local-only. It groups `brew-vuln` findings by formula with each one's advisory
    count by severity, whether any is in KEV, its top EPSS and its upgrade, and lists new KEV entries,
-   the Zero Wire briefings that concern this Mac, what the scan did not check, and source links. It quotes no advisory text, and builds links only
+   the Zero Wire briefings that concern this Mac with each check's verdict, what the scan did not check, and source links. It quotes no advisory text, and builds links only
    from ids it checked. EPSS is FIRST's Exploit Prediction Scoring System: the chance, from 0 to 1, of
    exploitation in the next 30 days. A formula's top EPSS is the score of its one highest CVE, never a
    chance for the formula: never add or combine scores.
@@ -75,10 +75,15 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    `apps[].version`. Say which matches are real, which are not, and which you could not verify and why.
 
    Then go through Zero Wire (`zero_wire.briefings`): Cloudflare Radar's briefings that concern this Mac.
-   One with `findings` shares those findings' CVE ids: name it with them, by its slug. One with only
-   `matched_on` is a possible match: one of its tags names an app or formula here.
-   Check it as above, by its `cves` against the installed version; do not fetch the briefing's page. Say
-   you could not verify one with no CVE ids.
+   One with `findings` shares those findings' CVE ids: name it with them, by its slug. Each of its
+   `checks` is a formula its tags name, checked against one of its CVE ids in OSV's Bitnami version
+   ranges: `verdict` is `fixed`, `affected` (also a `zero-wire:<CVE id>:<formula>` finding, unless a
+   `brew-vuln` finding already covers it) or `unverified`, with `reason` saying why. Report each
+   verdict as the brief gives it. Never call a match fixed unless its check says `fixed`. Check by
+   hand only the unverified checks and the possible matches: the apps and formulae in `matched_on`
+   that no check covers, such as an app, a cask, or a formula in a briefing with no CVE ids. Check each
+   as above, by its `cves` against the installed version; do not fetch the briefing's page. Say you
+   could not verify one with no CVE ids.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before
    changing Remote Login, Screen Sharing or Remote Management: the organisation may rely on them.
 6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose `formula.upgrade_to` holds a
