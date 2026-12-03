@@ -191,9 +191,9 @@ func TestACollectorThatOnlySkippedItemsGetsAPartialFindingAndAnyFailureMakesItFa
 
 	want := []Finding{
 		{Fingerprint: "coverage:collector:apps", Kind: "coverage", Source: "coverage", Severity: "info",
-			Title: "Could not check apps",
+			Title:    "Could not check apps",
 			Evidence: "cannot list /Applications: permission denied unreadable Info.plist in: /Applications/Example.app",
-			Fix: "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean.", CVEs: []string{},
+			Fix:      "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean.", CVEs: []string{},
 			ZeroWire: []string{}},
 		{Fingerprint: "coverage:collector:brew.outdated", Kind: "coverage", Source: "coverage", Severity: "info",
 			Title: "Could not check brew.outdated",
