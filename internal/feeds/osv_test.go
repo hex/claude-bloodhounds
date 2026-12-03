@@ -288,6 +288,70 @@ func TestOnlyThe30FirstCVEsAreLookedUp(t *testing.T) {
 	}
 }
 
+func TestOnlyNoAnswerOrAServerErrorLetsAnOldCachedRecordStandIn(t *testing.T) {
+	at := formatTime(scanTime.Add(-30 * time.Hour))
+	cache := map[string]any{
+		"CVE-2026-132825": map[string]any{"fetched_at": at, "record": cveRecord("CVE-2026-132825", "BIT-ruby-2026-132825")},
+		"BIT-ruby-2026-132825": map[string]any{"fetched_at": at, "record": bitnamiRecord("BIT-ruby-2026-132825",
+			"CVE-2026-132825", "ruby", map[string]any{"introduced": "0"}, map[string]any{"fixed": "4.0.10"})},
+	}
+	cachedRuby := &OSVRecord{ID: "BIT-ruby-2026-132825", Aliases: []string{"CVE-2026-132825"},
+		Affected: []OSVAffected{{Package: OSVPackage{Ecosystem: "Bitnami", Name: "ruby"}, Ranges: []OSVRange{{Type: "SEMVER",
+			Events: []map[string]string{{"introduced": "0"}, {"fixed": "4.0.10"}}}}}}}
+	otherCVE := encoded(t, bitnamiRecord("BIT-ruby-2026-132825", "CVE-2026-999", "ruby", map[string]any{"introduced": "0"}))
+	wrongID := encoded(t, cveRecord("CVE-2026-999", "BIT-ruby-2026-132825"))
+	cases := []struct {
+		name    string
+		id      string
+		status  int
+		body    string
+		down    bool
+		outcome string
+		record  *OSVRecord
+		state   string
+	}{
+		{"the Bitnami id answers 404", "BIT-ruby-2026-132825", 404, "", false, OSVUnavailable, nil, Unavailable},
+		{"the Bitnami record no longer lists the CVE", "BIT-ruby-2026-132825", 200, otherCVE, false, OSVUnavailable, nil,
+			Unavailable},
+		{"the Bitnami id answers 403", "BIT-ruby-2026-132825", 403, "", false, OSVUnavailable, nil, Unavailable},
+		{"the Bitnami id answers invalid JSON", "BIT-ruby-2026-132825", 200, "{", false, OSVUnavailable, nil, Unavailable},
+		{"the Bitnami id answers 500", "BIT-ruby-2026-132825", 500, "busy", false, OSVFound, cachedRuby, Stale},
+		{"the Bitnami id gets no answer", "BIT-ruby-2026-132825", 200, "", true, OSVFound, cachedRuby, Stale},
+		{"the CVE id answers 404", "CVE-2026-132825", 404, "", false, OSVNoRecord, nil, Fresh},
+		{"the CVE id answers another id", "CVE-2026-132825", 200, wrongID, false, OSVUnavailable, nil, Unavailable},
+		{"the CVE id answers invalid JSON", "CVE-2026-132825", 200, "{", false, OSVUnavailable, nil, Unavailable},
+		{"the CVE id answers 500", "CVE-2026-132825", 500, "busy", false, OSVFound, rubyRecord, Stale},
+		{"the CVE id gets no answer", "CVE-2026-132825", 200, "", true, OSVFound, cachedRuby, Stale},
+	}
+	for _, c := range cases {
+		data, server := t.TempDir(), rubyServer(t)
+		writeOSVCache(t, data, cache)
+		server.bodies[c.id] = c.body
+		if c.status == 404 {
+			delete(server.bodies, c.id)
+		}
+		server.status = map[string]int{c.id: c.status}
+		server.down = map[string]bool{c.id: c.down}
+
+		osv, err := LookupOSV(data, []OSVLookup{{CVE: "CVE-2026-132825", Candidates: []string{"ruby"}}}, scanTime,
+			server.endpoints())
+
+		got := osv.Results[OSVKey{"CVE-2026-132825", "ruby"}]
+		var standIn *string
+		if c.outcome == OSVFound {
+			standIn = &at
+		}
+		want := OSVResult{Outcome: c.outcome, Record: c.record, StandIn: standIn}
+		if err != nil || osv.State() != c.state || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: LookupOSV = %s, %+v, %v; want %s, %+v", c.name, osv.State(), got, err, c.state, want)
+		}
+		records := jsonFile(t, filepath.Join(data, "osv.json")).(map[string]any)["records"].(map[string]any)
+		if _, kept := records[c.id]; kept != (c.outcome == OSVFound) {
+			t.Errorf("%s: osv.json keeps %s: %v, want %v", c.name, c.id, kept, c.outcome == OSVFound)
+		}
+	}
+}
+
 func TestACachedRecordIsUsedFor20HoursThenOnlyWhenItsFetchFails(t *testing.T) {
 	cached := func(age time.Duration) map[string]any {
 		at := formatTime(scanTime.Add(-age))

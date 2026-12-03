@@ -292,6 +292,27 @@ func TestAnAffectedFindingIsCarriedUntilACheckSaysFixedOrTheFormulaIsGone(t *tes
 	}
 }
 
+// A record OSV answers for is never set aside for an older cached copy, which may still list the CVE.
+func TestABitnamiRecordThatNoLongerListsTheCVEGivesNoVerdictFromTheCache(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.scan(now)
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "brotli 1.2.0\nnode 26.12.1\n" +
+		"openjdk@21 27.0.1\nruby 4.0.10\n"})
+	c.fixtures.OSV(osvBitnami("BIT-node-2026-140001", "CVE-2026-140999", "node", "introduced", "0", "fixed", "26.12.1"))
+
+	doc := c.scan(now.Add(30 * time.Hour))
+
+	want := []any{check("brotli", "1.2.0", "CVE-2026-140001", "unverified", nil, "no-bitnami-record"),
+		check("node", "26.12.1", "CVE-2026-140001", "unverified", nil, "osv-unavailable")}
+	if got := checksIn(c.findingsJSON())["node2shell"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("node2shell checks = %v, want %v", got, want)
+	}
+	if found := c.finding(doc, nodeFingerprint); found.Status != "unchanged" || len(doc.Resolved) != 0 {
+		t.Errorf("finding %s, resolved %+v; want it carried, none resolved", found.Status, doc.Resolved)
+	}
+}
+
 func TestAnAffectedFindingResolvesOnceOSVSaysFixedAndCanBeSuppressed(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)
@@ -435,7 +456,7 @@ func TestTheReportSaysHowOSVStood(t *testing.T) {
 		"checks are unverified. Other checks used records cached 21.5 h ago.\n",
 		"check: fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825), from a record " +
 			"cached 21.5 h before the scan\n",
-		"check: could not verify node (CVE-2026-140001): OSV could not be reached and no cached record stood in\n"} {
+		"check: could not verify node (CVE-2026-140001): OSV gave no usable answer and no cached record stood in\n"} {
 		if !strings.Contains(partlyReport, line) {
 			t.Errorf("the partly unavailable report lacks %q:\n%s", line, partlyReport)
 		}

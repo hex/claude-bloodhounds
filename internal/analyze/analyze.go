@@ -84,8 +84,8 @@ func (b Briefing) Unchecked() []string {
 }
 
 // OSVState is how the OSV lookups of the checks stood for this scan: fresh, stale when a cached record stood in for a
-// failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no answer (FetchedAt is the oldest
-// record's that stood in for the other lookups, nil when none did), or not-needed. A fresh one has an error when
+// failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no usable answer (FetchedAt is the
+// oldest record's that stood in for the other lookups, nil when none did), or not-needed. A fresh one has an error when
 // osv.json was malformed and every record was fetched again. Status is empty in a findings.json written before checks
 // were made.
 type OSVState struct {

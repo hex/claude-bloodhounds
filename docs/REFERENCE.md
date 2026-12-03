@@ -145,8 +145,10 @@ for the CVE id's record, then for the Bitnami record its aliases list as `BIT-<n
 where the name is the formula's without its tap and `@` version (for `openjdk`, also `java` and
 `jre`). It asks about 30 CVE ids a scan at most, stops asking after a request that gets no answer,
 and gives up after 60 s. It keeps each record in `osv.json` and asks again after 20 h; when a request
-fails it uses the kept record, and the report's Coverage and every verdict that record gives, in the
-report, the brief and the pane, state its age. When `osv.json` is malformed, the scan asks again for
+gets no answer or a server error it uses the kept record, and the report's Coverage and every verdict
+that record gives, in the report, the brief and the pane, state its age. Any other answer, such as a
+404 or a Bitnami record that no longer lists the CVE id, sets the kept record aside: the check is
+unverified and `osv.json` drops that record. When `osv.json` is malformed, the scan asks again for
 every record and the report's Coverage says why the file was malformed.
 
 A record counts only when it is a Bitnami record of that name, not withdrawn, with version ranges the
@@ -157,7 +159,7 @@ check can read. Each check gives one verdict:
   upgrade as its fix, unless `brew vulns` already reports that advisory.
 - **fixed**: at least one record counts and none of them holds the installed version. The report, the
   brief and the pane say "fixed here per OSV's Bitnami record", naming where the verdict came from.
-- **unverified**, with one of these reasons: OSV could not be reached and no cached record stood in;
+- **unverified**, with one of these reasons: OSV gave no usable answer and no cached record stood in;
   OSV has no Bitnami record of this formula for the CVE; the installed version is unknown or not a
   plain dotted version; more than one version is installed; the installed version is on the patch line
   of a Bitnami build, which may hold the fix or not; the scan looks up 30 CVE ids at most; OSV's Bitnami

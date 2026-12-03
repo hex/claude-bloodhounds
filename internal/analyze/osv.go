@@ -34,7 +34,7 @@ const (
 
 // ReasonLabels gives each reason key the words the report, the brief and the pane use for it.
 var ReasonLabels = []struct{ Key, Label string }{
-	{reasonOSVUnavailable, "OSV could not be reached and no cached record stood in"},
+	{reasonOSVUnavailable, "OSV gave no usable answer and no cached record stood in"},
 	{reasonNoRecord, "OSV has no Bitnami record of this formula for the CVE"},
 	{reasonVersionUnknown, "the installed version is unknown or not a plain dotted version"},
 	{reasonSeveralVersions, "more than one version is installed"},

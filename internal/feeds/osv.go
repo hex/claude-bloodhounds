@@ -39,7 +39,7 @@ const (
 	OSVFound = "found"
 	// OSVNoRecord is OSV knowing no such record: the CVE is unknown to it, or its aliases name no Bitnami id for the package.
 	OSVNoRecord = "no-record"
-	// OSVUnavailable is a lookup that failed with no cached record to stand in.
+	// OSVUnavailable is a lookup that failed, or whose answer OSV refused, with no cached record standing in.
 	OSVUnavailable = "unavailable"
 	// OSVOverLimit is a CVE past the first OSVMaxCVEs of the scan, never looked up.
 	OSVOverLimit = "over-limit"
@@ -284,7 +284,8 @@ func readOSVCache(dataDir string, now time.Time) (map[string]osvEntry, string, e
 // LookupOSV looks up each CVE id for its package names, the first OSVMaxCVEs of them, within one 60 s deadline. A CVE's
 // record names the Bitnami ids among its aliases; only the id BIT-<name>-<the CVE's year and number> is fetched, and only
 // for a name that may go into a URL. A record is used from osv.json while it is younger than 20 hours, and an older one
-// only when its fetch fails. A failure to connect ends every lookup after it. osv.json keeps the records this scan used.
+// only when its fetch gets no answer or a server error: any other answer sets it aside. A failure to connect ends every
+// lookup after it. osv.json keeps the records this scan used.
 func LookupOSV(dataDir string, lookups []OSVLookup, now time.Time, endpoints Endpoints) (OSV, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), osvDeadline)
 	defer cancel()
@@ -305,7 +306,8 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 	var staleSince *osvEntry
 	unreached := false
 	// get is the record id, which must list lists when that is not empty, as fresh from the cache, fetched, or stale from
-	// the cache when the fetch fails, with that stale entry; or why there is none.
+	// the cache when the fetch gets no answer or a server error, with that stale entry; or why there is none. Any other
+	// answer OSV gives, such as 404 or a record that no longer lists lists, sets the cached record aside.
 	get := func(id, lists string) (*OSVRecord, string, *osvEntry, error) {
 		listing := func(record *OSVRecord) bool { return lists == "" || slices.Contains(record.Aliases, lists) }
 		entry, cached := cache[id]
@@ -328,6 +330,9 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			}
 			unreached = failed.unreached
 			failures = append(failures, failed.message)
+			if !failed.unreached && failed.status < 500 {
+				return nil, OSVUnavailable, nil, nil
+			}
 		}
 		if cached {
 			used[id] = entry
@@ -370,10 +375,8 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 			unavailable = unavailable || results[key].Outcome == OSVUnavailable
 		}
 	}
-	if len(used) > 0 {
-		if err := store.WriteJSON(store.Join(dataDir, "osv.json"), osvFile{Records: used}); err != nil {
-			return OSV{}, err
-		}
+	if err := store.WriteJSON(store.Join(dataDir, "osv.json"), osvFile{Records: used}); err != nil {
+		return OSV{}, err
 	}
 	var status Status
 	switch {
