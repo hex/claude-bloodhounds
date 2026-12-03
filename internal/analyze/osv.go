@@ -436,11 +436,10 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
 	return found
 }
 
-// carryZeroWire returns the last scan's zero-wire findings this scan neither found again nor settled, carried with the
-// time of the scan that last checked them. A check that says fixed or affected settles one, and so does Homebrew listing
-// the formula gone or at a version at or past the finding's fixed version. Anything else (OSV unreachable, the briefing
-// gone, the formula's version unknown or changed below the fix) leaves the finding as it was, with the upgrade on offer
-// now.
+// carryZeroWire returns the last scan's zero-wire findings this scan did not find again, carried with the time of the
+// scan that last found them. Only proof settles one: a check of the formula against the CVE that says fixed, Homebrew
+// gone, or brew list read without the formula. Anything else (OSV unreachable or over the limit, the briefing gone, brew
+// list unread, an open brew vulns advisory, the version unknown or changed) leaves it open, whatever the version.
 func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check, snap snapshot.Snapshot) []Finding {
 	if previous == nil {
 		return nil
@@ -451,14 +450,14 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 	}
 	for _, list := range checks {
 		for _, check := range list {
-			if check.Verdict != verdictUnverified {
+			if check.Verdict == verdictFixed {
 				settled[zeroWireFingerprint(check.CVE, check.Formula)] = true
 			}
 		}
 	}
 	var carried []Finding
 	for _, old := range previous.Findings {
-		if old.Kind != "zero-wire" || settled[old.Fingerprint] || pastFix(old.Formula, snap) {
+		if old.Kind != "zero-wire" || settled[old.Fingerprint] || formulaGone(old.Formula.Name, snap) {
 			continue
 		}
 		settled[old.Fingerprint] = true
@@ -467,31 +466,26 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 			item.CarriedFrom = previous.SnapshotTakenAt
 		}
 		formula := *old.Formula
-		item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeAdvice(snap.Brew.Outdated, outdatedName(snap, formula.Name),
-			formula.Version, formula.FixedVersions, checkedAtInstalled)
+		installed, _ := installedFormula(snap, formula.Name)
+		if installed != nil && installed.Version != nil && *installed.Version != formula.Version {
+			item.Fix = fmt.Sprintf("Carried from an earlier scan; %s is %s now, and this finding stays open until a check "+
+				"finds that version fixed.", formula.Name, *installed.Version)
+			formula.UpgradeTo, formula.Upgrade = nil, nil
+		} else {
+			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeAdvice(snap.Brew.Outdated, outdatedName(snap, formula.Name),
+				formula.Version, formula.FixedVersions, checkedAtInstalled)
+		}
 		item.Formula = &formula
 		carried = append(carried, item)
 	}
 	return carried
 }
 
-// pastFix reports whether Homebrew is gone or lists the formula gone, or installed at one version at or past its first
-// fixed version.
-func pastFix(formula *Formula, snap snapshot.Snapshot) bool {
+// formulaGone reports whether Homebrew is gone, or brew list was read and lists no formula by the name.
+func formulaGone(name string, snap snapshot.Snapshot) bool {
 	if !snap.Brew.Present {
 		return true
 	}
-	if snap.Brew.Installed == nil {
-		return false
-	}
-	installed, _ := installedFormula(snap, formula.Name)
-	if installed == nil {
-		return true
-	}
-	if !comparable(installed) || len(formula.FixedVersions) == 0 {
-		return false
-	}
-	current, _ := versionKey(*installed.Version)
-	fixed, ok := versionKey(formula.FixedVersions[0])
-	return ok && compareKeys(current, fixed) >= 0
+	installed, _ := installedFormula(snap, name)
+	return snap.Brew.Installed != nil && installed == nil
 }

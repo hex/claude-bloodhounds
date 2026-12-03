@@ -209,7 +209,8 @@ func TestWithOSVUnavailableEveryCheckIsUnverifiedAndTheScanGoesOn(t *testing.T) 
 	}
 }
 
-func TestAnAffectedFindingIsCarriedWhileNothingSettlesItAndResolvedPastItsFix(t *testing.T) {
+// Only proof settles a zero-wire finding: a check that says fixed, Homebrew gone, or brew list without the formula.
+func TestAnAffectedFindingIsCarriedUntilACheckSaysFixedOrTheFormulaIsGone(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)
 	c.scan(now)
@@ -222,31 +223,45 @@ func TestAnAffectedFindingIsCarriedWhileNothingSettlesItAndResolvedPastItsFix(t 
 		c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "brotli 1.2.0\n" + node +
 			"openjdk@21 27.0.1\nruby 4.0.10\n"})
 	}
+	changed := func(version string) string {
+		return "Carried from an earlier scan; node is " + version + " now, and this finding stays open until a check " +
+			"finds that version fixed."
+	}
 	steps := []struct {
 		name     string
 		prepare  func()
 		feed     string
-		status   string
 		resolved bool
+		fix      string
 	}{
-		{"OSV down, the same version", forget, "osv", "unchanged", false},
-		{"OSV down, an older version", func() { forget(); brewList("node 26.11.0\n") }, "osv", "unchanged", false},
+		{"OSV down, the same version", forget, "osv", false,
+			"Homebrew has no newer version of node yet. Remove it if you do not need it."},
+		{"OSV down, an older version", func() { forget(); brewList("node 26.11.0\n") }, "osv", false, changed("26.11.0")},
 		{"brew list failed", func() {
 			forget()
 			c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Err: "Error: failed", Code: 1})
-		}, "osv", "unchanged", false},
+		}, "osv", false, "Homebrew has no newer version of node yet. Remove it if you do not need it."},
 		{"Zero Wire gone", func() {
 			brewList("node 26.12.0\n")
 			if err := os.Remove(filepath.Join(c.data, "zero_wire.json")); err != nil {
 				t.Fatal(err)
 			}
-		}, "zero-wire", "unchanged", false},
-		{"OSV down, past the fix", func() { forget(); brewList("node 26.12.1\n") }, "osv", "", true},
+		}, "zero-wire", false, "Homebrew has no newer version of node yet. Remove it if you do not need it."},
+		{"OSV down, past the fix", func() { forget(); brewList("node 26.12.1\n") }, "osv", false, changed("26.12.1")},
+		{"an open brew vulns advisory, past the fix", func() {
+			c.mac.BrewVulns(fakemac.VulnsReport{Findings: []map[string]any{
+				fakemac.Formula("node", "26.12.1", fakemac.Vuln("CVE-2026-140001", "HIGH", "26.12.2"))}})
+		}, "", false, changed("26.12.1")},
+		{"node uninstalled", func() { brewList("") }, "", true, ""},
 	}
 	for i, step := range steps {
 		step.prepare()
+		endpoints := c.feeds
+		if step.feed != "" {
+			endpoints = c.down(step.feed)
+		}
 
-		doc := c.scanWith(now.Add(time.Duration(i+1)*time.Hour), c.down(step.feed))
+		doc := c.scanWith(now.Add(time.Duration(i+1)*time.Hour), endpoints)
 
 		var found *analyze.Finding
 		for j := range doc.Findings {
@@ -261,9 +276,18 @@ func TestAnAffectedFindingIsCarriedWhileNothingSettlesItAndResolvedPastItsFix(t 
 		switch {
 		case step.resolved && (found != nil || !resolved):
 			t.Errorf("%s: finding %v, resolved %v; want it resolved", step.name, found, resolved)
-		case !step.resolved && (found == nil || found.Status != step.status || text(found.CarriedFrom) != "2026-11-20T09:00:00Z"):
-			t.Errorf("%s: finding %+v; want it %s, carried from 2026-11-20T09:00:00Z", step.name, found, step.status)
+		case !step.resolved && (found == nil || found.Status != "unchanged" || text(found.CarriedFrom) != "2026-11-20T09:00:00Z" ||
+			found.Fix != step.fix):
+			t.Errorf("%s: finding %+v; want it unchanged, carried from 2026-11-20T09:00:00Z, fix %q", step.name, found, step.fix)
 		}
+	}
+
+	gone := newOSVCase(t)
+	gone.scan(now)
+	gone.mac.Sources.Brew = nil
+	doc := gone.scan(now.Add(time.Hour))
+	if len(doc.Resolved) != 1 || doc.Resolved[0].Fingerprint != nodeFingerprint {
+		t.Errorf("with Homebrew gone, resolved = %+v; want %s", doc.Resolved, nodeFingerprint)
 	}
 }
 

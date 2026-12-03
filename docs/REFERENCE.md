@@ -162,9 +162,11 @@ check can read. Each check gives one verdict:
 A Bitnami bound such as `27.0.1-1` is a rebuild of 27.0.1, so it covers the whole 27.0.1 patch line:
 the check calls an installed 27.0.1 unverified, never fixed or affected.
 
-A `zero-wire` finding stays open while later checks give no verdict, such as when OSV is down or the
-briefing has left the feed. It resolves when a check says fixed, when the installed version reaches the
-fixed version, or when you uninstall the formula.
+A `zero-wire` finding resolves only when a check of that formula against that CVE says fixed, when
+you uninstall the formula, or when Homebrew is gone. Any other scan carries it, whatever the installed
+version: OSV down or over its limit, the check unverified, the briefing gone from the feed, `brew list`
+unreadable, or an open `brew vulns` advisory for that formula and CVE. When the installed version has
+changed since the finding, its fix says so.
 
 An app, a cask, or a formula match in a briefing with no CVE id stays a possible match. As with KEV, a
 possible match is not a finding. The brief checks the versions. The report, the brief and the pane
