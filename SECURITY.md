@@ -65,7 +65,9 @@ third-party text. The plugin treats them as data:
   the quoted ones last, so a name or title cannot pass for another field.
 - From an OSV record the Zero Wire check reads only its id, aliases, withdrawn date, package names
   and version ranges, and `osv.json` keeps only those. It refuses a record of more than 1 MiB, one
-  whose id is not the one it asked for, and one that does not list the CVE id. Of a record's text, only
+  whose id is not the one it asked for, and one that does not list the CVE id. Its errors name only the
+  id it asked for, never an id OSV sent, and it reads `osv.json` as malformed when the file keeps a
+  record under anything but a CVE or Bitnami id. Of a record's text, only
   a fixed version reaches the report, the brief and the pane, and only one that reads as a plain dotted
   version such as `4.0.10`: the check counts a record with any other version as one it cannot read.
   The report puts the error of a failed lookup, which names the address asked, in the fenced block of

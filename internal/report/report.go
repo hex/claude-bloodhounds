@@ -69,12 +69,14 @@ func epssLine(epss analyze.EPSSState) string {
 }
 
 func osvLine(osv analyze.OSVState) string {
-	switch osv.Status {
-	case "not-needed":
+	switch {
+	case osv.Status == "not-needed":
 		return "OSV: not needed; no Zero Wire briefing names a formula installed here at one plain version."
-	case "fresh":
+	case osv.Status == "fresh" && osv.Error != nil:
+		return "OSV: fresh. Its cache osv.json was malformed, so every record was fetched again."
+	case osv.Status == "fresh":
 		return "OSV: fresh."
-	case "stale":
+	case osv.Status == "stale":
 		return fmt.Sprintf("OSV: stale. A lookup failed; using records cached %s h ago.", pyvalue.Float(*osv.AgeHours))
 	}
 	line := "OSV: unavailable for some checks. A lookup failed with no cached record, so those checks are unverified."

@@ -30,6 +30,9 @@ const (
 // osvPackageName is a package name that may go into a Bitnami id, and so into a URL path: no slash, no leading dot.
 var osvPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+._-]*$`)
 
+// osvID is an id the scan looks up: a CVE id, or a Bitnami id of a package name and a CVE's year and number.
+var osvID = regexp.MustCompile(`^(CVE|BIT-[a-z0-9][a-z0-9+._-]*)-[0-9]{4}-[0-9]+$`)
+
 // The outcomes of looking up one CVE id for one package name.
 const (
 	// OSVFound is a Bitnami record for the package that lists the CVE.
@@ -65,11 +68,12 @@ type OSVResult struct {
 // OSV is how the lookups stood (fresh, stale when a cached record stood in for a failed fetch, unavailable when a lookup
 // failed with none, or not-needed), each lookup's result, and StandIn: when the oldest record that stood in for a failed
 // fetch was fetched, nil when none did. Status keeps no fetch time once a lookup is unavailable, so StandIn gives the
-// age of the old records the other lookups used.
+// age of the old records the other lookups used. CacheError is why osv.json was malformed, whatever the lookups did.
 type OSV struct {
 	Status
-	Results map[OSVKey]OSVResult
-	StandIn *string
+	Results    map[OSVKey]OSVResult
+	StandIn    *string
+	CacheError *string
 }
 
 // OSVRecord is what a check reads of an OSV record, in the OSV schema's shape: Aliases holds its aliases and upstream
@@ -132,13 +136,17 @@ func textList(value any, present bool) ([]string, bool) {
 	return texts, true
 }
 
-// parseOSVRecord reads the fields a check needs of an OSV record. A field the record leaves out reads as empty; a field
-// of the wrong JSON type refuses the record.
-func parseOSVRecord(doc any) (*OSVRecord, error) {
+// parseOSVRecord reads the fields a check needs of the OSV record id, refusing a record under another id with the words
+// another. A field the record leaves out reads as empty; a field of the wrong JSON type refuses the record. Its errors
+// name only id, which the scan checked, never the id the record holds.
+func parseOSVRecord(doc any, id, another string) (*OSVRecord, error) {
 	fields, isObject := doc.(map[string]any)
-	id, isText := fields["id"].(string)
-	if !isObject || !isText {
+	held, isText := fields["id"].(string)
+	switch {
+	case !isObject || !isText:
 		return nil, refused("OSV sent a record with no id")
+	case held != id:
+		return nil, refused("%s", another)
 	}
 	bad := func(what string) error { return refused("OSV's record %s has %s", id, what) }
 	record := &OSVRecord{ID: id}
@@ -245,6 +253,9 @@ func readOSVCache(dataDir string, now time.Time) (map[string]osvEntry, string, e
 	}
 	entries := map[string]osvEntry{}
 	for _, id := range slices.Sorted(maps.Keys(records)) {
+		if !osvID.MatchString(id) {
+			return malformed("a record has an id that is neither a CVE id nor a Bitnami id")
+		}
 		entry, isObject := records[id].(map[string]any)
 		if !isObject {
 			return malformed(fmt.Sprintf("the record %s is not an object", id))
@@ -257,16 +268,13 @@ func readOSVCache(dataDir string, now time.Time) (map[string]osvEntry, string, e
 		if fetched.After(now) {
 			return malformed(fmt.Sprintf("the record %s has a fetched_at after the scan", id))
 		}
-		record, err := parseOSVRecord(entry["record"])
+		record, err := parseOSVRecord(entry["record"], id, fmt.Sprintf("the record %s holds a record of another id", id))
 		var bad *feedError
 		if errors.As(err, &bad) {
 			return malformed(bad.message)
 		}
 		if err != nil {
 			return nil, "", err
-		}
-		if record.ID != id {
-			return malformed(fmt.Sprintf("the record %s holds the record %s", id, record.ID))
 		}
 		entries[id] = osvEntry{FetchedAt: stamp, Record: record, fetched: fetched}
 	}
@@ -380,6 +388,9 @@ func lookupOSV(ctx context.Context, dataDir string, lookups []OSVLookup, now tim
 	if staleSince != nil {
 		osv.StandIn = &staleSince.FetchedAt
 	}
+	if cacheErr != "" {
+		osv.CacheError = &cacheErr
+	}
 	return osv, nil
 }
 
@@ -417,12 +428,9 @@ func fetchOSV(ctx context.Context, endpoints Endpoints, id, lists string) (*OSVR
 	if err != nil {
 		return nil, err
 	}
-	record, err := parseOSVRecord(doc)
+	record, err := parseOSVRecord(doc, id, fmt.Sprintf("OSV answered %s with a record of another id", id))
 	if err != nil {
 		return nil, err
-	}
-	if record.ID != id {
-		return nil, refused("OSV answered %s with the record %s", id, record.ID)
 	}
 	if lists != "" && !slices.Contains(record.Aliases, lists) {
 		return nil, refused("OSV's record %s does not list %s", id, lists)

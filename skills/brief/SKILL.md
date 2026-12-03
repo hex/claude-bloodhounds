@@ -87,19 +87,21 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    could not verify one with no CVE ids.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before
    changing Remote Login, Screen Sharing or Remote Management: the organisation may rely on them.
-6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose `formula.upgrade_to` holds a
-   version; their fix reads `brew upgrade <name> (<installed> to <current>): <label>`. `formula.upgrade`
+6. Offer upgrades. Collect the formulae of open `brew-vuln` findings, and of open `zero-wire` findings
+   (a formula a Zero Wire check found affected), whose `formula.upgrade_to` holds a version; their fix reads `brew upgrade <name> (<installed> to <current>): <label>`. `formula.upgrade`
    says how far the upgrade goes for that advisory: `reaches-fix` ("fixed by the upgrade": Homebrew's
    version is at or past the advisory's fixed version), `short-of-fix` ("not fixed by the upgrade": it
    stays below the fixed version, or `brew vulns` found the advisory in Homebrew's version itself, so the
    advisory stays open), or `fix-unverified` ("fix unverified": the
    advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines).
    Offer all three, with these labels; never say an upgrade fixes an advisory that is not `reaches-fix`.
-   Rank them as in step 3.
+   Rank them as in step 3. A `zero-wire` finding's label measures the upgrade against the fixed version
+   its check found, and the finding resolves only once a later scan's check says fixed.
    Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
    list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a
-   fix. Never offer a formula whose fix starts "Carried from an earlier scan": `brew vulns`
-   did not recheck it this run, so say it stays open until `brew vulns` checks that formula again.
+   fix. Never offer a formula whose fix starts "Carried from an earlier scan": for a `brew-vuln` finding,
+   `brew vulns` did not recheck it this run, so say it stays open until `brew vulns` checks that formula
+   again; a `zero-wire` one stays open until a scan's check against OSV says fixed.
    Never offer a pinned formula either (its fix names the pin): `brew upgrade` leaves it, so
    tell the user about the pin and leave `brew unpin` to them. Ask with AskUserQuestion, multiSelect,
    one option per formula named `<formula>` with its advisory count, worst severity and label counts (as

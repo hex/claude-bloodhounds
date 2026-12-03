@@ -85,8 +85,9 @@ func (b Briefing) Unchecked() []string {
 
 // OSVState is how the OSV lookups of the checks stood for this scan: fresh, stale when a cached record stood in for a
 // failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no answer (FetchedAt is the oldest
-// record's that stood in for the other lookups, nil when none did), or not-needed. Status is empty in a findings.json
-// written before checks were made.
+// record's that stood in for the other lookups, nil when none did), or not-needed. A fresh one has an error when
+// osv.json was malformed and every record was fetched again. Status is empty in a findings.json written before checks
+// were made.
 type OSVState struct {
 	Status    string   `json:"status"`
 	FetchedAt *string  `json:"fetched_at"`
@@ -94,13 +95,17 @@ type OSVState struct {
 	Error     *string  `json:"error"`
 }
 
-// osvState is how the OSV lookups stood at now, with the age of the old records that stood in for failed fetches.
+// osvState is how the OSV lookups stood at now, with the age of the old records that stood in for failed fetches. Its
+// error is the failed lookup's, or else why osv.json was malformed.
 func osvState(osv feeds.OSV, now time.Time) OSVState {
-	fetchedAt := osv.FetchedAt()
+	fetchedAt, why := osv.FetchedAt(), osv.FetchError()
 	if osv.State() == feeds.Unavailable {
 		fetchedAt = osv.StandIn
 	}
-	return OSVState{Status: osv.State(), FetchedAt: fetchedAt, AgeHours: hoursSince(now, fetchedAt), Error: osv.FetchError()}
+	if why == nil {
+		why = osv.CacheError
+	}
+	return OSVState{Status: osv.State(), FetchedAt: fetchedAt, AgeHours: hoursSince(now, fetchedAt), Error: why}
 }
 
 // NewKEVEntry is a KEV entry added since the last scan saw the catalog, and what on this Mac it may concern.

@@ -395,8 +395,21 @@ func TestTheReportAndTheBriefSayEachChecksVerdict(t *testing.T) {
 func TestTheReportSaysHowOSVStood(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)
+	if err := os.WriteFile(filepath.Join(c.data, "osv.json"), []byte("["), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	c.scan(now)
+	for _, line := range []string{"- OSV: fresh. Its cache osv.json was malformed, so every record was fetched again.\n",
+		"- The failed fetches, with their errors:\n\n```text\nOSV: the cache osv.json is malformed: it is not valid JSON\n```\n"} {
+		if report := c.read("report.md"); !strings.Contains(report, line) {
+			t.Errorf("the report after a malformed osv.json lacks %q:\n%s", line, report)
+		}
+	}
+	c.scan(now.Add(time.Minute))
 	lines := []string{"- OSV: fresh.\n"}
+	if report := c.read("report.md"); !strings.Contains(report, lines[0]) {
+		t.Errorf("the fresh report lacks %q:\n%s", lines[0], report)
+	}
 
 	c.scanWith(now.Add(21*time.Hour), c.down("osv"))
 	lines = append(lines, "- OSV: stale. A lookup failed; using records cached 21.0 h ago.\n",

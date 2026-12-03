@@ -133,7 +133,8 @@ in it that concerns this Mac, not only those new since the last scan:
   letters or more, so PHP and SSH count, and must not be a generic word or one that names a kind of
   flaw or a role, such as memory, session or gateway. For a formula, one tag holds every word of the
   formula's name without its tap and `@` version, so OpenSSL names `openssl@3` and Terraform
-  names `hashicorp/tap/terraform`. PAM does not name `pam-reattach`, and for the same reason
+  names `hashicorp/tap/terraform`. A formula goes by the name `brew list` gives it, which for a
+  formula from a tap is the short one, `terraform`. PAM does not name `pam-reattach`, and for the same reason
   Kubernetes does not name `kubernetes-cli`.
 
 ### Checking a formula match
@@ -145,7 +146,8 @@ where the name is the formula's without its tap and `@` version (for `openjdk`, 
 `jre`). It asks about 30 CVE ids a scan at most, stops asking after a request that gets no answer,
 and gives up after 60 s. It keeps each record in `osv.json` and asks again after 20 h; when a request
 fails it uses the kept record, and the report's Coverage and every verdict that record gives, in the
-report, the brief and the pane, state its age.
+report, the brief and the pane, state its age. When `osv.json` is malformed, the scan asks again for
+every record and the report's Coverage says why the file was malformed.
 
 A record counts only when it is a Bitnami record of that name, not withdrawn, with version ranges the
 check can read. Each check gives one verdict:
