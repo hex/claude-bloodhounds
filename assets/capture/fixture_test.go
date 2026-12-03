@@ -87,7 +87,7 @@ func TestWriteBannerFixture(t *testing.T) {
 		"last_reviewed": added}}})
 
 	endpoints := feeds.Endpoints{KEV: "https://feeds.example/kev", EPSS: "https://feeds.example/epss",
-		ZeroWire: "https://feeds.example/zero-wire", Client: &http.Client{Transport: offline{}}}
+		ZeroWire: "https://feeds.example/zero-wire", OSV: "https://feeds.example/osv/", Client: &http.Client{Transport: offline{}}}
 	if _, err := scan.Run(*out, mac.Sources, now, endpoints); err != nil {
 		t.Fatalf("scan: %v", err)
 	}
