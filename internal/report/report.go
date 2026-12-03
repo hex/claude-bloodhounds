@@ -131,12 +131,14 @@ func coverage(doc analyze.Doc, snap snapshot.Snapshot) []string {
 		lines = append(lines, "- The failed fetches, with their errors:", "")
 		lines = append(append(lines, fence(strings.Join(failed, "\n"))...), "")
 	}
+	// A check that failed lists every message it recorded, the items it skipped first included.
+	failedChecks := snap.FailedCollectors()
 	var failures, skips []string
 	for _, item := range snap.Errors {
-		if item.Partial {
-			skips = append(skips, item.Collector+": "+item.Message)
-		} else {
+		if failedChecks[item.Collector] {
 			failures = append(failures, item.Collector+": "+item.Message)
+		} else {
+			skips = append(skips, item.Collector+": "+item.Message)
 		}
 	}
 	if len(failures) > 0 {

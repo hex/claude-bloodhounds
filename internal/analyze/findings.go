@@ -158,19 +158,18 @@ func listenerFindings(snap snapshot.Snapshot) []Finding {
 func coverageFindings(snap snapshot.Snapshot, kev feeds.Status) []Finding {
 	messages := map[string][]string{}
 	unsupported := map[string]bool{}
-	failed := map[string]bool{}
 	for _, item := range snap.Errors {
 		messages[item.Collector] = append(messages[item.Collector], item.Message)
 		unsupported[item.Collector] = unsupported[item.Collector] || item.UnsupportedFormat
-		failed[item.Collector] = failed[item.Collector] || !item.Partial
 	}
+	failed := snap.FailedCollectors()
 	var found []Finding
 	for _, collector := range slices.Sorted(maps.Keys(messages)) {
 		if !failed[collector] {
 			found = append(found, newFinding("coverage:partial:"+collector, "coverage", "coverage", "info",
 				"Checked "+collector+" but skipped some items", strings.Join(messages[collector], " "),
-				"Check the items the evidence names yourself: the scan skipped them or read part of them as unknown. "+
-					"The rest of this part of the report is checked."))
+				"Check the items that report.md names under Coverage yourself: the scan skipped them or read part "+
+					"of them as unknown. The rest of this part of the report is checked."))
 			continue
 		}
 		fix := "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."

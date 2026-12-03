@@ -436,23 +436,42 @@ func TestCompleteAndCheckedReadAsPythonsBoolAndIntReadThem(t *testing.T) {
 func TestBrewJSONOfAnotherShapeLeavesItsPartUnknownWithAnError(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)
-	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"casks": [], "formulae": [` +
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"casks": [], "formulae": [{"name": "bad name"}, ` +
 		`{"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": "yes"}]}`})
 	c.mac.Respond("brew", "vulns --json", fakemac.Response{Out: `{"findings": [], "skipped_formulae": {}, "checked": 3, ` +
 		`"complete": true, "outdated_without_sbom": [], "unscanned_formulae": {}}`})
 
-	c.scan(now)
+	doc := c.scan(now)
 
 	brew := c.snapshot()["brew"].(map[string]any)
 	if brew["outdated"] != nil || brew["vulns"] != nil {
 		t.Errorf("outdated, vulns = %v, %v; want null, null", brew["outdated"], brew["vulns"])
 	}
-	want := collectorErrors(
-		"brew.outdated", `brew outdated printed unexpected JSON: pinned of examplelib is "yes", not true or false`,
-		"brew.vulns", "brew vulns printed unexpected JSON: skipped_formulae and outdated_without_sbom must be lists and "+
-			"unscanned_formulae an object")
+	want := append(partialErrors("brew.outdated", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -"),
+		collectorErrors(
+			"brew.outdated", `brew outdated printed unexpected JSON: pinned of examplelib is "yes", not true or false`,
+			"brew.vulns", "brew vulns printed unexpected JSON: skipped_formulae and outdated_without_sbom must be lists and "+
+				"unscanned_formulae an object")...)
 	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
+	}
+	// brew.outdated skipped a name, then failed: it is a failed check, and its skip is no sign the rest was checked.
+	for _, fingerprint := range fingerprints(doc) {
+		if strings.HasPrefix(fingerprint, "coverage:partial:") {
+			t.Errorf("findings hold %s: %v", fingerprint, fingerprints(doc))
+		}
+	}
+	if got := c.finding(doc, "coverage:collector:brew.outdated").Title; got != "Could not check brew.outdated" {
+		t.Errorf("coverage:collector:brew.outdated title = %q, want Could not check brew.outdated", got)
+	}
+	report := c.read("report.md")
+	section := "- These checks failed; what they cover is unknown. Their messages quote command output:\n\n```text\n" +
+		"brew.outdated: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +
+		"brew.outdated: brew outdated printed unexpected JSON: pinned of examplelib is \"yes\", not true or false\n" +
+		"brew.vulns: brew vulns printed unexpected JSON: skipped_formulae and outdated_without_sbom must be lists and " +
+		"unscanned_formulae an object\n```\n\n"
+	if !strings.Contains(report, section) || strings.Contains(report, "These checks skipped some items") {
+		t.Errorf("report.md Coverage does not list every brew.outdated message as failed, and no skips:\n%s", report)
 	}
 }
 

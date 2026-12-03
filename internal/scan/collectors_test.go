@@ -423,7 +423,7 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 	if got, want := [4]string{skipped.Severity, skipped.Title, skipped.Evidence, skipped.Fix}, [4]string{"info",
 		"Checked apps but skipped some items",
 		"skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
-		"Check the items the evidence names yourself: the scan skipped them or read part of them as unknown. The rest of this part of the report is checked."}; got != want {
+		"Check the items that report.md names under Coverage yourself: the scan skipped them or read part of them as unknown. The rest of this part of the report is checked."}; got != want {
 		t.Errorf("coverage:partial:apps severity, title, evidence, fix = %q, want %q", got, want)
 	}
 	section := "- These checks failed; what they cover is unknown. Their messages quote command output:\n\n" +

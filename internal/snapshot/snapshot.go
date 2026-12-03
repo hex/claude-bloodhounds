@@ -224,3 +224,15 @@ type CollectorError struct {
 	UnsupportedFormat bool   `json:"unsupported_format,omitempty"`
 	Partial           bool   `json:"partial,omitempty"`
 }
+
+// FailedCollectors names each collector with an error that is not partial. Its check failed, so the items it skipped
+// before it failed say nothing about the rest of its section.
+func (s Snapshot) FailedCollectors() map[string]bool {
+	failed := map[string]bool{}
+	for _, item := range s.Errors {
+		if !item.Partial {
+			failed[item.Collector] = true
+		}
+	}
+	return failed
+}
