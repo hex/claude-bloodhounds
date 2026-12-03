@@ -43,6 +43,7 @@ func downFeeds() feeds.Endpoints {
 		KEV:      "https://feeds.example/kev",
 		EPSS:     "https://feeds.example/epss",
 		ZeroWire: "https://feeds.example/zero-wire",
+		OSV:      "https://feeds.example/osv/",
 		Client:   &http.Client{Transport: unreachable{}},
 	}
 }

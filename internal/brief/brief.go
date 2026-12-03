@@ -138,15 +138,33 @@ type ZeroWire struct {
 	Briefings []BriefingRow `json:"briefings"`
 }
 
-// BriefingRow is a Zero Wire briefing with the CVE ids it shares with findings here and the formulae they are in.
+// BriefingRow is a Zero Wire briefing with the CVE ids it shares with findings here and the formulae they are in, the
+// check of each formula its tags name against each of its CVE ids, and the apps and formulae its tags name that no
+// check covers (PossibleMatch).
 type BriefingRow struct {
-	Slug         string    `json:"slug"`
-	Title        string    `json:"title"`
-	URL          string    `json:"url"`
-	LastReviewed string    `json:"last_reviewed"`
-	FoundCVEs    []CVELink `json:"found_cves"`
-	Formulae     []string  `json:"formulae"`
-	MatchedOn    []string  `json:"matched_on"`
+	Slug          string     `json:"slug"`
+	Title         string     `json:"title"`
+	URL           string     `json:"url"`
+	LastReviewed  string     `json:"last_reviewed"`
+	FoundCVEs     []CVELink  `json:"found_cves"`
+	Formulae      []string   `json:"formulae"`
+	MatchedOn     []string   `json:"matched_on"`
+	Checks        []CheckRow `json:"checks"`
+	PossibleMatch []string   `json:"possible_match"`
+}
+
+// CheckRow is a formula checked against one CVE id of a briefing: its installed version, the verdict (fixed, affected or
+// unverified), the fixed version that decided it, the reason it is unverified with that reason's words, and the age in
+// hours at the scan of an old cached record that gave the verdict.
+type CheckRow struct {
+	Formula        string   `json:"formula"`
+	Installed      *string  `json:"installed"`
+	CVE            CVELink  `json:"cve"`
+	Verdict        string   `json:"verdict"`
+	FixedIn        *string  `json:"fixed_in"`
+	Reason         *string  `json:"reason"`
+	ReasonLabel    *string  `json:"reason_label"`
+	RecordAgeHours *float64 `json:"record_age_hours"`
 }
 
 // NewKEV is how many KEV entries are new since the last scan, and those that may concern this Mac.

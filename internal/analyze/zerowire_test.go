@@ -26,7 +26,7 @@ func TestWhatAZeroWireBriefingsTagsName(t *testing.T) {
 	for _, c := range cases {
 		briefing := feeds.Briefing{Slug: "a-flaw", Title: "A flaw", CVEs: []string{}, Tags: c.tags, LastReviewed: "2026-11-19"}
 
-		study := zeroWireStudy([]feeds.Briefing{briefing}, nil, snap)
+		study := zeroWireStudy([]feeds.Briefing{briefing}, nil, snap, nil)
 
 		var got []string
 		if len(study) == 1 {

@@ -68,6 +68,25 @@ func epssLine(epss analyze.EPSSState) string {
 	return "EPSS: unavailable. The fetch failed; every EPSS score is unknown."
 }
 
+func osvLine(osv analyze.OSVState) string {
+	switch {
+	case osv.Status == "not-needed":
+		return "OSV: not needed; no Zero Wire briefing names a formula installed here at one plain version."
+	case osv.Status == "fresh" && osv.Error != nil:
+		return "OSV: fresh. Its cache osv.json was malformed, so every record was fetched again."
+	case osv.Status == "fresh":
+		return "OSV: fresh."
+	case osv.Status == "stale":
+		return fmt.Sprintf("OSV: stale. A lookup failed; using records cached %s h ago.", pyvalue.Float(*osv.AgeHours))
+	}
+	line := "OSV: unavailable for some checks. A lookup got no usable answer and no cached record stood in, so those " +
+		"checks are unverified."
+	if osv.AgeHours != nil {
+		line += fmt.Sprintf(" Other checks used records cached %s h ago.", pyvalue.Float(*osv.AgeHours))
+	}
+	return line
+}
+
 func zeroWireLine(zeroWire analyze.ZeroWireState) string {
 	switch zeroWire.Status {
 	case "fresh":
@@ -95,17 +114,27 @@ func zeroWireSection(zeroWire analyze.ZeroWireState) []string {
 		return append(lines, "None concerns this Mac.")
 	}
 	lines = append(lines, "Cloudflare Radar's briefings that share a CVE id with a finding, or whose tags name an app or "+
-		"formula here. A possible match is not a finding until the versions are checked. Titles are quoted from Cloudflare Radar.", "")
+		"formula here. Each formula they name is checked against OSV's Bitnami version ranges for each of their CVE ids, "+
+		"and an affected one is a finding. A possible match (an app, a cask, or a formula with no CVE id to check) is not a "+
+		"finding until the versions are checked. Titles are quoted from Cloudflare Radar.", "")
 	var entries []string
 	for _, b := range zeroWire.Briefings {
-		entries = append(entries, fmt.Sprintf("%s\nreviewed: %s\nfindings: %s\npossible match: %s\ntitle: %s",
-			feeds.ZeroWirePage+b.Slug, b.LastReviewed, orNone(b.Findings), orNone(b.MatchedOn), b.Title))
+		checks := ""
+		for _, check := range b.Checks {
+			checks += "check: " + analyze.CheckLine(check, check.CVE) + "\n"
+		}
+		entries = append(entries, fmt.Sprintf("%s\nreviewed: %s\nfindings: %s\npossible match: %s\n%stitle: %s",
+			feeds.ZeroWirePage+b.Slug, b.LastReviewed, orNone(b.Findings), orNone(b.Unchecked()), checks, b.Title))
 	}
 	return append(lines, fence(strings.Join(entries, "\n\n"))...)
 }
 
 func coverage(doc analyze.Doc, snap snapshot.Snapshot) []string {
 	lines := []string{"## Coverage", "", "- " + kevLine(doc.KEV), "- " + epssLine(doc.EPSS), "- " + zeroWireLine(doc.ZeroWire)}
+	// A findings.json with no OSV status, such as one the Python version wrote, gets no OSV line.
+	if doc.OSV.Status != "" {
+		lines = append(lines, "- "+osvLine(doc.OSV))
+	}
 	if leftOut := doc.KEV.LeftOut; len(leftOut) > 0 {
 		named := strings.Join(leftOut[:min(len(leftOut), leftOutNamed)], ", ")
 		if len(leftOut) > leftOutNamed {
@@ -122,7 +151,7 @@ func coverage(doc analyze.Doc, snap snapshot.Snapshot) []string {
 	for _, feed := range []struct {
 		name  string
 		error *string
-	}{{"KEV catalog", doc.KEV.Error}, {"EPSS", doc.EPSS.Error}, {"Zero Wire", doc.ZeroWire.Error}} {
+	}{{"KEV catalog", doc.KEV.Error}, {"EPSS", doc.EPSS.Error}, {"Zero Wire", doc.ZeroWire.Error}, {"OSV", doc.OSV.Error}} {
 		if feed.error != nil && *feed.error != "" {
 			failed = append(failed, feed.name+": "+*feed.error)
 		}

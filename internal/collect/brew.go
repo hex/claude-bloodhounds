@@ -65,8 +65,8 @@ func validFormula(name any, collector string, errs *errorList) (text string, ok 
 	return "", false
 }
 
-// brewInstalled lists the formulae, then the casks, with their versions; nil when the formulae cannot be listed. brew
-// lists no cask at all when one has left its tap, and then the formulae stay.
+// brewInstalled lists the formulae, then the casks, with their versions, the last one when brew lists several; nil when
+// the formulae cannot be listed. brew lists no cask at all when one has left its tap, and then the formulae stay.
 func brewInstalled(tool run.Tool, errs *errorList) ([]snapshot.Installed, error) {
 	const collector = "brew.installed"
 	installed := []snapshot.Installed{}
@@ -98,7 +98,8 @@ func brewInstalled(tool run.Tool, errs *errorList) ([]snapshot.Installed, error)
 						versionChars))
 				}
 			}
-			installed = append(installed, snapshot.Installed{Name: parts[0], Version: version, Cask: kind == "cask"})
+			installed = append(installed, snapshot.Installed{Name: parts[0], Version: version, Cask: kind == "cask",
+				SeveralVersions: len(parts) > 2})
 		}
 	}
 	return installed, nil

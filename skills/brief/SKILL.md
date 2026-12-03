@@ -60,7 +60,7 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    first, then by severity, then reachable from the network (a sharing service, a listener on any
    interface) before local-only. It groups `brew-vuln` findings by formula with each one's advisory
    count by severity, whether any is in KEV, its top EPSS and its upgrade, and lists new KEV entries,
-   the Zero Wire briefings that concern this Mac, what the scan did not check (Not checked), the checks that ran and skipped some items (Checked with gaps), and source links. It quotes no advisory text, and builds links only
+   the Zero Wire briefings that concern this Mac with each check's verdict, what the scan did not check (Not checked), the checks that ran and skipped some items (Checked with gaps), and source links. It quotes no advisory text, and builds links only
    from ids it checked. EPSS is FIRST's Exploit Prediction Scoring System: the chance, from 0 to 1, of
    exploitation in the next 30 days. A formula's top EPSS is the score of its one highest CVE, never a
    chance for the formula: never add or combine scores.
@@ -76,25 +76,33 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    `apps[].version`. Say which matches are real, which are not, and which you could not verify and why.
 
    Then go through Zero Wire (`zero_wire.briefings`): Cloudflare Radar's briefings that concern this Mac.
-   One with `findings` shares those findings' CVE ids: name it with them, by its slug. One with only
-   `matched_on` is a possible match: one of its tags names an app or formula here.
-   Check it as above, by its `cves` against the installed version; do not fetch the briefing's page. Say
-   you could not verify one with no CVE ids.
+   One with `findings` shares those findings' CVE ids: name it with them, by its slug. Each of its
+   `checks` is a formula its tags name, checked against one of its CVE ids in OSV's Bitnami version
+   ranges: `verdict` is `fixed`, `affected` (also a `zero-wire:<CVE id>:<formula>` finding, unless a
+   `brew-vuln` finding already covers it) or `unverified`, with `reason` saying why. Report each
+   verdict as the brief gives it, with its source: a `fixed` verdict is OSV's Bitnami record, so say
+   "fixed per OSV's Bitnami record". Never call a match fixed unless its check says `fixed`. Check by
+   hand only the unverified checks and the possible matches: the apps and formulae in `matched_on`
+   that no check covers, such as an app, a cask, or a formula in a briefing with no CVE ids. Check each
+   as above, by its `cves` against the installed version; do not fetch the briefing's page. Say you
+   could not verify one with no CVE ids.
 5. If `management.mdm_enrolled` in `snapshot.json` is true, tell the user to ask their IT team before
    changing Remote Login, Screen Sharing or Remote Management: the organisation may rely on them.
-6. Offer upgrades. Collect the formulae of open `brew-vuln` findings whose `formula.upgrade_to` holds a
-   version; their fix reads `brew upgrade <name> (<installed> to <current>): <label>`. `formula.upgrade`
+6. Offer upgrades. Collect the formulae of open `brew-vuln` findings, and of open `zero-wire` findings
+   (a formula a Zero Wire check found affected), whose `formula.upgrade_to` holds a version; their fix reads `brew upgrade <name> (<installed> to <current>): <label>`. `formula.upgrade`
    says how far the upgrade goes for that advisory: `reaches-fix` ("fixed by the upgrade": Homebrew's
    version is at or past the advisory's fixed version), `short-of-fix` ("not fixed by the upgrade": it
    stays below the fixed version, or `brew vulns` found the advisory in Homebrew's version itself, so the
    advisory stays open), or `fix-unverified` ("fix unverified": the
    advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines).
    Offer all three, with these labels; never say an upgrade fixes an advisory that is not `reaches-fix`.
-   Rank them as in step 3.
+   Rank them as in step 3. A `zero-wire` finding's label measures the upgrade against the fixed version
+   its check found, and the finding resolves only once a later scan's check says fixed.
    Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
    list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a
-   fix. Never offer a formula whose fix starts "Carried from an earlier scan": `brew vulns`
-   did not recheck it this run, so say it stays open until `brew vulns` checks that formula again.
+   fix. Never offer a formula whose fix starts "Carried from an earlier scan": for a `brew-vuln` finding,
+   `brew vulns` did not recheck it this run, so say it stays open until `brew vulns` checks that formula
+   again; a `zero-wire` one stays open until a scan's check against OSV says fixed.
    Never offer a pinned formula either (its fix names the pin): `brew upgrade` leaves it, so
    tell the user about the pin and leave `brew unpin` to them. Ask with AskUserQuestion, multiSelect,
    one option per formula named `<formula>` with its advisory count, worst severity and label counts (as

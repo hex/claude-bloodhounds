@@ -103,9 +103,14 @@ func matchHaystack(snap snapshot.Snapshot) []haystackItem {
 	for _, installed := range snap.Brew.Installed {
 		names = append(names, installed.Name)
 	}
+	// brew list names a formula from a tap by its short name, brew vulns in full; the formula goes by brew list's name.
 	if snap.Brew.Vulns != nil {
 		for _, item := range snap.Brew.Vulns.Findings {
-			names = append(names, item.Formula)
+			if !slices.ContainsFunc(snap.Brew.Installed, func(installed snapshot.Installed) bool {
+				return namesFormula(item.Formula, installed.Name)
+			}) {
+				names = append(names, item.Formula)
+			}
 		}
 	}
 	slices.Sort(names)

@@ -36,12 +36,13 @@ func New(t testing.TB) *Fixtures {
 	return &Fixtures{t: t, folder: t.TempDir()}
 }
 
-// Endpoints are the three feeds answered by the fixtures.
+// Endpoints are the three feeds and OSV's records answered by the fixtures, an OSV record at /osv/<id>.
 func (f *Fixtures) Endpoints() feeds.Endpoints {
 	return feeds.Endpoints{
 		KEV:      "https://" + Host + "/kev",
 		EPSS:     "https://" + Host + "/epss",
 		ZeroWire: "https://" + Host + "/zero-wire",
+		OSV:      "https://" + Host + "/osv/",
 		Client:   &http.Client{Transport: f},
 	}
 }
@@ -100,6 +101,9 @@ func (f *Fixtures) answer(path, query string) (int, string, error) {
 
 func (f *Fixtures) write(name, text string) {
 	f.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(f.folder, name)), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(f.folder, name), []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
@@ -149,6 +153,16 @@ func (f *Fixtures) ZeroWire(items ...map[string]any) {
 		f.t.Fatal(err)
 	}
 	f.Respond("/zero-wire", string(text))
+}
+
+// OSV makes OSV answer the record at its id, as api.osv.dev sends one.
+func (f *Fixtures) OSV(record map[string]any) {
+	f.t.Helper()
+	text, err := json.Marshal(record)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.Respond("/osv/"+record["id"].(string), string(text))
 }
 
 // Requested are the paths of the requests the fixtures answered, in order.

@@ -1,6 +1,6 @@
 // ABOUTME: Reads what the bloodhounds CLI writes: findings.json for the band's counts and brief --json for the pane.
 // ABOUTME: Each parser checks the shape it was given and throws naming the field that is wrong.
-import type { Action, Brief, Briefing, Coverage, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
+import type { Action, Brief, Briefing, Check, Coverage, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
 
 // The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
 export const SCHEMA = 3
@@ -70,6 +70,11 @@ function flag(value: unknown, path: string): boolean {
 
 function score(value: unknown, path: string): number {
   if (typeof value !== 'number' || !(value >= 0 && value <= 1)) throw new Error(`${path} is ${JSON.stringify(value)}, not a score from 0 to 1`)
+  return value
+}
+
+function hours(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !(value >= 0)) throw new Error(`${path} is ${JSON.stringify(value)}, not an age in hours`)
   return value
 }
 
@@ -195,6 +200,27 @@ function kevMatch(value: unknown, path: string): KevMatch {
   }
 }
 
+const VERDICTS = ['fixed', 'affected', 'unverified'] as const
+
+function check(value: unknown, path: string): Check {
+  const item = record(value, path)
+  const verdict = VERDICTS.find(name => name === item.verdict)
+  if (verdict === undefined) throw new Error(`${path}.verdict is ${JSON.stringify(item.verdict)}, not a verdict`)
+  const reasonLabel = nullable(item.reason_label, `${path}.reason_label`, text)
+  if ((verdict === 'unverified') !== (reasonLabel !== null)) {
+    throw new Error(`${path}.reason_label is ${JSON.stringify(item.reason_label)} for the verdict ${verdict}`)
+  }
+  return {
+    formula: text(item.formula, `${path}.formula`),
+    installed: nullable(item.installed, `${path}.installed`, text),
+    cve: cveRef(item.cve, `${path}.cve`),
+    verdict,
+    fixedIn: nullable(item.fixed_in, `${path}.fixed_in`, text),
+    reasonLabel,
+    recordAgeHours: nullable(item.record_age_hours, `${path}.record_age_hours`, hours),
+  }
+}
+
 function briefing(value: unknown, path: string): Briefing {
   const item = record(value, path)
   return {
@@ -203,6 +229,8 @@ function briefing(value: unknown, path: string): Briefing {
     foundCves: list(item.found_cves, `${path}.found_cves`, cveRef),
     formulae: list(item.formulae, `${path}.formulae`, text),
     matchedOn: list(item.matched_on, `${path}.matched_on`, text),
+    checks: list(item.checks, `${path}.checks`, check),
+    possibleMatch: list(item.possible_match, `${path}.possible_match`, text),
   }
 }
 

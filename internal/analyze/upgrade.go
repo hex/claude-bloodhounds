@@ -144,6 +144,12 @@ func upgradeReach(installed, target string, fixedVersions []string) string {
 	return fixUnverified
 }
 
+// namesFormula reports whether full, a formula's name as brew vulns and brew outdated give it, names the formula name:
+// the same name, or the short name brew list gives a formula from a tap (terraform for hashicorp/tap/terraform).
+func namesFormula(full, name string) bool {
+	return full == name || full[strings.LastIndex(full, "/")+1:] == name
+}
+
 // upgradeAdvice is the fix for one advisory of a vulnerable formula, the version brew upgrade would bring, and the
 // upgrade's key; the last two are nil when there is no upgrade to offer.
 //

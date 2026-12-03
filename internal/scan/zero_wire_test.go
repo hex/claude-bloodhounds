@@ -248,11 +248,15 @@ func TestBriefingsJoinFindingsByCVEAndFlagAppsAndFormulaeTheirTagsName(t *testin
 	}
 	want := []any{
 		map[string]any{"slug": "examplelib-flaw", "title": "Examplelib flaw", "last_reviewed": "2026-11-19",
-			"cves": []any{"CVE-2099-0711"}, "findings": []any{"brew-vuln:examplelib:CVE-2099-0711"}, "matched_on": []any{}},
+			"cves": []any{"CVE-2099-0711"}, "findings": []any{"brew-vuln:examplelib:CVE-2099-0711"}, "matched_on": []any{},
+			"checks": []any{}},
 		map[string]any{"slug": "widget-flaw", "title": "Widget flaw", "last_reviewed": "2026-11-19", "cves": []any{},
-			"findings": []any{}, "matched_on": []any{"app:Widget Viewer"}},
+			"findings": []any{}, "matched_on": []any{"app:Widget Viewer"}, "checks": []any{}},
+		// php is in brew vulns' list but not in brew list, so its version is unknown and OSV is not asked.
 		map[string]any{"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712",
-			"last_reviewed": "2026-11-19", "cves": []any{"CVE-2099-0798"}, "findings": []any{}, "matched_on": []any{"formula:php"}},
+			"last_reviewed": "2026-11-19", "cves": []any{"CVE-2099-0798"}, "findings": []any{}, "matched_on": []any{"formula:php"},
+			"checks": []any{map[string]any{"formula": "php", "installed": nil, "cve": "CVE-2099-0798", "verdict": "unverified",
+				"fixed_in": nil, "reason": "version-unknown", "record_age_hours": nil}}},
 	}
 	if !reflect.DeepEqual(zeroWire["briefings"], want) {
 		t.Errorf("briefings = %v, want %v", zeroWire["briefings"], want)
@@ -269,15 +273,18 @@ func TestBriefingsJoinFindingsByCVEAndFlagAppsAndFormulaeTheirTagsName(t *testin
 	}
 	section := "## Zero Wire briefings\n\n" +
 		"Cloudflare Radar's briefings that share a CVE id with a finding, or whose tags name an app or formula here. " +
-		"A possible match is not a finding until the versions are checked. " +
-		"Titles are quoted from Cloudflare Radar.\n\n" +
+		"Each formula they name is checked against OSV's Bitnami version ranges for each of their CVE ids, and an affected " +
+		"one is a finding. A possible match (an app, a cask, or a formula with no CVE id to check) is not a finding until " +
+		"the versions are checked. Titles are quoted from Cloudflare Radar.\n\n" +
 		"```text\n" +
 		"https://radar.cloudflare.com/zero-wire/examplelib-flaw\nreviewed: 2026-11-19\n" +
 		"findings: brew-vuln:examplelib:CVE-2099-0711\npossible match: none\ntitle: Examplelib flaw\n\n" +
 		"https://radar.cloudflare.com/zero-wire/widget-flaw\nreviewed: 2026-11-19\n" +
 		"findings: none\npossible match: app:Widget Viewer\ntitle: Widget flaw\n\n" +
 		"https://radar.cloudflare.com/zero-wire/php-flaw\nreviewed: 2026-11-19\n" +
-		"findings: none\npossible match: formula:php\ntitle: PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712\n" +
+		"findings: none\npossible match: none\n" +
+		"check: could not verify php (CVE-2099-0798): the installed version is unknown or not a plain dotted version\n" +
+		"title: PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712\n" +
 		"```\n"
 	start := strings.Index(report, "## Zero Wire briefings")
 	if start < 0 || report[start:] != section {
@@ -293,6 +300,9 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 		formulae = append(formulae, fakemac.Formula(name, "1.0.0"))
 	}
 	c.mac.BrewVulns(fakemac.VulnsReport{Findings: formulae})
+	// brew list names a formula from a tap by its short name, as brew vulns does not.
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "node 1.0.0\nopenssl@3 1.0.0\n" +
+		"pam-reattach 1.0.0\nproxy 1.0.0\nruby 1.0.0\nruby-build 1.0.0\nterraform 1.0.0\n"})
 	c.fixtures.ZeroWire(
 		briefing("pam-flaw", "PAM flaw", []string{}, []string{"PAM", "SSH"}, ""),
 		briefing("ruby-flaw", "Ruby flaw", []string{}, []string{"Build", "Ruby"}, ""),
@@ -312,7 +322,7 @@ func TestATagNamesAFormulaOnlyByTheFormulasWholeName(t *testing.T) {
 		{"ruby-flaw", "formula:ruby"},
 		{"openssl-flaw", "formula:openssl@3"},
 		{"node-flaw", "formula:node"},
-		{"terraform-flaw", "formula:hashicorp/tap/terraform"},
+		{"terraform-flaw", "formula:terraform"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("(slug, matched_on) = %q, want %q", got, want)
