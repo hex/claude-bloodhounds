@@ -163,6 +163,9 @@ func TestAFindingsFileWithoutAFieldTheAnalysisReadsStopsTheScanBeforeCollecting(
 		{`{"schema": 3, "snapshot_taken_at": "2026-11-19T09:00:00Z", "findings": [{"fingerprint": ` +
 			`"zero-wire:CVE-2026-140001:node", "kind": "zero-wire", "source": "zero-wire", "severity": "high", "status": "new"}]}`,
 			" holds the Zero Wire finding zero-wire:CVE-2026-140001:node with no formula"},
+		{`{"schema": 3, "snapshot_taken_at": "2026-11-19T09:00:00Z", "findings": [{"fingerprint": ` +
+			`"zero-wire:CVE-2026-140001:node", "kind": "sharing", "source": "zero-wire", "severity": "high", "formula": null, ` +
+			`"status": "new"}]}`, ` holds the finding zero-wire:CVE-2026-140001:node of kind "sharing", not zero-wire`},
 	}
 	for _, c := range cases {
 		s := newScanCase(t)

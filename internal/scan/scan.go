@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"claude-bloodhounds/internal/analyze"
@@ -69,8 +70,8 @@ func Run(dataDir string, sources collect.Sources, now time.Time, endpoints feeds
 
 // loadPrevious reads the last scan's findings.json, or nil when there is none. A file that is not JSON, is of another
 // schema, has no snapshot_taken_at, or holds findings this scan cannot read (a field of the wrong type, an unknown
-// severity, an advisory or Zero Wire finding with no formula, no status) is a *store.DataError, before the scan
-// collects anything.
+// severity, an advisory or Zero Wire finding with no formula, a zero-wire: fingerprint on a finding of another kind, no
+// status) is a *store.DataError, before the scan collects anything.
 func loadPrevious(path string) (*analyze.Previous, error) {
 	state, err := store.ReadState(path)
 	if state == nil || err != nil {
@@ -96,6 +97,10 @@ func loadPrevious(path string) (*analyze.Previous, error) {
 		if old.Kind == "brew-vuln" && old.Formula == nil {
 			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds the Homebrew advisory finding %s with no formula",
 				path, old.Fingerprint)}
+		}
+		if strings.HasPrefix(old.Fingerprint, "zero-wire:") && old.Kind != "zero-wire" {
+			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds the finding %s of kind %q, not zero-wire",
+				path, old.Fingerprint, old.Kind)}
 		}
 		if old.Kind == "zero-wire" && old.Formula == nil {
 			return nil, &store.DataError{Message: fmt.Sprintf("bloodhounds: %s holds the Zero Wire finding %s with no formula",
