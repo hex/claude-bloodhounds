@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,6 +173,17 @@ func fingerprints(doc analyze.Doc) []string {
 		names = append(names, item.Fingerprint)
 	}
 	slices.Sort(names)
+	return names
+}
+
+// coverageFingerprints are the fingerprints of doc's coverage findings, in order.
+func coverageFingerprints(doc analyze.Doc) []string {
+	var names []string
+	for _, fingerprint := range fingerprints(doc) {
+		if strings.HasPrefix(fingerprint, "coverage:") {
+			names = append(names, fingerprint)
+		}
+	}
 	return names
 }
 

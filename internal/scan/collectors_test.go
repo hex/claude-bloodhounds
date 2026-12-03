@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"claude-bloodhounds/internal/analyze"
 	"claude-bloodhounds/internal/fakemac"
 )
 
@@ -58,16 +59,22 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	// the time a loaded machine takes for the other collectors.
 	c.mac.HoldFixed("softwareupdate")
 
-	scanned := make(chan error, 1)
+	type outcome struct {
+		doc analyze.Doc
+		err error
+	}
+	scanned := make(chan outcome, 1)
 	go func() {
-		_, err := Run(c.data, c.mac.Sources, now, c.feeds)
-		scanned <- err
+		doc, err := Run(c.data, c.mac.Sources, now, c.feeds)
+		scanned <- outcome{doc, err}
 	}()
+	var doc analyze.Doc
 	select {
-	case err := <-scanned:
-		if err != nil {
-			t.Fatalf("scan: %v", err)
+	case result := <-scanned:
+		if result.err != nil {
+			t.Fatalf("scan: %v", result.err)
 		}
+		doc = result.doc
 	case <-time.After(2 * time.Minute):
 		t.Fatal("the scan was still waiting for the held update check 2 minutes later")
 	}
@@ -82,6 +89,12 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	}
 	if message := errs[0].(map[string]any)["message"].(string); !strings.HasSuffix(message, "--list timed out after 1 s") {
 		t.Errorf("message = %q, want it to end in \"--list timed out after 1 s\"", message)
+	}
+	if partial, marked := errs[0].(map[string]any)["partial"]; marked {
+		t.Errorf("the timeout's error holds partial %v; a check that timed out failed", partial)
+	}
+	if got := coverageFingerprints(doc); !reflect.DeepEqual(got, []string{"coverage:collector:pending_updates", "coverage:kev-unavailable"}) {
+		t.Errorf("coverage findings = %q, want coverage:collector:pending_updates and coverage:kev-unavailable", got)
 	}
 	if !strings.Contains(c.read("report.md"), "| Pending Apple updates | unknown |") {
 		t.Errorf("report.md has no row \"| Pending Apple updates | unknown |\":\n%s", c.read("report.md"))
@@ -408,12 +421,7 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 		t.Errorf("errors = %q, want %q", snapshot["errors"], want)
 	}
 	// A check that left its section unknown failed; one that filled it and skipped some items gets its own finding.
-	var coverage []string
-	for _, fingerprint := range fingerprints(doc) {
-		if strings.HasPrefix(fingerprint, "coverage:") {
-			coverage = append(coverage, fingerprint)
-		}
-	}
+	coverage := coverageFingerprints(doc)
 	wantCoverage := []string{"coverage:brew-vulns-incomplete", "coverage:collector:pending_updates", "coverage:kev-unavailable",
 		"coverage:partial:apps", "coverage:partial:brew.vulns", "coverage:partial:management.system_extensions"}
 	if !reflect.DeepEqual(coverage, wantCoverage) {
@@ -513,6 +521,38 @@ func TestOutputInNoKnownShapeReadsUnknownWithAnError(t *testing.T) {
 		if !strings.Contains(report, line) {
 			t.Errorf("report.md has no %q:\n%s", line, report)
 		}
+	}
+}
+
+// A collector that could not read its source, or read output in no known shape, failed its check even where it filled
+// part of its section: each error is a failure, never a partial skip, and gets coverage:collector.
+func TestASourceTheScanCannotReadIsAFailedCheck(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	notAFolder := filepath.Join(c.mac.Root, "not-a-folder")
+	if err := os.WriteFile(notAFolder, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.mac.Sources.AppDirs = append(c.mac.Sources.AppDirs, notAFolder)
+	c.mac.Sources.ARDFlag = filepath.Join(notAFolder, "RemoteManagement.launchd")
+	c.mac.RespondFixed("softwareupdate", fakemac.Response{Out: "Software Update Tool\n\nFinding available software\n" +
+		"Software Update found the following new or updated software:\n* Label: macOS 27.0.1-26A200\n\tSize: 1000KiB, \n"})
+	c.mac.RespondFixed("profiles", fakemac.Response{Out: "Enrolled via DEP: No\n"})
+
+	doc := c.scan(now)
+
+	want := collectorErrors(
+		"pending_updates", "softwareupdate listed macOS 27.0.1-26A200 without a Title and Version",
+		"management.mdm_enrolled", "profiles printed no 'MDM enrollment:' line: Enrolled via DEP: No",
+		"sharing.remote_management", "cannot read "+c.mac.Sources.ARDFlag+": not a directory",
+		"apps", "cannot list "+notAFolder+": not a directory")
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	wantCoverage := []string{"coverage:collector:apps", "coverage:collector:management.mdm_enrolled",
+		"coverage:collector:pending_updates", "coverage:collector:sharing.remote_management", "coverage:kev-unavailable"}
+	if got := coverageFingerprints(doc); !reflect.DeepEqual(got, wantCoverage) {
+		t.Errorf("coverage findings = %q, want %q", got, wantCoverage)
 	}
 }
 
