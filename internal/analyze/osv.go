@@ -1,5 +1,5 @@
 // ABOUTME: Checks a formula a Zero Wire briefing names against OSV's Bitnami version ranges for one CVE: fixed, affected,
-// ABOUTME: or unverified with a reason. No record is guessed at: anything a check cannot read leaves it unverified.
+// ABOUTME: or unverified with a reason; an affected check is a finding, carried until a later check or upgrade settles it.
 package analyze
 
 import (
@@ -322,4 +322,134 @@ func versionOf(b *bound) *string {
 	}
 	version := b.version
 	return &version
+}
+
+// installedFormula is the formula Homebrew lists by name, nil when it lists none; cask is true when the name is a cask's.
+func installedFormula(snap snapshot.Snapshot, name string) (installed *snapshot.Installed, cask bool) {
+	for i, entry := range snap.Brew.Installed {
+		switch {
+		case entry.Name == name && !entry.Cask:
+			return &snap.Brew.Installed[i], false
+		case entry.Name == name:
+			cask = true
+		}
+	}
+	return nil, cask
+}
+
+// comparable reports whether an installed formula has one version a check can compare, so OSV is worth asking.
+func comparable(installed *snapshot.Installed) bool {
+	if installed == nil || installed.Version == nil || installed.SeveralVersions {
+		return false
+	}
+	_, ok := versionKey(*installed.Version)
+	return ok
+}
+
+// zeroWireFindings are the findings of the affected checks, one per formula and CVE id, leaving out a check that is
+// affected because brew vulns has an open advisory for it: that advisory is the finding. KEV makes one critical, as it
+// does an advisory. EPSS scores are fetched before the checks are made, so these findings have none.
+func zeroWireFindings(briefings []feeds.Briefing, checks map[string][]Check, snap snapshot.Snapshot,
+	advised func(formula, cve string) bool, kevIDs map[string]bool) []Finding {
+	var found []Finding
+	seen := map[string]bool{}
+	for _, briefing := range briefings {
+		for _, check := range checks[briefing.Slug] {
+			fingerprint := zeroWireFingerprint(check.CVE, check.Formula)
+			if check.Verdict != verdictAffected || advised(check.Formula, check.CVE) || seen[fingerprint] {
+				continue
+			}
+			seen[fingerprint] = true
+			found = append(found, zeroWireFinding(check, snap, kevIDs[check.CVE]))
+		}
+	}
+	return found
+}
+
+func zeroWireFingerprint(cve, formula string) string {
+	return "zero-wire:" + cve + ":" + formula
+}
+
+func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
+	version := *check.Installed
+	fixed := []string{}
+	evidence := fmt.Sprintf("OSV's Bitnami ranges for %s hold %s %s; ", check.CVE, check.Formula, version)
+	if check.FixedIn != nil {
+		fixed = append(fixed, *check.FixedIn)
+		evidence += "fixed in " + *check.FixedIn + "."
+	} else {
+		evidence += "no fixed version is listed."
+	}
+	severity := "high"
+	if inKEV {
+		severity = "critical"
+		evidence += " CISA lists it as exploited in the wild (KEV)."
+	}
+	fix, upgradeTo, upgrade := upgradeAdvice(snap.Brew.Outdated, check.Formula, version, fixed, checkedAtInstalled)
+	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
+		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
+	found.CVEs = []string{check.CVE}
+	found.KEV = inKEV
+	found.Formula = &Formula{Name: check.Formula, Version: version, FixedVersions: fixed, UpgradeTo: upgradeTo, Upgrade: upgrade}
+	return found
+}
+
+// carryZeroWire returns the last scan's zero-wire findings this scan neither found again nor settled, carried with the
+// time of the scan that last checked them. A check that says fixed or affected settles one, and so does Homebrew listing
+// the formula gone or at a version at or past the finding's fixed version. Anything else (OSV unreachable, the briefing
+// gone, the formula's version unknown or changed below the fix) leaves the finding as it was, with the upgrade on offer
+// now.
+func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check, snap snapshot.Snapshot) []Finding {
+	if previous == nil {
+		return nil
+	}
+	settled := map[string]bool{}
+	for _, item := range have {
+		settled[item.Fingerprint] = true
+	}
+	for _, list := range checks {
+		for _, check := range list {
+			if check.Verdict != verdictUnverified {
+				settled[zeroWireFingerprint(check.CVE, check.Formula)] = true
+			}
+		}
+	}
+	var carried []Finding
+	for _, old := range previous.Findings {
+		if old.Kind != "zero-wire" || settled[old.Fingerprint] || pastFix(old.Formula, snap) {
+			continue
+		}
+		settled[old.Fingerprint] = true
+		item := old
+		if item.CarriedFrom == nil || *item.CarriedFrom == "" {
+			item.CarriedFrom = previous.SnapshotTakenAt
+		}
+		formula := *old.Formula
+		item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeAdvice(snap.Brew.Outdated, formula.Name, formula.Version,
+			formula.FixedVersions, checkedAtInstalled)
+		item.Formula = &formula
+		carried = append(carried, item)
+	}
+	return carried
+}
+
+// pastFix reports whether Homebrew is gone or lists the formula gone, or installed at one version at or past its first
+// fixed version.
+func pastFix(formula *Formula, snap snapshot.Snapshot) bool {
+	if !snap.Brew.Present {
+		return true
+	}
+	if snap.Brew.Installed == nil {
+		return false
+	}
+	installed, _ := installedFormula(snap, formula.Name)
+	if installed == nil {
+		return true
+	}
+	if !comparable(installed) || len(formula.FixedVersions) == 0 {
+		return false
+	}
+	current, _ := versionKey(*installed.Version)
+	fixed, ok := versionKey(formula.FixedVersions[0])
+	return ok && compareKeys(current, fixed) >= 0
 }

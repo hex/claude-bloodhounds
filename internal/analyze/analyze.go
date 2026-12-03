@@ -23,6 +23,7 @@ type Doc struct {
 	KEV             KEVState      `json:"kev"`
 	EPSS            EPSSState     `json:"epss"`
 	ZeroWire        ZeroWireState `json:"zero_wire"`
+	OSV             OSVState      `json:"osv"`
 	Counts          Counts        `json:"counts"`
 	Findings        []Finding     `json:"findings"`
 	Resolved        []Resolved    `json:"resolved"`
@@ -58,7 +59,9 @@ type ZeroWireState struct {
 	Briefings []Briefing `json:"briefings"`
 }
 
-// Briefing is a Zero Wire briefing that shares a CVE id with a finding or whose tags name an app or formula here.
+// Briefing is a Zero Wire briefing that shares a CVE id with a finding or whose tags name an app or formula here, and
+// the check of each formula it names against each of its CVE ids. Checks is nil in a findings.json written before
+// checks were made.
 type Briefing struct {
 	Slug         string   `json:"slug"`
 	Title        string   `json:"title"`
@@ -66,6 +69,17 @@ type Briefing struct {
 	CVEs         []string `json:"cves"`
 	Findings     []string `json:"findings"`
 	MatchedOn    []string `json:"matched_on"`
+	Checks       []Check  `json:"checks"`
+}
+
+// OSVState is how the OSV lookups of the checks stood for this scan: fresh, stale when a cached record stood in for a
+// failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no answer, or not-needed. Status
+// is empty in a findings.json written before checks were made.
+type OSVState struct {
+	Status    string   `json:"status"`
+	FetchedAt *string  `json:"fetched_at"`
+	AgeHours  *float64 `json:"age_hours"`
+	Error     *string  `json:"error"`
 }
 
 // NewKEVEntry is a KEV entry added since the last scan saw the catalog, and what on this Mac it may concern.
@@ -189,9 +203,9 @@ func CVEsIn(snap snapshot.Snapshot) []string {
 }
 
 // Analyze turns the snapshot and the feeds into findings.json, against the last scan's findings and the suppressions
-// in force at now. reportPath is where the scan writes report.md.
-func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire feeds.ZeroWire, previous *Previous,
-	suppressions map[string]suppress.Rule, now time.Time, reportPath string) Doc {
+// in force at now. osv holds the lookups ZeroWireLookups asked for. reportPath is where the scan writes report.md.
+func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire feeds.ZeroWire, osv feeds.OSV,
+	previous *Previous, suppressions map[string]suppress.Rule, now time.Time, reportPath string) Doc {
 	// A left-out entry's id and date passed their checks; only its text is withheld, so its CVE still counts as in KEV.
 	kevIDs := map[string]bool{}
 	kevState := KEVState{Status: kev.State(), FetchedAt: kev.FetchedAt(), AgeHours: hoursSince(now, kev.FetchedAt()),
@@ -209,6 +223,15 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 	fresh := slices.Concat(osUpdateFindings(snap), postureFindingsOf(snap), sharingFindings(snap), listenerFindings(snap),
 		brewFindings(snap, kevIDs, epss.Scores), coverageFindings(snap, kev.Status))
 	found := buildFindings(snap, fresh, previous)
+	// The checks read the advisories brew vulns found or that were carried, so they follow them.
+	advised := func(formula, cve string) bool {
+		return slices.ContainsFunc(found, func(item Finding) bool {
+			return item.Kind == "brew-vuln" && item.Formula.Name == formula && slices.Contains(item.CVEs, cve)
+		})
+	}
+	checks := zeroWireChecks(zeroWire.Briefings, snap, osv, advised)
+	found = append(found, zeroWireFindings(zeroWire.Briefings, checks, snap, advised, kevIDs)...)
+	found = append(found, carryZeroWire(previous, found, checks, snap)...)
 	// A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
 	for i := range found {
 		found[i].ZeroWire = []string{}
@@ -218,7 +241,7 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 	newKEV, watermark := kevStudy(kev, previous, snap, now)
 	zeroWireState := ZeroWireState{Status: zeroWire.State(), FetchedAt: zeroWire.FetchedAt(),
 		AgeHours: hoursSince(now, zeroWire.FetchedAt()), Error: zeroWire.FetchError(),
-		Briefings: zeroWireStudy(zeroWire.Briefings, found, snap)}
+		Briefings: zeroWireStudy(zeroWire.Briefings, found, snap, checks)}
 	if zeroWire.Briefings != nil {
 		entries := len(zeroWire.Briefings)
 		zeroWireState.Entries = &entries
@@ -247,10 +270,12 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 		KEV:             kevState,
 		EPSS:            EPSSState{Status: epss.State(), FetchedAt: epss.FetchedAt(), Error: epss.FetchError()},
 		ZeroWire:        zeroWireState,
-		Counts:          counts,
-		Findings:        found,
-		Resolved:        resolved,
-		NewKEV:          newKEV,
-		KEVWatermark:    watermark,
+		OSV: OSVState{Status: osv.State(), FetchedAt: osv.FetchedAt(), AgeHours: hoursSince(now, osv.FetchedAt()),
+			Error: osv.FetchError()},
+		Counts:       counts,
+		Findings:     found,
+		Resolved:     resolved,
+		NewKEV:       newKEV,
+		KEVWatermark: watermark,
 	}
 }

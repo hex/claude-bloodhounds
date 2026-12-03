@@ -1,5 +1,5 @@
 // ABOUTME: Studies the Zero Wire briefings that concern this Mac: those sharing a CVE id with a finding, which gains the
-// ABOUTME: briefing's slug, and those whose tags name an app or formula here, a possible match.
+// ABOUTME: briefing's slug, and those whose tags name an app or formula here, each such formula checked against its CVEs.
 package analyze
 
 import (
@@ -66,9 +66,81 @@ func tagsName(tags []string, item haystackItem) bool {
 	return false
 }
 
+// briefingHits are the apps and formulae here whose names the briefing's tags name, at most matchesPerEntry of them.
+func briefingHits(briefing feeds.Briefing, haystack []haystackItem) []string {
+	hits := []string{}
+	for _, item := range haystack {
+		if len(hits) < matchesPerEntry && tagsName(briefing.Tags, item) {
+			hits = append(hits, item.label)
+		}
+	}
+	return hits
+}
+
+// formulaeHit are the names of the formulae among a briefing's hits, casks left out: Homebrew lists a cask's version in
+// a form no Bitnami range compares with, so a cask stays a possible match.
+func formulaeHit(hits []string, snap snapshot.Snapshot) []string {
+	var names []string
+	for _, hit := range hits {
+		name, isFormula := strings.CutPrefix(hit, "formula:")
+		if _, cask := installedFormula(snap, name); isFormula && !cask {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// ZeroWireLookups are the OSV lookups the checks of the briefings need, in the feed's order: each CVE id of a briefing
+// whose tags name a formula installed here at one plain version, with the Bitnami names of every such formula.
+func ZeroWireLookups(snap snapshot.Snapshot, zeroWire feeds.ZeroWire) []feeds.OSVLookup {
+	var lookups []feeds.OSVLookup
+	haystack := matchHaystack(snap)
+	for _, briefing := range zeroWire.Briefings {
+		for _, name := range formulaeHit(briefingHits(briefing, haystack), snap) {
+			if installed, _ := installedFormula(snap, name); !comparable(installed) {
+				continue
+			}
+			for _, cve := range briefing.CVEs {
+				at := slices.IndexFunc(lookups, func(l feeds.OSVLookup) bool { return l.CVE == cve })
+				if at < 0 {
+					at = len(lookups)
+					lookups = append(lookups, feeds.OSVLookup{CVE: cve})
+				}
+				for _, candidate := range bitnamiCandidates(name) {
+					if !slices.Contains(lookups[at].Candidates, candidate) {
+						lookups[at].Candidates = append(lookups[at].Candidates, candidate)
+					}
+				}
+			}
+		}
+	}
+	return lookups
+}
+
+// zeroWireChecks are the checks of each briefing by slug: every formula its tags name against each of its CVE ids, in
+// the order of the formulae, then the CVE ids. advised tells whether brew vulns has an open advisory of a formula for
+// a CVE id.
+func zeroWireChecks(briefings []feeds.Briefing, snap snapshot.Snapshot, osv feeds.OSV,
+	advised func(formula, cve string) bool) map[string][]Check {
+	checks := map[string][]Check{}
+	haystack := matchHaystack(snap)
+	for _, briefing := range briefings {
+		list := []Check{}
+		for _, name := range formulaeHit(briefingHits(briefing, haystack), snap) {
+			installed, _ := installedFormula(snap, name)
+			for _, cve := range briefing.CVEs {
+				list = append(list, checkCVE(name, installed, cve, osv.Results, advised(name, cve)))
+			}
+		}
+		checks[briefing.Slug] = list
+	}
+	return checks
+}
+
 // zeroWireStudy returns the briefings that concern this Mac, in the feed's order: those sharing a CVE id with a finding,
-// whose slug the finding gains, and those whose tags name an app or formula here, at most matchesPerEntry of them.
-func zeroWireStudy(briefings []feeds.Briefing, found []Finding, snap snapshot.Snapshot) []Briefing {
+// whose slug the finding gains, and those whose tags name an app or formula here, at most matchesPerEntry of them, each
+// with its checks.
+func zeroWireStudy(briefings []feeds.Briefing, found []Finding, snap snapshot.Snapshot, checks map[string][]Check) []Briefing {
 	study := []Briefing{}
 	if briefings == nil {
 		return study
@@ -82,15 +154,10 @@ func zeroWireStudy(briefings []feeds.Briefing, found []Finding, snap snapshot.Sn
 				joined = append(joined, found[i].Fingerprint)
 			}
 		}
-		hits := []string{}
-		for _, item := range haystack {
-			if len(hits) < matchesPerEntry && tagsName(briefing.Tags, item) {
-				hits = append(hits, item.label)
-			}
-		}
+		hits := briefingHits(briefing, haystack)
 		if len(joined) > 0 || len(hits) > 0 {
 			study = append(study, Briefing{Slug: briefing.Slug, Title: briefing.Title, LastReviewed: briefing.LastReviewed,
-				CVEs: briefing.CVEs, Findings: joined, MatchedOn: hits})
+				CVEs: briefing.CVEs, Findings: joined, MatchedOn: hits, Checks: checks[briefing.Slug]})
 		}
 	}
 	return study

@@ -248,11 +248,15 @@ func TestBriefingsJoinFindingsByCVEAndFlagAppsAndFormulaeTheirTagsName(t *testin
 	}
 	want := []any{
 		map[string]any{"slug": "examplelib-flaw", "title": "Examplelib flaw", "last_reviewed": "2026-11-19",
-			"cves": []any{"CVE-2099-0711"}, "findings": []any{"brew-vuln:examplelib:CVE-2099-0711"}, "matched_on": []any{}},
+			"cves": []any{"CVE-2099-0711"}, "findings": []any{"brew-vuln:examplelib:CVE-2099-0711"}, "matched_on": []any{},
+			"checks": []any{}},
 		map[string]any{"slug": "widget-flaw", "title": "Widget flaw", "last_reviewed": "2026-11-19", "cves": []any{},
-			"findings": []any{}, "matched_on": []any{"app:Widget Viewer"}},
+			"findings": []any{}, "matched_on": []any{"app:Widget Viewer"}, "checks": []any{}},
+		// php is in brew vulns' list but not in brew list, so its version is unknown and OSV is not asked.
 		map[string]any{"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712",
-			"last_reviewed": "2026-11-19", "cves": []any{"CVE-2099-0798"}, "findings": []any{}, "matched_on": []any{"formula:php"}},
+			"last_reviewed": "2026-11-19", "cves": []any{"CVE-2099-0798"}, "findings": []any{}, "matched_on": []any{"formula:php"},
+			"checks": []any{map[string]any{"formula": "php", "installed": nil, "cve": "CVE-2099-0798", "verdict": "unverified",
+				"fixed_in": nil, "reason": "version-unknown"}}},
 	}
 	if !reflect.DeepEqual(zeroWire["briefings"], want) {
 		t.Errorf("briefings = %v, want %v", zeroWire["briefings"], want)
