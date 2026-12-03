@@ -148,8 +148,9 @@ and gives up after 60 s. It keeps each record in `osv.json` and asks again after
 gets no answer or a server error it uses the kept record, and the report's Coverage and every verdict
 that record gives, in the report, the brief and the pane, state its age. Any other answer, such as a
 404 or a Bitnami record that no longer lists the CVE id, sets the kept record aside: the check is
-unverified and `osv.json` drops that record. When `osv.json` is malformed, the scan asks again for
-every record and the report's Coverage says why the file was malformed.
+unverified and `osv.json` drops that record. When `osv.json` is malformed, the next scan that looks up
+OSV asks again for every record, says in the report's Coverage why the file was malformed, and
+rewrites it.
 
 A record counts only when it is a Bitnami record of that name, not withdrawn, with version ranges the
 check can read. Each check gives one verdict:
