@@ -177,10 +177,12 @@ hold the fix. Its fix calls an upgrade to a version on that patch line "fix unve
 by the upgrade", which only an upgrade past the patch line earns.
 
 A `zero-wire` finding resolves only when a check of that formula against that CVE says fixed, when
-you uninstall the formula, or when Homebrew is gone. Any other scan carries it, whatever the installed
+you uninstall the formula, or when Homebrew is gone. Any other Go scan carries it, whatever the installed
 version: OSV down or over its limit, the check unverified, the briefing gone from the feed, `brew list`
 unreadable, or an open `brew vulns` advisory for that formula and CVE. When the installed version has
-changed since the finding, its fix says so.
+changed since the finding, its fix says so. A scan by the Python version, which has no Zero Wire
+checks, resolves every `zero-wire` finding, and the next Go scan reports each one still affected as
+new.
 
 An app, a cask, or a formula match in a briefing with no CVE id stays a possible match. As with KEV, a
 possible match is not a finding. The brief checks the versions. The report, the brief and the pane
@@ -347,7 +349,9 @@ When a Go scan couldn't read the plugin files, each Python run resolves the cove
 for them, and the next Go scan reports that finding as new. A check that ran and skipped some items
 is `coverage:partial` in a Go scan and `coverage:collector` in a Python one, so each switch between
 the two resolves one and reports the other as new. After a Python scan, the band counts such a skip as a
-failed check and the brief lists it under Not checked, unless you suppressed that finding.
+failed check and the brief lists it under Not checked, unless you suppressed that finding. The Python
+version has no Zero Wire checks either: each Python run resolves every `zero-wire` finding, so the band
+shows no Zero Wire match, and the next Go scan reports each one still affected as new.
 
 Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
 counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by
