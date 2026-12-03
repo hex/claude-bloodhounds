@@ -500,6 +500,23 @@ func TestAnInstalledNameOrVersionOutsideItsCharactersIsSkippedOrReadUnknown(t *t
 	}
 }
 
+func TestAFormulaWithMoreThanOneInstalledVersionSaysSo(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "examplelib 1.0.0\nopenssl@3 3.4.0 3.4.1\n"})
+
+	c.scan(now)
+
+	installed := []any{
+		map[string]any{"name": "examplelib", "version": "1.0.0", "cask": false},
+		map[string]any{"name": "openssl@3", "version": "3.4.1", "cask": false, "several_versions": true},
+		map[string]any{"name": "example-cask", "version": "4.0", "cask": true},
+	}
+	if got := c.snapshot()["brew"].(map[string]any)["installed"]; !reflect.DeepEqual(got, installed) {
+		t.Errorf("installed = %v, want %v", got, installed)
+	}
+}
+
 func TestAFormulaListFailureLeavesInstalledUnknownWithoutListingCasks(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)

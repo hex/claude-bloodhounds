@@ -169,11 +169,13 @@ type Brew struct {
 	Vulns     *Vulns      `json:"vulns"`
 }
 
-// Installed is a formula or cask and its version, nil when unknown.
+// Installed is a formula or cask and its version, nil when unknown. SeveralVersions is true when Homebrew lists more
+// than one installed version, of which Version is the last; snapshot.json leaves it out when false.
 type Installed struct {
-	Name    string  `json:"name"`
-	Version *string `json:"version"`
-	Cask    bool    `json:"cask"`
+	Name            string  `json:"name"`
+	Version         *string `json:"version"`
+	Cask            bool    `json:"cask"`
+	SeveralVersions bool    `json:"several_versions,omitempty"`
 }
 
 // Outdated is a formula or cask Homebrew has a newer version of.
