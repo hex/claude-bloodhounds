@@ -126,7 +126,7 @@ func collectManagement(sources Sources, errs *errorList) (snapshot.Management, e
 		if hidden > 1 {
 			count = fmt.Sprintf("%d system extensions", hidden)
 		}
-		errs.add("management.system_extensions", "skipped "+count+" whose name holds a control or invisible character")
+		errs.addPartial("management.system_extensions", "skipped "+count+" whose name holds a control or invisible character")
 	}
 	management.SystemExtensions = names
 	return management, nil

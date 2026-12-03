@@ -323,7 +323,8 @@ test('the band hides while nothing needs a look: nothing new, no critical, no po
   expect(await bandNow($)).toEqual([])
 
   // A check the scan could not run leaves part of the report unknown, so it shows until a scan runs it; a suppressed
-  // one, and an incomplete brew vulns run, which stays while any tap is untrusted, do not.
+  // one, a check that ran and skipped some items, and an incomplete brew vulns run, which stays while any tap is
+  // untrusted, do not.
   const failed = (collector: string, status: string) => ({ fingerprint: `coverage:collector:${collector}`, severity: 'info', status })
   write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged'), failed('apps', 'new')] }))
   await clock.advance(MINUTE_MS)
@@ -337,6 +338,7 @@ test('the band hides while nothing needs a look: nothing new, no critical, no po
 
   write(findings({ counts: quiet, new_kev: [], findings: [
     failed('brew.installed', 'suppressed'),
+    { fingerprint: 'coverage:partial:apps', severity: 'info', status: 'new' },
     { fingerprint: 'coverage:brew-vulns-incomplete', severity: 'info', status: 'unchanged' },
   ] }))
   await clock.advance(MINUTE_MS)

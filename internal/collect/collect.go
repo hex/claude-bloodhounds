@@ -1,5 +1,5 @@
-// ABOUTME: Takes the snapshot: runs each collector and records why any section it could not read stays unknown.
-// ABOUTME: A collector that fails or times out never reports its section as clean.
+// ABOUTME: Takes the snapshot: runs each collector and records why a section it could not read stays unknown, or which
+// ABOUTME: items it skipped. A collector that fails or times out never reports its section as clean.
 package collect
 
 import (
@@ -14,11 +14,13 @@ import (
 // tailLimit is how many characters of a command's output an error quotes.
 const tailLimit = 300
 
-// errorList collects why collectors left their sections unknown, in the order they failed.
+// errorList collects why collectors left their sections unknown, and which items they skipped, in the order they met
+// each.
 type errorList struct {
 	items []snapshot.CollectorError
 }
 
+// add records a failure that leaves the collector's section, or part of it, unknown.
 func (e *errorList) add(collector, message string) {
 	e.items = append(e.items, snapshot.CollectorError{Collector: collector, Message: message})
 }
@@ -26,6 +28,11 @@ func (e *errorList) add(collector, message string) {
 // addUnsupportedFormat records a failure that a file in a format version this scan does not read yet caused.
 func (e *errorList) addUnsupportedFormat(collector, message string) {
 	e.items = append(e.items, snapshot.CollectorError{Collector: collector, Message: message, UnsupportedFormat: true})
+}
+
+// addPartial records an item the collector skipped, or read in part as unknown, while it still filled its section.
+func (e *errorList) addPartial(collector, message string) {
+	e.items = append(e.items, snapshot.CollectorError{Collector: collector, Message: message, Partial: true})
 }
 
 // command runs a tool. A command that could not start or timed out is recorded against the collector and gives ok false;

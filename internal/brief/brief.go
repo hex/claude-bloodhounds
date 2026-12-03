@@ -163,7 +163,7 @@ type KEVMatch struct {
 	MatchedOn []string `json:"matched_on"`
 }
 
-// Unknown is a coverage finding: something the scan could not check.
+// Unknown is a coverage finding: something the scan could not check, in whole or in part.
 type Unknown struct {
 	Title string `json:"title"`
 	Fix   string `json:"fix"`

@@ -183,3 +183,13 @@ func collectorErrors(pairs ...string) []any {
 	}
 	return errs
 }
+
+// partialErrors builds the errors snapshot.json holds for items a collector skipped while it filled its section, from
+// collector and message pairs.
+func partialErrors(pairs ...string) []any {
+	errs := []any{}
+	for i := 0; i < len(pairs); i += 2 {
+		errs = append(errs, map[string]any{"collector": pairs[i], "message": pairs[i+1], "partial": true})
+	}
+	return errs
+}

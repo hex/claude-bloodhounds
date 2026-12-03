@@ -151,14 +151,14 @@ func collectApps(sources Sources, errs *errorList) []snapshot.App {
 		}
 	}
 	if len(unreadable) > 0 {
-		errs.add("apps", "unreadable Info.plist in: "+strings.Join(unreadable[:min(len(unreadable), unreadableShown)], ", "))
+		errs.addPartial("apps", "unreadable Info.plist in: "+strings.Join(unreadable[:min(len(unreadable), unreadableShown)], ", "))
 	}
 	if hidden > 0 {
 		count := "1 app"
 		if hidden > 1 {
 			count = fmt.Sprintf("%d apps", hidden)
 		}
-		errs.add("apps", "skipped "+count+" whose folder name, bundle id or version holds a control or invisible character")
+		errs.addPartial("apps", "skipped "+count+" whose folder name, bundle id or version holds a control or invisible character")
 	}
 	return apps
 }

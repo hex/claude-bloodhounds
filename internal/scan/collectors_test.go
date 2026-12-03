@@ -187,7 +187,7 @@ func TestAnUnreadableAppBundleIsAnErrorAndTheOtherAppsAreRead(t *testing.T) {
 	if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
 		t.Errorf("apps = %q, want %q", got, want)
 	}
-	if got, want := c.snapshot()["errors"], collectorErrors("apps", "unreadable Info.plist in: Broken Markup.app, Listed.app"); !reflect.DeepEqual(got, want) {
+	if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: Broken Markup.app, Listed.app"); !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
 	}
 }
@@ -226,7 +226,7 @@ func TestOpenStepEmptyAndNULInfoPlistsReadAsPlistlibReadsThem(t *testing.T) {
 		if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: apps = %q, want %q", test.name, got, want)
 		}
-		if got, want := c.snapshot()["errors"], collectorErrors("apps", test.message); !reflect.DeepEqual(got, want) {
+		if got, want := c.snapshot()["errors"], partialErrors("apps", test.message); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: errors = %q, want %q", test.name, got, want)
 		}
 	}
@@ -277,7 +277,7 @@ func TestInfoPlistsReadAsCoreFoundationReadsThem(t *testing.T) {
 	}
 	message := "unreadable Info.plist in: Array Version.app, Date Id.app, Long Integer.app, Padded Integer.app, " +
 		"Past Unsigned.app, Stray Text.app"
-	if got, want := c.snapshot()["errors"], collectorErrors("apps", message); !reflect.DeepEqual(got, want) {
+	if got, want := c.snapshot()["errors"], partialErrors("apps", message); !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
 	}
 }
@@ -377,7 +377,7 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 		Unscanned:           map[string]string{"plainlib": "no\u200bdata", "bad\u202elib": "untrusted_tap"},
 		OutdatedWithoutSBOM: []string{"y\U000e0041"}})
 
-	c.scan(now)
+	doc := c.scan(now)
 
 	snapshot := c.snapshot()
 	apps := [][3]any{{"Example Editor", "com.example.editor", "3.1.0"}, {"Zeta Tool", "com.example.zeta", "1.2"}}
@@ -396,16 +396,49 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 		t.Errorf("skipped, unscanned, outdated_without_sbom = %q, want %q", got, want)
 	}
 	// test_collectors.py compares these in any order; this is the order collect.py records them in.
-	want := collectorErrors(
-		"pending_updates", "softwareupdate listed an update whose label, title or version holds a control or invisible character",
-		"management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character",
-		"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
-		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
-		"brew.vulns", "read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character",
-		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
-		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -")
+	want := append(collectorErrors(
+		"pending_updates", "softwareupdate listed an update whose label, title or version holds a control or invisible character"),
+		partialErrors("management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character",
+			"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
+			"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+			"brew.vulns", "read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character",
+			"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+			"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -")...)
 	if !reflect.DeepEqual(snapshot["errors"], want) {
 		t.Errorf("errors = %q, want %q", snapshot["errors"], want)
+	}
+	// A check that left its section unknown failed; one that filled it and skipped some items gets its own finding.
+	var coverage []string
+	for _, fingerprint := range fingerprints(doc) {
+		if strings.HasPrefix(fingerprint, "coverage:") {
+			coverage = append(coverage, fingerprint)
+		}
+	}
+	wantCoverage := []string{"coverage:brew-vulns-incomplete", "coverage:collector:pending_updates", "coverage:kev-unavailable",
+		"coverage:partial:apps", "coverage:partial:brew.vulns", "coverage:partial:management.system_extensions"}
+	if !reflect.DeepEqual(coverage, wantCoverage) {
+		t.Errorf("coverage findings = %q, want %q", coverage, wantCoverage)
+	}
+	skipped := c.finding(doc, "coverage:partial:apps")
+	if got, want := [4]string{skipped.Severity, skipped.Title, skipped.Evidence, skipped.Fix}, [4]string{"info",
+		"Checked apps but skipped some items",
+		"skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
+		"Check the items the evidence names yourself: the scan skipped them or read part of them as unknown. The rest of this part of the report is checked."}; got != want {
+		t.Errorf("coverage:partial:apps severity, title, evidence, fix = %q, want %q", got, want)
+	}
+	section := "- These checks failed; what they cover is unknown. Their messages quote command output:\n\n" +
+		"```text\npending_updates: softwareupdate listed an update whose label, title or version holds a control or invisible " +
+		"character\n```\n\n" +
+		"- These checks skipped some items, which their messages name; the rest of what they cover is checked. Their messages " +
+		"quote command output:\n\n```text\n" +
+		"management.system_extensions: skipped 1 system extension whose name holds a control or invisible character\n" +
+		"apps: skipped 5 apps whose folder name, bundle id or version holds a control or invisible character\n" +
+		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +
+		"brew.vulns: read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character\n" +
+		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +
+		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n```\n\n"
+	if report := c.read("report.md"); !strings.Contains(report, section) {
+		t.Errorf("report.md has no Coverage lines\n%s\nin:\n%s", section, report)
 	}
 }
 

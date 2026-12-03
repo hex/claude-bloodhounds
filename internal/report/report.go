@@ -131,15 +131,24 @@ func coverage(doc analyze.Doc, snap snapshot.Snapshot) []string {
 		lines = append(lines, "- The failed fetches, with their errors:", "")
 		lines = append(append(lines, fence(strings.Join(failed, "\n"))...), "")
 	}
-	if len(snap.Errors) > 0 {
-		var messages []string
-		for _, failed := range snap.Errors {
-			messages = append(messages, failed.Collector+": "+failed.Message)
+	var failures, skips []string
+	for _, item := range snap.Errors {
+		if item.Partial {
+			skips = append(skips, item.Collector+": "+item.Message)
+		} else {
+			failures = append(failures, item.Collector+": "+item.Message)
 		}
+	}
+	if len(failures) > 0 {
 		lines = append(lines, "- These checks failed; what they cover is unknown. Their messages quote command output:", "")
-		lines = append(append(lines, fence(strings.Join(messages, "\n"))...), "")
+		lines = append(append(lines, fence(strings.Join(failures, "\n"))...), "")
 	} else {
 		lines = append(lines, "- Every collector answered.")
+	}
+	if len(skips) > 0 {
+		lines = append(lines, "- These checks skipped some items, which their messages name; the rest of what they cover is "+
+			"checked. Their messages quote command output:", "")
+		lines = append(append(lines, fence(strings.Join(skips, "\n"))...), "")
 	}
 	carried := 0
 	for _, item := range doc.Findings {

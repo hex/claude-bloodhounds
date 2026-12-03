@@ -17,7 +17,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
 const SUPPRESSIBLE = /^[A-Za-z0-9 ._:@+/()-]{1,120}$/
 const FORMULA_NAME = /^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$/
 // The fingerprint of a check the scan could not run: newFinding("coverage:collector:" + collector) in
-// internal/analyze/findings.go.
+// internal/analyze/findings.go. A check that ran and skipped some items is coverage:partial:, which does not count.
 const FAILED_CHECK = 'coverage:collector:'
 const SETTINGS = 'x-apple.systempreferences:'
 // The System Settings pane each fix names, by the finding's fingerprint, as tried on macOS 27.2. The Sharing anchors open

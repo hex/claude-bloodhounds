@@ -55,13 +55,13 @@ func collectBrew(sources Sources, errs *errorList) (snapshot.Brew, error) {
 	return brew, err
 }
 
-// validFormula returns name as text when it is text of a formula name's characters; ok is false, with an error
+// validFormula returns name as text when it is text of a formula name's characters; ok is false, with the skipped name
 // recorded, when it is not.
 func validFormula(name any, collector string, errs *errorList) (text string, ok bool) {
 	if text, isText := name.(string); isText && formulaName.MatchString(text) {
 		return text, true
 	}
-	errs.add(collector, nameSkipped)
+	errs.addPartial(collector, nameSkipped)
 	return "", false
 }
 
@@ -94,7 +94,7 @@ func brewInstalled(tool run.Tool, errs *errorList) ([]snapshot.Installed, error)
 				if packageVersion.MatchString(last) {
 					version = &last
 				} else {
-					errs.add(collector, fmt.Sprintf("read the version of %s as unknown: it holds characters outside %s", parts[0],
+					errs.addPartial(collector, fmt.Sprintf("read the version of %s as unknown: it holds characters outside %s", parts[0],
 						versionChars))
 				}
 			}
@@ -167,7 +167,7 @@ func parseOutdated(text string, errs *errorList) ([]snapshot.Outdated, error) {
 				}
 			}
 			if len(versions) != len(installedVersions)+1 {
-				errs.add("brew.outdated", fmt.Sprintf("skipped %s: a version holds characters outside %s", name, versionChars))
+				errs.addPartial("brew.outdated", fmt.Sprintf("skipped %s: a version holds characters outside %s", name, versionChars))
 				continue
 			}
 			outdated = append(outdated, snapshot.Outdated{Name: name, Installed: strings.Join(versions[:len(versions)-1], ", "),
@@ -242,7 +242,7 @@ func parseVulns(doc map[string]any, errs *errorList) (*snapshot.Vulns, error) {
 		}
 		version, isText := versionValue.(string)
 		if !isText || !packageVersion.MatchString(version) {
-			errs.add(collector, fmt.Sprintf("read the version of %s as unknown: it holds characters outside %s", name, versionChars))
+			errs.addPartial(collector, fmt.Sprintf("read the version of %s as unknown: it holds characters outside %s", name, versionChars))
 			version = "unknown"
 		}
 		findings = append(findings, snapshot.VulnFormula{Formula: name, Version: version, Vulnerabilities: advisories})
@@ -276,7 +276,7 @@ func parseVulns(doc map[string]any, errs *errorList) (*snapshot.Vulns, error) {
 		}
 		reasons[name] = firstCharacters(reason, reasonLimit)
 		if feeds.HidesCharacters(reasons[name]) {
-			errs.add(collector, fmt.Sprintf("read the reason brew vulns gave for %s as unknown: it holds a control or invisible "+
+			errs.addPartial(collector, fmt.Sprintf("read the reason brew vulns gave for %s as unknown: it holds a control or invisible "+
 				"character", name))
 			reasons[name] = "unknown"
 		}
@@ -316,7 +316,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 	}
 	id, isText := idValue.(string)
 	if !isText || !vulnID.MatchString(id) {
-		errs.add(collector, "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
+		errs.addPartial(collector, "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
 		return advisory, false, nil
 	}
 	aliases, err := listOrNone(fields["aliases"], "aliases of "+id)
@@ -331,7 +331,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 	}
 	summary = firstCharacters(pyvalue.Strip(summary), summaryLimit)
 	if feeds.HidesCharacters(summary) {
-		errs.add(collector, fmt.Sprintf("dropped the summary of %s: it holds a control or invisible character", id))
+		errs.addPartial(collector, fmt.Sprintf("dropped the summary of %s: it holds a control or invisible character", id))
 		summary = ""
 	}
 	listed, err := listOrNone(fields["fixed_versions"], "fixed_versions of "+id)
@@ -355,7 +355,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 		if dropped == 1 {
 			versions, verb = "fixed version", "is"
 		}
-		errs.add(collector, fmt.Sprintf("dropped %d %s of %s that %s neither a version nor a 40-hex commit", dropped, versions, id, verb))
+		errs.addPartial(collector, fmt.Sprintf("dropped %d %s of %s that %s neither a version nor a 40-hex commit", dropped, versions, id, verb))
 	}
 	advisory.Severity = "UNKNOWN"
 	if value := fields["severity"]; pytruth.Of(value) {
@@ -363,7 +363,7 @@ func parseAdvisory(raw any, where string, errs *errorList) (advisory snapshot.Ad
 		if upper := strings.ToUpper(text); isText && slices.Contains(advisorySeverities, upper) {
 			advisory.Severity = upper
 		} else {
-			errs.add(collector, fmt.Sprintf("read the severity of %s as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW", id))
+			errs.addPartial(collector, fmt.Sprintf("read the severity of %s as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW", id))
 		}
 	}
 	for _, name := range append([]any{id}, aliases...) {
