@@ -19,8 +19,9 @@ Give the Bash call a timeout of 600000 ms.
 - Exit 1 or 2 prints why on stderr. Show it to the user.
 
 Then summarise in a few lines: the counts, each new finding's title and severity, anything the
-Coverage section of `report.md` in the data folder marks unknown, and the KEV catalog's state when
-stale or unavailable. A section that reads unknown was not checked; never call it clean.
+Coverage section of `report.md` in the data folder marks unknown or lists as skipped, and the KEV
+catalog's state when stale or unavailable. A section that reads unknown was not checked; never call it
+clean. A check that skipped some items checked the rest; say what report.md's Coverage section lists as skipped.
 
 The data folder is the one this command prints: `$BLOODHOUNDS_DATA_DIR` when the environment sets
 it, and `${CLAUDE_PLUGIN_DATA}` otherwise, as for the band and the session-start note.

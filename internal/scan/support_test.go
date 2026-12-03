@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,7 @@ func downFeeds() feeds.Endpoints {
 		KEV:      "https://feeds.example/kev",
 		EPSS:     "https://feeds.example/epss",
 		ZeroWire: "https://feeds.example/zero-wire",
+		OSV:      "https://feeds.example/osv/",
 		Client:   &http.Client{Transport: unreachable{}},
 	}
 }
@@ -175,11 +177,32 @@ func fingerprints(doc analyze.Doc) []string {
 	return names
 }
 
+// coverageFingerprints are the fingerprints of doc's coverage findings, in order.
+func coverageFingerprints(doc analyze.Doc) []string {
+	var names []string
+	for _, fingerprint := range fingerprints(doc) {
+		if strings.HasPrefix(fingerprint, "coverage:") {
+			names = append(names, fingerprint)
+		}
+	}
+	return names
+}
+
 // collectorErrors builds the errors list snapshot.json holds, from collector and message pairs.
 func collectorErrors(pairs ...string) []any {
 	errs := []any{}
 	for i := 0; i < len(pairs); i += 2 {
 		errs = append(errs, map[string]any{"collector": pairs[i], "message": pairs[i+1]})
+	}
+	return errs
+}
+
+// partialErrors builds the errors snapshot.json holds for items a collector skipped while it filled its section, from
+// collector and message pairs.
+func partialErrors(pairs ...string) []any {
+	errs := []any{}
+	for i := 0; i < len(pairs); i += 2 {
+		errs = append(errs, map[string]any{"collector": pairs[i], "message": pairs[i+1], "partial": true})
 	}
 	return errs
 }

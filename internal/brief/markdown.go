@@ -99,6 +99,12 @@ func homebrewLines(b Brief) []string {
 	return append(lines, "")
 }
 
+// checkLine is a check's verdict in words, its CVE id written as cve.
+func checkLine(row CheckRow, cve string) string {
+	return analyze.CheckLine(analyze.Check{Formula: row.Formula, Installed: row.Installed, CVE: row.CVE.CVE,
+		Verdict: row.Verdict, FixedIn: row.FixedIn, Reason: row.Reason, RecordAgeHours: row.RecordAgeHours}, cve)
+}
+
 func newKEVLine(b Brief) string {
 	matches := b.NewKEV.Matches
 	switch {
@@ -116,6 +122,18 @@ func newKEVLine(b Brief) string {
 	}
 	return fmt.Sprintf("%s since the last scan; %s: %s.", plural(b.NewKEV.Count, "entry", "entries"),
 		plural(len(matches), "possible match", "possible matches"), strings.Join(named, ", "))
+}
+
+// coverageLines is a section of coverage findings under heading, each its title and fix, or nothing when there are none.
+func coverageLines(heading string, items []Coverage) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	lines := []string{"### " + heading, ""}
+	for _, item := range items {
+		lines = append(lines, fmt.Sprintf("- %s %s", report.Cell(item.Title)+".", report.Cell(item.Fix)))
+	}
+	return append(lines, "")
 }
 
 // Markdown is the brief as Markdown, for Claude to show as it is.
@@ -160,26 +178,27 @@ func Markdown(b Brief) string {
 		lines = append(lines, "No briefing concerns this Mac.")
 	}
 	for _, row := range briefings {
+		var parts []string
 		if len(row.FoundCVEs) > 0 {
 			var found []string
 			for _, c := range row.FoundCVEs {
 				found = append(found, link(c.CVE, c.URL))
 			}
-			lines = append(lines, fmt.Sprintf("- %s: %s in %s.", link(row.Slug, &row.URL), strings.Join(found, ", "),
+			parts = append(parts, fmt.Sprintf("%s in %s", strings.Join(found, ", "),
 				report.Cell(strings.Join(row.Formulae, " and "))))
-		} else {
-			lines = append(lines, fmt.Sprintf("- %s: possible match (matched on %s).", link(row.Slug, &row.URL),
-				report.Cell(strings.Join(row.MatchedOn, ", "))))
 		}
+		for _, check := range row.Checks {
+			parts = append(parts, report.Cell(checkLine(check, link(check.CVE.CVE, check.CVE.URL))))
+		}
+		if len(row.PossibleMatch) > 0 {
+			parts = append(parts, fmt.Sprintf("possible match (matched on %s)",
+				report.Cell(strings.Join(row.PossibleMatch, ", "))))
+		}
+		lines = append(lines, fmt.Sprintf("- %s: %s.", link(row.Slug, &row.URL), strings.Join(parts, "; ")))
 	}
 	lines = append(lines, "")
-	if len(b.Unknown) > 0 {
-		lines = append(lines, "### Not checked", "")
-		for _, u := range b.Unknown {
-			lines = append(lines, fmt.Sprintf("- %s %s", report.Cell(u.Title)+".", report.Cell(u.Fix)))
-		}
-		lines = append(lines, "")
-	}
+	lines = append(lines, coverageLines("Not checked", b.Unknown)...)
+	lines = append(lines, coverageLines("Checked with gaps", b.Partial)...)
 	var named []string
 	for _, source := range b.Sources {
 		named = append(named, link(source.Label, &source.URL))

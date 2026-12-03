@@ -220,11 +220,22 @@ func TestFixedVersionsAndUpstreamCommitsAreListedAndOtherValuesDropped(t *testin
 	if want := "brew vulns rates it UNKNOWN; fixed in v1.0.2-rc.1."; unrated.Severity != "medium" || unrated.Evidence != want {
 		t.Errorf("CVE-2099-0103 = %s, %q; want medium, %q", unrated.Severity, unrated.Evidence, want)
 	}
-	want := collectorErrors(
+	want := partialErrors(
 		"brew.vulns", "dropped 1 fixed version of CVE-2099-0102 that is neither a version nor a 40-hex commit",
 		"brew.vulns", "read the severity of CVE-2099-0103 as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW")
 	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
+	}
+	if got := c.finding(doc, "coverage:partial:brew.vulns").Title; got != "Checked brew.vulns but skipped some items" {
+		t.Errorf("coverage:partial:brew.vulns title = %q, want Checked brew.vulns but skipped some items", got)
+	}
+	section := "- Every collector answered.\n" +
+		"- These checks skipped some items or read part of them as unknown, and checked the rest of what they cover. Their " +
+		"messages say what they skipped and quote command output:\n\n```text\n" +
+		"brew.vulns: dropped 1 fixed version of CVE-2099-0102 that is neither a version nor a 40-hex commit\n" +
+		"brew.vulns: read the severity of CVE-2099-0103 as UNKNOWN: it is not CRITICAL, HIGH, MEDIUM, MODERATE or LOW\n```\n\n"
+	if report := c.read("report.md"); !strings.Contains(report, section) {
+		t.Errorf("report.md has no Coverage lines\n%s\nin:\n%s", section, report)
 	}
 }
 
@@ -281,7 +292,8 @@ func TestAnAdvisorySummaryThatHidesCharactersIsDroppedWithAnError(t *testing.T) 
 	if got := text(c.finding(doc, "brew-vuln:examplelib:CVE-2099-0902").Advisory); got != "Plain summary." {
 		t.Errorf("CVE-2099-0902 advisory = %q, want %q", got, "Plain summary.")
 	}
-	dropped := map[string]any{"collector": "brew.vulns", "message": "dropped the summary of CVE-2099-0901: it holds a control or invisible character"}
+	dropped := map[string]any{"collector": "brew.vulns", "message": "dropped the summary of CVE-2099-0901: it holds a control or invisible character",
+		"partial": true}
 	found := false
 	for _, item := range c.snapshot()["errors"].([]any) {
 		found = found || reflect.DeepEqual(item, dropped)
@@ -397,7 +409,7 @@ func TestPackageVersionsThatAreNotVersionTextStayOutOfTheReport(t *testing.T) {
 	if outside := outsideFences(c.read("report.md")); strings.Contains(outside, "IGNORE") {
 		t.Errorf("report.md holds IGNORE outside its fences:\n%s", outside)
 	}
-	want := collectorErrors(
+	want := partialErrors(
 		"brew.outdated", "skipped examplelib: a version holds characters outside A-Z a-z 0-9 . _ + ~ : , -",
 		"brew.vulns", "read the version of examplelib as unknown: it holds characters outside A-Z a-z 0-9 . _ + ~ : , -")
 	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
@@ -424,23 +436,42 @@ func TestCompleteAndCheckedReadAsPythonsBoolAndIntReadThem(t *testing.T) {
 func TestBrewJSONOfAnotherShapeLeavesItsPartUnknownWithAnError(t *testing.T) {
 	t.Parallel()
 	c := newScanCase(t)
-	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"casks": [], "formulae": [` +
+	c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"casks": [], "formulae": [{"name": "bad name"}, ` +
 		`{"name": "examplelib", "installed_versions": ["1.0.0"], "current_version": "1.0.3", "pinned": "yes"}]}`})
 	c.mac.Respond("brew", "vulns --json", fakemac.Response{Out: `{"findings": [], "skipped_formulae": {}, "checked": 3, ` +
 		`"complete": true, "outdated_without_sbom": [], "unscanned_formulae": {}}`})
 
-	c.scan(now)
+	doc := c.scan(now)
 
 	brew := c.snapshot()["brew"].(map[string]any)
 	if brew["outdated"] != nil || brew["vulns"] != nil {
 		t.Errorf("outdated, vulns = %v, %v; want null, null", brew["outdated"], brew["vulns"])
 	}
-	want := collectorErrors(
-		"brew.outdated", `brew outdated printed unexpected JSON: pinned of examplelib is "yes", not true or false`,
-		"brew.vulns", "brew vulns printed unexpected JSON: skipped_formulae and outdated_without_sbom must be lists and "+
-			"unscanned_formulae an object")
+	want := append(partialErrors("brew.outdated", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -"),
+		collectorErrors(
+			"brew.outdated", `brew outdated printed unexpected JSON: pinned of examplelib is "yes", not true or false`,
+			"brew.vulns", "brew vulns printed unexpected JSON: skipped_formulae and outdated_without_sbom must be lists and "+
+				"unscanned_formulae an object")...)
 	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
+	}
+	// brew.outdated skipped a name, then failed: it is a failed check, and its skip is no sign the rest was checked.
+	for _, fingerprint := range fingerprints(doc) {
+		if strings.HasPrefix(fingerprint, "coverage:partial:") {
+			t.Errorf("findings hold %s: %v", fingerprint, fingerprints(doc))
+		}
+	}
+	if got := c.finding(doc, "coverage:collector:brew.outdated").Title; got != "Could not check brew.outdated" {
+		t.Errorf("coverage:collector:brew.outdated title = %q, want Could not check brew.outdated", got)
+	}
+	report := c.read("report.md")
+	section := "- These checks failed; what they cover is unknown. Their messages quote command output:\n\n```text\n" +
+		"brew.outdated: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +
+		"brew.outdated: brew outdated printed unexpected JSON: pinned of examplelib is \"yes\", not true or false\n" +
+		"brew.vulns: brew vulns printed unexpected JSON: skipped_formulae and outdated_without_sbom must be lists and " +
+		"unscanned_formulae an object\n```\n\n"
+	if !strings.Contains(report, section) || strings.Contains(report, "These checks skipped some items") {
+		t.Errorf("report.md Coverage does not list every brew.outdated message as failed, and no skips:\n%s", report)
 	}
 }
 
@@ -492,11 +523,28 @@ func TestAnInstalledNameOrVersionOutsideItsCharactersIsSkippedOrReadUnknown(t *t
 	if got := snapshot["brew"].(map[string]any)["installed"]; !reflect.DeepEqual(got, installed) {
 		t.Errorf("installed = %v, want %v", got, installed)
 	}
-	want := collectorErrors(
+	want := partialErrors(
 		"brew.installed", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
 		"brew.installed", "read the version of badver as unknown: it holds characters outside A-Z a-z 0-9 . _ + ~ : , -")
 	if got := snapshot["errors"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+func TestAFormulaWithMoreThanOneInstalledVersionSaysSo(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "examplelib 1.0.0\nopenssl@3 3.4.0 3.4.1\n"})
+
+	c.scan(now)
+
+	installed := []any{
+		map[string]any{"name": "examplelib", "version": "1.0.0", "cask": false},
+		map[string]any{"name": "openssl@3", "version": "3.4.1", "cask": false, "several_versions": true},
+		map[string]any{"name": "example-cask", "version": "4.0", "cask": true},
+	}
+	if got := c.snapshot()["brew"].(map[string]any)["installed"]; !reflect.DeepEqual(got, installed) {
+		t.Errorf("installed = %v, want %v", got, installed)
 	}
 }
 
@@ -547,7 +595,7 @@ func TestNamesAndAdvisoryIDsOutsideTheirCharactersAreSkippedWithAnError(t *testi
 	if want := []string{"examplelib CVE-2099-0303"}; !reflect.DeepEqual(kept, want) {
 		t.Errorf("advisories = %q, want %q", kept, want)
 	}
-	want := collectorErrors(
+	want := partialErrors(
 		"brew.outdated", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
 		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
 		"brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -")
@@ -585,7 +633,7 @@ func TestNamesVersionsIDsAndFixesEndingInANewlineAreRefused(t *testing.T) {
 		!reflect.DeepEqual(kept["fix_commits"], []any{}) || kept["fix_published"] != true {
 		t.Errorf("advisory = %v, want CVE-2099-0305 with no fixed version or commit and a fix published", kept)
 	}
-	want := collectorErrors(
+	want := partialErrors(
 		"brew.outdated", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
 		"brew.vulns", "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -",
 		"brew.vulns", "dropped 2 fixed versions of CVE-2099-0305 that are neither a version nor a 40-hex commit",

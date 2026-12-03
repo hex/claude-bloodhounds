@@ -169,11 +169,13 @@ type Brew struct {
 	Vulns     *Vulns      `json:"vulns"`
 }
 
-// Installed is a formula or cask and its version, nil when unknown.
+// Installed is a formula or cask and its version, nil when unknown. SeveralVersions is true when Homebrew lists more
+// than one installed version, of which Version is the last; snapshot.json leaves it out when false.
 type Installed struct {
-	Name    string  `json:"name"`
-	Version *string `json:"version"`
-	Cask    bool    `json:"cask"`
+	Name            string  `json:"name"`
+	Version         *string `json:"version"`
+	Cask            bool    `json:"cask"`
+	SeveralVersions bool    `json:"several_versions,omitempty"`
 }
 
 // Outdated is a formula or cask Homebrew has a newer version of.
@@ -214,10 +216,25 @@ type Advisory struct {
 	FixPublished  bool     `json:"fix_published"`
 }
 
-// CollectorError says why a collector left its section unknown. UnsupportedFormat is true when a file it reads is in a
-// format version this scan does not read yet, which a rerun cannot fix; snapshot.json leaves it out when false.
+// CollectorError says why a collector left its section unknown or, when Partial is true, which items it skipped or read
+// in part as unknown while it filled its section. UnsupportedFormat is true when a file it reads is in a format version
+// this scan does not read yet, which a rerun cannot fix. snapshot.json leaves out either flag when false, so a snapshot
+// written without Partial reads every error as a failure.
 type CollectorError struct {
 	Collector         string `json:"collector"`
 	Message           string `json:"message"`
 	UnsupportedFormat bool   `json:"unsupported_format,omitempty"`
+	Partial           bool   `json:"partial,omitempty"`
+}
+
+// FailedCollectors names each collector with an error that is not partial. Its check failed, so the items it skipped
+// before it failed say nothing about the rest of its section.
+func (s Snapshot) FailedCollectors() map[string]bool {
+	failed := map[string]bool{}
+	for _, item := range s.Errors {
+		if !item.Partial {
+			failed[item.Collector] = true
+		}
+	}
+	return failed
 }

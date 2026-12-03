@@ -24,10 +24,24 @@ type Doc = Record<string, unknown>
 const NVD = 'https://nvd.nist.gov/vuln/detail/'
 const APPLE = 'https://support.apple.com/en-us/100100'
 
-// bloodhounds brief --json output shaped as lib/bloodhounds/brief.py prints it: Remote Login on, a pending macOS update,
+// bloodhounds brief --json output shaped as internal/brief prints it: Remote Login on, a pending macOS update,
 // the firewall off, examplelib upgradable, otherlib in KEV with no newer version, one CVE in both, one possible KEV match,
-// and two Zero Wire briefings: one sharing a CVE with examplelib, one a possible match.
+// and three Zero Wire briefings: one sharing a CVE with examplelib, one a possible match, and one whose tags name node
+// and brotli, checked against OSV's Bitnami ranges.
 const ZERO_WIRE = 'https://radar.cloudflare.com/zero-wire/'
+// A Zero Wire briefing whose tags name brotli and node, each checked against its CVE id in OSV's Bitnami ranges.
+const NODE2SHELL = {
+  slug: 'node2shell', title: 'node2shell', url: ZERO_WIRE + 'node2shell', last_reviewed: '2026-11-17',
+  found_cves: [], formulae: [], matched_on: ['formula:brotli', 'formula:node'], possible_match: [], checks: [
+    { formula: 'brotli', installed: '1.2.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
+      verdict: 'unverified', fixed_in: null, reason: 'no-bitnami-record',
+      reason_label: 'OSV has no Bitnami record of this formula for the CVE', record_age_hours: null },
+    { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
+      verdict: 'affected', fixed_in: '26.12.1', reason: null, reason_label: null, record_age_hours: 30 },
+    { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0602', url: NVD + 'CVE-2099-0602' },
+      verdict: 'fixed', fixed_in: '26.11.0', reason: null, reason_label: null, record_age_hours: 21 },
+  ],
+}
 const BRIEF = {
   version: 2,
   generated_at: '2026-11-25T11:00:00Z',
@@ -38,9 +52,11 @@ const BRIEF = {
   epss: 'fresh',
   zero_wire: { status: 'fresh', briefings: [
     { slug: 'examplelib-flaw', title: 'Examplelib flaw', url: ZERO_WIRE + 'examplelib-flaw', last_reviewed: '2026-11-19',
-      found_cves: [{ cve: 'CVE-2099-0504', url: NVD + 'CVE-2099-0504' }], formulae: ['examplelib'], matched_on: [] },
+      found_cves: [{ cve: 'CVE-2099-0504', url: NVD + 'CVE-2099-0504' }], formulae: ['examplelib'], matched_on: [],
+      checks: [], possible_match: [] },
     { slug: 'widget-flaw', title: 'Widget flaw', url: ZERO_WIRE + 'widget-flaw', last_reviewed: '2026-11-18',
-      found_cves: [], formulae: [], matched_on: ['app:Widget Viewer'] },
+      found_cves: [], formulae: [], matched_on: ['app:Widget Viewer'], checks: [], possible_match: ['app:Widget Viewer'] },
+    NODE2SHELL,
   ] },
   actions: [
     { fingerprint: 'sharing:remote_login', severity: 'high', title: 'Remote Login (ssh) is on',
@@ -68,6 +84,7 @@ const BRIEF = {
   new_kev: { count: 1, matches: [{ cve: 'CVE-2099-0501', url: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2099-0501',
     vendor: 'Examplesoft', product: 'examplelib', matched_on: ['formula:examplelib'] }] },
   unknown: [{ title: 'brew vulns did not check every formula', fix: 'Run brew vulns again.' }],
+  partial: [{ title: 'Checked apps but skipped some items', fix: 'Check those items yourself.' }],
   report: '~/data/report.md',
   sources: [
     { label: 'CISA KEV catalog', url: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog' },
@@ -97,6 +114,7 @@ function findings(overrides: Doc = {}): Doc {
       { cveID: 'CVE-2026-0001', possible_match: true },
       { cveID: 'CVE-2026-0002', possible_match: false },
     ],
+    findings: [],
     ...overrides,
   }
 }
@@ -321,8 +339,72 @@ test('the band hides while nothing needs a look: nothing new, no critical, no po
   await clock.advance(MINUTE_MS)
   expect(await bandNow($)).toEqual([])
 
+  // A check the scan could not run leaves part of the report unknown, so it shows until a scan runs it; a suppressed
+  // one, a check that ran and skipped some items, and an incomplete brew vulns run, which stays while any tap is
+  // untrusted, do not.
+  const failed = (collector: string, status: string) => ({ fingerprint: `coverage:collector:${collector}`, severity: 'info', status })
+  write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged'), failed('apps', 'new')] }))
+  await clock.advance(MINUTE_MS)
+  const twoFailed = await bandNow($)
+  expect(twoFailed[2]?.text).toBe('2 checks failed · 16 high · 72 medium · 27 low · 3 info open · scanned 25 h ago')
+  expect(twoFailed[3]).toEqual({ text: '2 checks failed · ', color: 'warning', weight: undefined, dimColor: undefined })
+
+  write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 check failed · 16 high · 72 medium · 27 low · 3 info open · scanned 25 h ago')
+
+  write(findings({ counts: quiet, new_kev: [], findings: [
+    failed('brew.installed', 'suppressed'),
+    { fingerprint: 'coverage:partial:apps', severity: 'info', status: 'new' },
+    { fingerprint: 'coverage:brew-vulns-incomplete', severity: 'info', status: 'unchanged' },
+  ] }))
+  await clock.advance(MINUTE_MS)
+  expect(await bandNow($)).toEqual([])
+
   await clock.advance(HOUR_MS)
   expect((await bandNow($))[2]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open')
+})
+
+test('an open Zero Wire match keeps the band up on every scan until it resolves, and says how many in red', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on)
+  // zeroWireFingerprint in internal/analyze/osv.go: zero-wire:<CVE id>:<formula>.
+  const match = (formula: string, status: string) => ({ fingerprint: `zero-wire:CVE-2099-0601:${formula}`, severity: 'high', status })
+  const quiet = { critical: 0, high: 1, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 0 }
+  write(findings({ counts: { ...quiet, new: 1 }, new_kev: [], findings: [match('node', 'new')] }))
+  await start($)
+  const found = await bandNow($)
+  expect(found[2]?.text).toBe('1 Zero Wire match affected · 1 high open · 1 new · scanned 1 h ago')
+  expect(found[3]).toEqual({ text: '1 Zero Wire match affected · ', color: 'error', weight: undefined, dimColor: undefined })
+
+  // The next scan carries the finding unchanged, with nothing new: the band stays up for it.
+  write(findings({ generated_at: '2026-11-25T12:00:00Z', counts: quiet, new_kev: [], findings: [match('node', 'unchanged')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 Zero Wire match affected · 1 high open · scanned 0 h ago')
+
+  // Failed checks stay first; the matches follow them, ahead of the counts the end of the row may lose.
+  write(findings({ generated_at: '2026-11-25T12:00:00Z', counts: { ...quiet, high: 2 }, new_kev: [], findings: [
+    match('node', 'unchanged'),
+    match('ruby', 'unchanged'),
+    { fingerprint: 'coverage:collector:apps', severity: 'info', status: 'unchanged' },
+  ] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 check failed · 2 Zero Wire matches affected · 2 high open · scanned 0 h ago')
+
+  // Dismiss hides it until the next scan, which shows it again.
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'dismiss' })
+  await ui.unmount()
+  expect(await bandNow($)).toEqual([])
+  write(findings({ generated_at: '2026-11-25T12:02:00Z', counts: quiet, new_kev: [], findings: [match('node', 'unchanged')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 Zero Wire match affected · 1 high open · scanned 0 h ago')
+
+  // A suppressed match does not keep it up.
+  write(findings({ generated_at: '2026-11-25T12:03:00Z', counts: { ...quiet, high: 0, suppressed: 1 }, new_kev: [],
+    findings: [match('node', 'suppressed')] }))
+  await clock.advance(MINUTE_MS)
+  expect(await bandNow($)).toEqual([])
 })
 
 test('a scan 26 hours old shows its age in yellow at the front of the row, and the band moves the age on each minute', async ($, on) => {
@@ -486,6 +568,18 @@ test('findings.json that is not JSON, or misses a count, says what is wrong', as
   write(findings({ counts }))
   await clock.advance(MINUTE_MS)
   expect((await bandNow($))[2]?.text).toBe('cannot read findings.json: counts.new is undefined, not a count')
+
+  for (const [list, said] of [
+    [undefined, 'findings is undefined, not a list'],
+    [[3], 'findings[0] is 3, not an object'],
+    [[{ fingerprint: null, status: 'new' }], 'findings[0].fingerprint is null, not text'],
+    [[{ fingerprint: 'coverage:collector:apps' }], 'findings[0].status is undefined, not text'],
+    [[{ fingerprint: 'zero-wire:CVE-2099-0601:node', status: 7 }], 'findings[0].status is 7, not text'],
+  ] as const) {
+    write(findings({ findings: list }))
+    await clock.advance(MINUTE_MS)
+    expect((await bandNow($))[2]?.text).toBe(`cannot read findings.json: ${said}`)
+  }
 })
 
 test('BLOODHOUNDS_DATA_DIR wins over the plugin data folder, as it does for the CLI', async ($, on) => {
@@ -563,6 +657,12 @@ function seen(drawn: Drawn, text: string): Seen | undefined {
   return drawn.texts.find(t => t.text === text)
 }
 
+// The texts from the Not checked heading to the Sources heading, rules left out.
+function coverageSections(drawn: Drawn): string[] {
+  const texts = drawn.texts.map(t => t.text).filter(text => !/^─*$/.test(text))
+  return texts.slice(texts.indexOf('Not checked'), texts.indexOf('Sources'))
+}
+
 test('the pane shows the brief: severities in colour, fixes under findings, formulae and ids linked to their sources', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS + HOUR_MS })
   const { write } = world(on)
@@ -599,7 +699,21 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
     expect(seen(drawn, 'Zero Wire')).toEqual({ text: 'Zero Wire', color: 'error', weight: 'bold', dimColor: undefined })
     expect(seen(drawn, 'in examplelib · reviewed 2026-11-19')?.dimColor).toBe(true)
     expect(seen(drawn, 'possible match: app:Widget Viewer · reviewed 2026-11-18')?.dimColor).toBe(true)
+    expect(seen(drawn, 'reviewed 2026-11-17')?.dimColor).toBe(true)
+    expect(seen(drawn, 'could not verify brotli: OSV has no Bitnami record of this formula for the CVE')?.dimColor).toBe(true)
+    expect(seen(drawn, 'affected: node 26.12.0 is below 26.12.1, from a record cached 30.0 h before the scan')).toEqual({
+      text: 'affected: node 26.12.0 is below 26.12.1, from a record cached 30.0 h before the scan', color: 'error',
+      weight: undefined, dimColor: undefined })
+    expect(
+      seen(drawn, "fixed here per OSV's Bitnami record: node 26.12.0 is at or past 26.11.0, from a record cached 21.0 h before the scan")
+        ?.dimColor,
+    ).toBe(true)
     expect(seen(drawn, 'Full report: ~/data/report.md')?.text).toBeDefined()
+    expect(coverageSections(drawn)).toEqual([
+      'Not checked', 'brew vulns did not check every formula.', 'Run brew vulns again.',
+      'Checked with gaps', 'Checked apps but skipped some items.', 'Check those items yourself.',
+    ])
+    expect(seen(drawn, 'Checked with gaps')).toEqual({ text: 'Checked with gaps', color: 'error', weight: 'bold', dimColor: undefined })
     expect(drawn.links).toEqual([
       ['Apple security releases', APPLE],
       ['examplelib', 'https://formulae.brew.sh/formula/examplelib'],
@@ -612,6 +726,10 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       ['Examplelib flaw', ZERO_WIRE + 'examplelib-flaw'],
       ['CVE-2099-0504', NVD + 'CVE-2099-0504'],
       ['Widget flaw', ZERO_WIRE + 'widget-flaw'],
+      ['node2shell', ZERO_WIRE + 'node2shell'],
+      ['CVE-2099-0601', NVD + 'CVE-2099-0601'],
+      ['CVE-2099-0601', NVD + 'CVE-2099-0601'],
+      ['CVE-2099-0602', NVD + 'CVE-2099-0602'],
       ['CISA KEV catalog', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog'],
       ['FIRST EPSS', 'https://www.first.org/epss/'],
       ['OSV', 'https://osv.dev'],
@@ -727,6 +845,38 @@ test('brief output of another version, or with a link that is not https, is refu
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: zero_wire.briefings[0].url is "http://radar.cloudflare.com/zero-wire/widget-flaw", not an https link',
   ])
+
+  for (const [change, error] of [
+    [{ verdict: 'safe' }, 'zero_wire.briefings[0].checks[1].verdict is "safe", not a verdict'],
+    [{ reason_label: 'busy' }, 'zero_wire.briefings[0].checks[1].reason_label is "busy" for the verdict affected'],
+    [{ record_age_hours: 'old' }, 'zero_wire.briefings[0].checks[1].record_age_hours is "old", not an age in hours'],
+  ] as const) {
+    const checks = [NODE2SHELL.checks[0], { ...NODE2SHELL.checks[1], ...change }]
+    state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, zero_wire: { status: 'fresh', briefings: [{ ...NODE2SHELL, checks }] } }) }
+    write(findings())
+    await clock.advance(MINUTE_MS)
+    expect((await paneNow($)).texts.map(t => t.text)).toEqual([`bloodhounds brief --json failed: ${error}`])
+  }
+})
+
+test('a brief whose partial is missing, not a list, or holds a bad entry is refused', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  const { partial: _, ...missing } = BRIEF
+  state.brief = { ...state.brief, stdout: JSON.stringify(missing) }
+  write(findings())
+  await start($)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial is undefined, not a list'])
+
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, partial: null }) }
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial is null, not a list'])
+
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, partial: [{ title: 7, fix: 'x' }] }) }
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial[0].title is 7, not text'])
 })
 
 test('Suppress on a finding or a formula hands it to the suppress skill; a fingerprint outside the safe characters gets no button', async ($, on) => {

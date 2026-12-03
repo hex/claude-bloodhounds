@@ -2,7 +2,7 @@
 // ABOUTME: badges, ids linked to their sources. Every colour is a Claude Code theme key, so it follows the light and dark themes.
 import type { Elements, RenderChildren } from 'claude-code'
 
-import type { Action, Brief, Briefing, FormulaRow, PaneView, Ref } from '../types'
+import type { Action, Brief, Briefing, Check, Coverage, FormulaRow, PaneView, Ref } from '../types'
 import { ACTION, ON_FILL, RED, RULE, YELLOW, severityBadge, severityStyle } from './look'
 import { SEVERITIES, STALE_HOURS } from './report'
 
@@ -63,7 +63,8 @@ export function drawPane(ui: Ui, surface: string, view: PaneView, run: Run, body
       {homebrew(ui, surface, view.brief, columns, run)}
       {newKev(ui, view.brief, columns)}
       {zeroWire(ui, view.brief, columns)}
-      {notChecked(ui, view.brief, columns)}
+      {coverage(ui, 'Not checked', view.brief.unknown, columns)}
+      {coverage(ui, 'Checked with gaps', view.brief.partial, columns)}
       {sources(ui, view.brief, columns)}
     </Box>
   )
@@ -344,18 +345,51 @@ function newKev(ui: Ui, brief: Brief, columns: number) {
   )
 }
 
-// What concerns this Mac in a briefing: the CVEs it shares with formulae here, or the names its tags matched.
+// A check's verdict in words, after its CVE id, with the age of an old cached record that gave it: affected in the error
+// colour, the others dim.
+function checkRow(ui: Ui, check: Check) {
+  const { Box, Text } = ui
+  const formula = check.installed === null ? check.formula : `${check.formula} ${check.installed}`
+  const age = check.recordAgeHours === null ? '' : `, from a record cached ${check.recordAgeHours.toFixed(1)} h before the scan`
+  const verdict = (() => {
+    switch (check.verdict) {
+      case 'fixed':
+        return check.fixedIn === null
+          ? `fixed here per OSV's Bitnami record: ${formula} is outside every affected range`
+          : `fixed here per OSV's Bitnami record: ${formula} is at or past ${check.fixedIn}`
+      case 'affected':
+        return check.fixedIn === null ? `affected: ${formula}` : `affected: ${formula} is below ${check.fixedIn}`
+      case 'unverified':
+        return `could not verify ${check.formula}: ${check.reasonLabel}`
+    }
+  })()
+  const words = verdict + age
+  return (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
+      {link(ui, check.cve)}
+      {check.verdict === 'affected' ? <Text color="error">{words}</Text> : <Text dimColor>{words}</Text>}
+    </Box>
+  )
+}
+
+// What concerns this Mac in a briefing: the CVEs it shares with formulae here, the names its tags matched that no check
+// covers, and each check of a formula its tags name against one of its CVE ids.
 function briefingRow(ui: Ui, item: Briefing, columns: number) {
   const { Box, Text } = ui
-  const concern = item.foundCves.length > 0 ? `in ${item.formulae.join(' and ')}` : `possible match: ${item.matchedOn.join(', ')}`
+  const concern = [
+    ...(item.foundCves.length > 0 ? [`in ${item.formulae.join(' and ')}`] : []),
+    ...(item.possibleMatch.length > 0 ? [`possible match: ${item.possibleMatch.join(', ')}`] : []),
+    `reviewed ${item.lastReviewed}`,
+  ].join(' · ')
   return (
     <Box flexDirection="column">
       {rule(ui, columns)}
       {link(ui, item.briefing)}
       <Box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
         {item.foundCves.map(cve => link(ui, cve))}
-        <Text dimColor>{`${concern} · reviewed ${item.lastReviewed}`}</Text>
+        <Text dimColor>{concern}</Text>
       </Box>
+      {item.checks.map(check => checkRow(ui, check))}
     </Box>
   )
 }
@@ -373,13 +407,14 @@ function zeroWire(ui: Ui, brief: Brief, columns: number) {
   )
 }
 
-function notChecked(ui: Ui, brief: Brief, columns: number) {
+// A section of coverage findings under title, each its title and fix, or nothing when there are none.
+function coverage(ui: Ui, title: string, items: readonly Coverage[], columns: number) {
   const { Box, Text } = ui
-  if (brief.unknown.length === 0) return null
+  if (items.length === 0) return null
   return (
     <Box flexDirection="column">
-      {heading(ui, 'Not checked', columns)}
-      {brief.unknown.map((item, index) => (
+      {heading(ui, title, columns)}
+      {items.map((item, index) => (
         <Box flexDirection="column">
           {index === 0 ? null : rule(ui, columns)}
           <Text weight="bold">{`${item.title}.`}</Text>

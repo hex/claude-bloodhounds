@@ -242,6 +242,56 @@ func TestTheNewInKEVLineSaysWhatTheScanFound(t *testing.T) {
 	}
 }
 
+// coverageFinding is a coverage finding with fingerprint, title and fix.
+func coverageFinding(fingerprint, title, fix string) map[string]any {
+	return map[string]any{"fingerprint": fingerprint, "kind": "coverage", "source": "coverage", "severity": "info",
+		"kev": false, "epss": nil, "formula": nil, "title": title, "fix": fix, "cves": []any{}, "zero_wire": []any{},
+		"status": "new"}
+}
+
+// A check that ran and skipped some items is listed apart from what the scan could not check, a failed check and an
+// incomplete brew vulns run, in the JSON and the Markdown.
+func TestACheckThatSkippedSomeItemsIsListedApartFromWhatWasNotChecked(t *testing.T) {
+	doc := loaded(t, edited(t, func(doc map[string]any) {
+		doc["findings"] = append(doc["findings"].([]any),
+			coverageFinding("coverage:brew-vulns-incomplete", "brew vulns did not check every formula", "Run brew vulns again."),
+			coverageFinding("coverage:collector:brew.installed", "Could not check brew.installed", "Rerun the scan."),
+			coverageFinding("coverage:partial:apps", "Checked apps but skipped some items", "Check those items yourself."))
+		doc["counts"].(map[string]any)["info"] = 3
+	}))
+
+	b := Of(doc, generated, "/Users/example")
+
+	text, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view map[string]any
+	if err := json.Unmarshal(text, &view); err != nil {
+		t.Fatal(err)
+	}
+	unknown := []any{
+		map[string]any{"title": "brew vulns did not check every formula", "fix": "Run brew vulns again."},
+		map[string]any{"title": "Could not check brew.installed", "fix": "Rerun the scan."}}
+	partial := []any{map[string]any{"title": "Checked apps but skipped some items", "fix": "Check those items yourself."}}
+	if !reflect.DeepEqual(view["unknown"], unknown) || !reflect.DeepEqual(view["partial"], partial) {
+		t.Errorf("unknown, partial = %v, %v; want %v, %v", view["unknown"], view["partial"], unknown, partial)
+	}
+	want := "### Not checked\n" +
+		"\n" +
+		"- brew vulns did not check every formula. Run brew vulns again.\n" +
+		"- Could not check brew.installed. Rerun the scan.\n" +
+		"\n" +
+		"### Checked with gaps\n" +
+		"\n" +
+		"- Checked apps but skipped some items. Check those items yourself.\n" +
+		"\n" +
+		"### Sources\n"
+	if markdown := Markdown(b); !strings.Contains(markdown, want) {
+		t.Errorf("the brief has no sections\n%s\nin:\n%s", want, markdown)
+	}
+}
+
 // Python's age is (now - generated_at).total_seconds() // 3600: whole hours rounded down, negative for a scan time
 // after now, and stale from 26 h on.
 func TestTheScanAgeIsWholeHoursRoundedDown(t *testing.T) {

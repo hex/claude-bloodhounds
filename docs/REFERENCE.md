@@ -52,6 +52,7 @@ current version because it could not tell the installed one (`outdated_without_s
 | FileVault, SIP or Gatekeeper off | `posture:filevault:off`, `posture:sip:off`, `posture:gatekeeper:off` | critical |
 | A sharing service on | `sharing:remote_login`, `sharing:screen_sharing`, `sharing:remote_management`, `sharing:file_sharing` | high with the firewall off or unknown, medium with it on |
 | A pending macOS update | `os-update:<title>` | high |
+| A formula whose installed version OSV's Bitnami ranges hold for a Zero Wire briefing's CVE | `zero-wire:<CVE id>:<formula>` | critical when the CVE is in KEV, high otherwise |
 | Another pending Apple update, such as the Command Line Tools | `os-update:<title>` | medium |
 | A formula advisory rated `HIGH` or `CRITICAL` with a published fix | `brew-vuln:<formula>:<advisory id>` | high |
 | A formula advisory rated `MEDIUM`, `MODERATE` or unrated, with a published fix | same | medium |
@@ -61,6 +62,7 @@ current version because it could not tell the installed one (`outdated_without_s
 | Outdated formulae and casks, in one finding | `brew-outdated` | info |
 | `brew vulns` did not check every formula | `coverage:brew-vulns-incomplete` | info |
 | A check that failed | `coverage:collector:<check>` | info |
+| A check that ran and skipped some items, such as an app whose `Info.plist` it can't read | `coverage:partial:<check>` | info |
 | No KEV catalog, cached or fetched | `coverage:kev-unavailable` | info |
 
 An advisory has a published fix when the Open Source Vulnerabilities database (OSV) lists any fixed
@@ -132,11 +134,69 @@ in it that concerns this Mac, not only those new since the last scan:
   letters or more, so PHP and SSH count, and must not be a generic word or one that names a kind of
   flaw or a role, such as memory, session or gateway. For a formula, one tag holds every word of the
   formula's name without its tap and `@` version, so OpenSSL names `openssl@3` and Terraform
-  names `hashicorp/tap/terraform`. PAM does not name `pam-reattach`, and for the same reason
+  names `hashicorp/tap/terraform`. A formula goes by the name `brew list` gives it, which for a
+  formula from a tap is the short one, `terraform`. PAM does not name `pam-reattach`, and for the same reason
   Kubernetes does not name `kubernetes-cli`.
 
-As with KEV, a possible match is not a finding. The brief checks the versions. The report, the brief
-and the pane each have a Zero Wire section; the session-start note never mentions a briefing.
+### Checking a formula match
+
+For each formula a briefing's tags name, installed here at one version, the scan checks the installed
+version against each of the briefing's CVE ids in OSV's Bitnami records, from `api.osv.dev`. It asks
+for the CVE id's record, then for the Bitnami record its aliases list as `BIT-<name>-<year>-<number>`,
+where the name is the formula's without its tap and `@` version (for `openjdk`, also `java` and
+`jre`). It asks about 30 CVE ids a scan at most, stops asking after a request that gets no answer,
+and gives up after 60 s. It keeps each record in `osv.json` and asks again after 20 h; when a request
+fails it uses the kept record, and the report's Coverage and every verdict that record gives, in the
+report, the brief and the pane, state its age. A request fails when it gets no answer or an HTTP error
+other than 404, or when its answer is not JSON, is over 1 MiB, or holds a record under another id or in
+a form the check can't read. Only a definite answer about the record sets the kept record aside: a 404
+on a Bitnami id, or a Bitnami record that no longer lists the CVE id. The check is then unverified and
+`osv.json` drops that record. A 404 on a CVE id means OSV has no record of it. A record OSV sends
+replaces the kept one, even one that no longer counts, such as a withdrawn record. When `osv.json` is malformed, the next scan that looks up
+OSV asks again for every record, says in the report's Coverage why the file was malformed, and
+rewrites it.
+
+A record counts only when it is a Bitnami record of that name, not withdrawn, with version ranges the
+check can read. Each check gives one verdict:
+
+- **affected**: a range holds the installed version, or `brew vulns` has an open advisory for that
+  formula and CVE. An affected check is a finding, `zero-wire:<CVE id>:<formula>`, with Homebrew's
+  upgrade as its fix, unless `brew vulns` already reports that advisory.
+- **fixed**: at least one record counts and none of them holds the installed version. The report, the
+  brief and the pane say "fixed here per OSV's Bitnami record", naming where the verdict came from.
+- **unverified**, with one of these reasons: OSV gave no usable answer and no cached record stood in;
+  OSV has no Bitnami record of this formula for the CVE; the installed version is unknown or not a
+  plain dotted version; more than one version is installed; the installed version is on the patch line
+  of a Bitnami build, which may hold the fix or not; the scan looks up 30 CVE ids at most; OSV's Bitnami
+  record is in a form this check does not read.
+
+A Bitnami bound such as `27.0.1-1` is a rebuild of 27.0.1, so it covers the whole 27.0.1 patch line:
+the check calls an installed 27.0.1 unverified, never fixed or affected. A verdict and a finding give
+such a bound as OSV does, `27.0.1-1`, and the finding's evidence says 27.0.1 itself may or may not
+hold the fix.
+
+A `zero-wire` finding's fix labels Homebrew's newer version by what a check of that version would say
+against every range of every record the scan read for the formula and CVE: "fixed by the upgrade"
+when it would say fixed, "not fixed by the upgrade" when it would say affected, and "fix unverified"
+when it would be unverified for any reason, such as a version on a Bitnami build's patch line, or when
+the scan has no record to check it against. It never promises more than the same scan's `brew vulns`
+advisory for that formula and CVE says of the same upgrade: beside an advisory found in Homebrew's
+version, it reads "not fixed by the upgrade". For example, ruby 3.3.13 with Homebrew at 4.0.9, which a
+range from 4.0.0 to 4.0.10 holds, reads "not fixed by the upgrade", though 4.0.9 is past the 3.3.14
+fix of its own line.
+
+A `zero-wire` finding resolves only when a check of that formula against that CVE says fixed, when
+you uninstall the formula, or when Homebrew is gone. Any other Go scan carries it, whatever the installed
+version: OSV down or over its limit, the check unverified, the briefing gone from the feed, `brew list`
+unreadable, or an open `brew vulns` advisory for that formula and CVE. When the installed version has
+changed since the finding, its fix says so. A scan by the Python version, which has no Zero Wire
+checks, resolves every `zero-wire` finding, and the next Go scan reports each one still affected as
+new.
+
+An app, a cask, or a formula match in a briefing with no CVE id stays a possible match. As with KEV, a
+possible match is not a finding. The brief checks the versions. The report, the brief and the pane
+each have a Zero Wire section, which gives each check's verdict; the session-start note never
+mentions a briefing.
 
 Cloudflare states that data from the Radar API is available under the
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) license, with Cloudflare credited.
@@ -163,18 +223,19 @@ the note.
 
 ## The band above the prompt
 
-A row above the prompt shows the last scan: open findings by severity, how many are new, the new
+A row above the prompt shows the last scan: how many of its checks failed, how many Zero Wire findings are open, open findings by severity, how many are new, the new
 KEV entries and their possible matches, and how many hours ago the scan ran. It shows only when
 something needs a look: no report yet, a report it can't read, a scan over 26 h old, new findings,
-a critical finding, or a new KEV entry that may match an app or formula here. Otherwise it hides,
+a critical finding, a new KEV entry that may match an app or formula here, a check the scan could not
+run, such as the list of installed Homebrew packages, or an open Zero Wire finding (`zero-wire:<CVE id>:<formula>`), which keeps it up on every scan until the finding resolves. A failed check or a Zero Wire finding you suppressed doesn't count, nor does a check that ran and only skipped some items (`coverage:partial`), nor a `brew vulns` run that skipped formulae from untrusted taps. Otherwise it hides,
 as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```
 ◉ bloodhounds │ 1 critical · 2 high · 1 medium · 1 info open · 5 new · 2 new KEV entries (2 possible matches) · scanned 0 h ago [ Brief ] [ Details ]  [ Dismiss ]
 ```
 
-The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. Once the scan is over 26 h old its
-age turns yellow and moves to the front of the row. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
+The label, `◉ bloodhounds`, is in Claude Code's red, with a thin rule after it. Each count's number is bold and its severity's name is in color: critical and high in red, medium in yellow, low and info dim. The new KEV entries are in italics, bold when one is a possible match. Buttons are in Claude Code's blue, brackets and all, on the terminal. The number of failed checks is yellow and leads the row. The number of Zero Wire matches, as in "1 Zero Wire match affected", follows it in red, the color of a high finding, ahead of the severity counts so a narrow terminal doesn't cut the reason the row is up. Once the scan is over 26 h old its
+age turns yellow and moves to the front of the row, ahead of the failed checks. Brief runs `/claude-bloodhounds:brief`, and Details opens the pane. Dismiss hides the row in every
 session until a scan writes a new report: the mod keeps the time of the dismissed scan in its own
 store, and each session reads it once a minute. A report over 26 h old shows anyway, with Scan in place of
 Dismiss: it runs `/claude-bloodhounds:scan`. When `bloodhounds` refuses the data folder, a stale row offers no
@@ -194,7 +255,7 @@ label and the buttons keep their width and the counts lose their end.
 The pane shows the brief beside the transcript: open counts as severity badges, a table of the
 findings to fix first with their fixes, a table of Homebrew formulae with their open advisories by
 severity, highest single-CVE EPSS score and upgrade, new KEV matches, the Zero Wire briefings that
-concern this Mac, what the scan could not check, and links to the National Vulnerability Database
+concern this Mac with each check's verdict (affected in red), what the scan could not check, the checks that ran and skipped some items, and links to the National Vulnerability Database
 (NVD), Homebrew, CISA, FIRST, OSV, Apple's security releases and Cloudflare Radar. Each section has a heading with a rule under it, and a thin rule separates the
 rows of a table. Details in
 the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to
@@ -241,7 +302,8 @@ this Mac, ask its IT team before you turn it off.
 
 `/claude-bloodhounds:brief` reads the report, and scans first when the report is over 26 h old. It
 explains the new findings and KEV entries, ranked by KEV, EPSS and exposure. Once it has checked the
-versions, it says which possible KEV and Zero Wire matches are real.
+versions, it says which possible KEV matches are real. For Zero Wire it reports each check's verdict and checks by hand only the
+unverified checks and the possible matches.
 
 Then it offers upgrades by name, for the vulnerable formulae that `brew outdated` lists. Upgrading
 any other formula changes nothing. It skips a pinned formula, which `brew upgrade` leaves untouched,
@@ -256,7 +318,8 @@ Each offer labels every advisory of the formula:
 | fix unverified | The advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines. |
 
 A fixed version at or below the installed one belongs to another release line and does not count.
-The report's Homebrew advisories table and the session-start note use the same labels.
+A `zero-wire` finding's labels come from a check of Homebrew's version instead; see
+[Checking a formula match](#checking-a-formula-match). The report's Homebrew advisories table and the session-start note use the same labels.
 
 A vulnerable formula Homebrew has no newer version of gets the fix "Homebrew has no newer version
 yet". An advisory carried from an earlier scan whose formula is not outdated now asks for a recheck
@@ -293,7 +356,12 @@ stopped partway leaves the last whole copy in place and the next session start f
 the Python version installed and removes the copy that version kept in the data folder. Until you run
 it, that agent scans with the Python version, whose `report.md` has no Claude Code plugins section.
 When a Go scan couldn't read the plugin files, each Python run resolves the coverage finding it made
-for them, and the next Go scan reports that finding as new.
+for them, and the next Go scan reports that finding as new. A check that ran and skipped some items
+is `coverage:partial` in a Go scan and `coverage:collector` in a Python one, so each switch between
+the two resolves one and reports the other as new. After a Python scan, the band counts such a skip as a
+failed check and the brief lists it under Not checked, unless you suppressed that finding. The Python
+version has no Zero Wire checks either: each Python run resolves every `zero-wire` finding, so the band
+shows no Zero Wire match, and the next Go scan reports each one still affected as new.
 
 Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
 counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by
@@ -375,13 +443,14 @@ overrides both. With none of them, every command except `guard` exits 2.
 | --- | --- |
 | `snapshot.json` | The scan: everything it collected |
 | `kev.json`, `epss.json`, `zero_wire.json` | The scan: the last good KEV catalog, EPSS scores and Zero Wire briefings |
+| `osv.json` | The scan: the OSV records its last Zero Wire checks used, each with its fetch time |
 | `findings.json`, `report.md` | The scan: the analysis, and the same as a report |
 | `suppressions.json`, `suppressions.lock` | `bloodhounds suppress` |
 | `runtime.lock` | `schedule install` and `uninstall`, while they remove the Python version's copy |
 | `scan.lock` | The scan, as a lock |
 
-The scan reaches three hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org` and
-the Zero Wire feed at `radar.cloudflare.com`.
+The scan reaches four hosts: the KEV catalog at `www.cisa.gov`, the EPSS API at `api.first.org`, the
+Zero Wire feed at `radar.cloudflare.com` and OSV's API at `api.osv.dev`.
 `brew vulns` queries OSV on its own. [Network](../SECURITY.md#network) in SECURITY.md says what each
 one gets.
 
@@ -392,6 +461,7 @@ one gets.
 | "no data folder" | Run it from Claude Code, or set `BLOODHOUNDS_DATA_DIR`. |
 | "another scan is already running" | Wait for it. The lock is an flock on `scan.lock`, released when the scan's process exits, so it never goes stale. |
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
+| `coverage:partial` says a check skipped items | The Coverage section of `report.md` says what the scan skipped and why: a name, version, advisory id, severity or fixed version the scan doesn't accept, a control or invisible character, or an `Info.plist` it can't read. It names an item only where the name is safe to show: it counts the apps and system extensions it skipped, leaves out a package name or advisory id it refused, and names 20 apps whose `Info.plist` it can't read, then counts the rest. Check those items yourself. A rerun skips them again until they change. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
 | A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`. `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
 | "is not a schema 3 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |

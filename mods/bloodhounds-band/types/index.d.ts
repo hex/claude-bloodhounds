@@ -17,6 +17,8 @@ export type Band =
       newFindings: number
       newKev: number
       kevMatches: number
+      failedChecks: number
+      zeroWireMatches: number
       ageHours: number
       scannedAtMs: number
       dismissed: boolean
@@ -67,15 +69,34 @@ export type FormulaRow = {
 // A KEV entry added since the last scan whose vendor or product shares a word with an app or formula here.
 export type KevMatch = { cve: Ref; vendor: string; product: string; matchedOn: readonly string[] }
 
-// A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or,
-// with neither, one of its tags names what matchedOn lists. The title links to its page.
+// A formula a briefing's tags name, checked against OSV's Bitnami ranges for one of the briefing's CVE ids: fixed, affected,
+// or unverified for the reason reasonLabel words. recordAgeHours is the age at the scan of an old cached record that gave
+// the verdict, when one stood in for a failed fetch.
+export type Check = {
+  formula: string
+  installed: string | null
+  cve: Ref
+  verdict: 'fixed' | 'affected' | 'unverified'
+  fixedIn: string | null
+  reasonLabel: string | null
+  recordAgeHours: number | null
+}
+
+// A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or one
+// of its tags names what matchedOn lists. checks are its formulae checked against its CVE ids; possibleMatch is what its
+// tags name that no check covers. The title links to its page.
 export type Briefing = {
   briefing: Ref
   lastReviewed: string
   foundCves: readonly Ref[]
   formulae: readonly string[]
   matchedOn: readonly string[]
+  checks: readonly Check[]
+  possibleMatch: readonly string[]
 }
+
+// A coverage finding of the brief: its title and its fix.
+export type Coverage = { title: string; fix: string }
 
 // What bloodhounds brief --json says, less the age, which the poll moves on each minute.
 export type Brief = {
@@ -90,7 +111,9 @@ export type Brief = {
   shared: readonly { formulae: readonly string[]; cves: readonly Ref[] }[]
   outdated: string | null
   newKev: { count: number; matches: readonly KevMatch[] }
-  unknown: readonly { title: string; fix: string }[]
+  // What the scan could not check; partial, the checks that ran and skipped some items.
+  unknown: readonly Coverage[]
+  partial: readonly Coverage[]
   report: string
   sources: readonly Ref[]
 }

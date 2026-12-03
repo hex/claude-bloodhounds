@@ -42,6 +42,8 @@ func (c *scanCase) down(feed string) feeds.Endpoints {
 		endpoints.EPSS = downURL
 	case "zero-wire":
 		endpoints.ZeroWire = downURL
+	case "osv":
+		endpoints.OSV = downURL + "/"
 	default:
 		c.t.Fatalf("no feed %q to take down", feed)
 	}

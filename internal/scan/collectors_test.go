@@ -7,6 +7,7 @@ package scan
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"claude-bloodhounds/internal/analyze"
 	"claude-bloodhounds/internal/fakemac"
 )
 
@@ -58,16 +60,22 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	// the time a loaded machine takes for the other collectors.
 	c.mac.HoldFixed("softwareupdate")
 
-	scanned := make(chan error, 1)
+	type outcome struct {
+		doc analyze.Doc
+		err error
+	}
+	scanned := make(chan outcome, 1)
 	go func() {
-		_, err := Run(c.data, c.mac.Sources, now, c.feeds)
-		scanned <- err
+		doc, err := Run(c.data, c.mac.Sources, now, c.feeds)
+		scanned <- outcome{doc, err}
 	}()
+	var doc analyze.Doc
 	select {
-	case err := <-scanned:
-		if err != nil {
-			t.Fatalf("scan: %v", err)
+	case result := <-scanned:
+		if result.err != nil {
+			t.Fatalf("scan: %v", result.err)
 		}
+		doc = result.doc
 	case <-time.After(2 * time.Minute):
 		t.Fatal("the scan was still waiting for the held update check 2 minutes later")
 	}
@@ -82,6 +90,12 @@ func TestATimedOutUpdateCheckReadsUnknown(t *testing.T) {
 	}
 	if message := errs[0].(map[string]any)["message"].(string); !strings.HasSuffix(message, "--list timed out after 1 s") {
 		t.Errorf("message = %q, want it to end in \"--list timed out after 1 s\"", message)
+	}
+	if partial, marked := errs[0].(map[string]any)["partial"]; marked {
+		t.Errorf("the timeout's error holds partial %v; a check that timed out failed", partial)
+	}
+	if got := coverageFingerprints(doc); !reflect.DeepEqual(got, []string{"coverage:collector:pending_updates", "coverage:kev-unavailable"}) {
+		t.Errorf("coverage findings = %q, want coverage:collector:pending_updates and coverage:kev-unavailable", got)
 	}
 	if !strings.Contains(c.read("report.md"), "| Pending Apple updates | unknown |") {
 		t.Errorf("report.md has no row \"| Pending Apple updates | unknown |\":\n%s", c.read("report.md"))
@@ -187,8 +201,33 @@ func TestAnUnreadableAppBundleIsAnErrorAndTheOtherAppsAreRead(t *testing.T) {
 	if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
 		t.Errorf("apps = %q, want %q", got, want)
 	}
-	if got, want := c.snapshot()["errors"], collectorErrors("apps", "unreadable Info.plist in: Broken Markup.app, Listed.app"); !reflect.DeepEqual(got, want) {
+	if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: Broken Markup.app, Listed.app"); !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+// The unreadable Info.plist error names the first 20 bundles and counts the rest, so the report says how many it skipped.
+func TestAnUnreadableInfoPlistErrorCountsTheBundlesItDoesNotName(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		bundles int
+		rest    string
+	}{{20, ""}, {21, " and 1 more"}} {
+		c := newScanCase(t)
+		named := []string{}
+		for i := 1; i <= test.bundles; i++ {
+			name := fmt.Sprintf("Broken %02d", i)
+			c.mac.AddBundle(name, []byte{})
+			if i <= 20 {
+				named = append(named, name+".app")
+			}
+		}
+
+		c.scan(now)
+
+		if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: "+strings.Join(named, ", ")+test.rest); !reflect.DeepEqual(got, want) {
+			t.Errorf("%d bundles: errors = %q, want %q", test.bundles, got, want)
+		}
 	}
 }
 
@@ -226,7 +265,7 @@ func TestOpenStepEmptyAndNULInfoPlistsReadAsPlistlibReadsThem(t *testing.T) {
 		if got := appRows(c.snapshot()); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: apps = %q, want %q", test.name, got, want)
 		}
-		if got, want := c.snapshot()["errors"], collectorErrors("apps", test.message); !reflect.DeepEqual(got, want) {
+		if got, want := c.snapshot()["errors"], partialErrors("apps", test.message); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: errors = %q, want %q", test.name, got, want)
 		}
 	}
@@ -277,7 +316,7 @@ func TestInfoPlistsReadAsCoreFoundationReadsThem(t *testing.T) {
 	}
 	message := "unreadable Info.plist in: Array Version.app, Date Id.app, Long Integer.app, Padded Integer.app, " +
 		"Past Unsigned.app, Stray Text.app"
-	if got, want := c.snapshot()["errors"], collectorErrors("apps", message); !reflect.DeepEqual(got, want) {
+	if got, want := c.snapshot()["errors"], partialErrors("apps", message); !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
 	}
 }
@@ -377,7 +416,7 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 		Unscanned:           map[string]string{"plainlib": "no\u200bdata", "bad\u202elib": "untrusted_tap"},
 		OutdatedWithoutSBOM: []string{"y\U000e0041"}})
 
-	c.scan(now)
+	doc := c.scan(now)
 
 	snapshot := c.snapshot()
 	apps := [][3]any{{"Example Editor", "com.example.editor", "3.1.0"}, {"Zeta Tool", "com.example.zeta", "1.2"}}
@@ -396,16 +435,44 @@ func TestCollectedTextThatHidesCharactersIsSkippedWithAnError(t *testing.T) {
 		t.Errorf("skipped, unscanned, outdated_without_sbom = %q, want %q", got, want)
 	}
 	// test_collectors.py compares these in any order; this is the order collect.py records them in.
-	want := collectorErrors(
-		"pending_updates", "softwareupdate listed an update whose label, title or version holds a control or invisible character",
-		"management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character",
-		"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
-		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
-		"brew.vulns", "read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character",
-		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
-		"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -")
+	want := append(collectorErrors(
+		"pending_updates", "softwareupdate listed an update whose label, title or version holds a control or invisible character"),
+		partialErrors("management.system_extensions", "skipped 1 system extension whose name holds a control or invisible character",
+			"apps", "skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
+			"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+			"brew.vulns", "read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character",
+			"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -",
+			"brew.vulns", "skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -")...)
 	if !reflect.DeepEqual(snapshot["errors"], want) {
 		t.Errorf("errors = %q, want %q", snapshot["errors"], want)
+	}
+	// A check that left its section unknown failed; one that filled it and skipped some items gets its own finding.
+	coverage := coverageFingerprints(doc)
+	wantCoverage := []string{"coverage:brew-vulns-incomplete", "coverage:collector:pending_updates", "coverage:kev-unavailable",
+		"coverage:partial:apps", "coverage:partial:brew.vulns", "coverage:partial:management.system_extensions"}
+	if !reflect.DeepEqual(coverage, wantCoverage) {
+		t.Errorf("coverage findings = %q, want %q", coverage, wantCoverage)
+	}
+	skipped := c.finding(doc, "coverage:partial:apps")
+	if got, want := [4]string{skipped.Severity, skipped.Title, skipped.Evidence, skipped.Fix}, [4]string{"info",
+		"Checked apps but skipped some items",
+		"skipped 5 apps whose folder name, bundle id or version holds a control or invisible character",
+		"report.md says under Coverage what the scan skipped or read in part as unknown. Check those items yourself; the rest of this part of the report is checked."}; got != want {
+		t.Errorf("coverage:partial:apps severity, title, evidence, fix = %q, want %q", got, want)
+	}
+	section := "- These checks failed; what they cover is unknown. Their messages quote command output:\n\n" +
+		"```text\npending_updates: softwareupdate listed an update whose label, title or version holds a control or invisible " +
+		"character\n```\n\n" +
+		"- These checks skipped some items or read part of them as unknown, and checked the rest of what they cover. Their " +
+		"messages say what they skipped and quote command output:\n\n```text\n" +
+		"management.system_extensions: skipped 1 system extension whose name holds a control or invisible character\n" +
+		"apps: skipped 5 apps whose folder name, bundle id or version holds a control or invisible character\n" +
+		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +
+		"brew.vulns: read the reason brew vulns gave for plainlib as unknown: it holds a control or invisible character\n" +
+		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n" +
+		"brew.vulns: skipped a package name with characters outside A-Z a-z 0-9 @ . _ + / -\n```\n\n"
+	if report := c.read("report.md"); !strings.Contains(report, section) {
+		t.Errorf("report.md has no Coverage lines\n%s\nin:\n%s", section, report)
 	}
 }
 
@@ -480,6 +547,38 @@ func TestOutputInNoKnownShapeReadsUnknownWithAnError(t *testing.T) {
 		if !strings.Contains(report, line) {
 			t.Errorf("report.md has no %q:\n%s", line, report)
 		}
+	}
+}
+
+// A collector that could not read its source, or read output in no known shape, failed its check even where it filled
+// part of its section: each error is a failure, never a partial skip, and gets coverage:collector.
+func TestASourceTheScanCannotReadIsAFailedCheck(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	notAFolder := filepath.Join(c.mac.Root, "not-a-folder")
+	if err := os.WriteFile(notAFolder, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.mac.Sources.AppDirs = append(c.mac.Sources.AppDirs, notAFolder)
+	c.mac.Sources.ARDFlag = filepath.Join(notAFolder, "RemoteManagement.launchd")
+	c.mac.RespondFixed("softwareupdate", fakemac.Response{Out: "Software Update Tool\n\nFinding available software\n" +
+		"Software Update found the following new or updated software:\n* Label: macOS 27.0.1-26A200\n\tSize: 1000KiB, \n"})
+	c.mac.RespondFixed("profiles", fakemac.Response{Out: "Enrolled via DEP: No\n"})
+
+	doc := c.scan(now)
+
+	want := collectorErrors(
+		"pending_updates", "softwareupdate listed macOS 27.0.1-26A200 without a Title and Version",
+		"management.mdm_enrolled", "profiles printed no 'MDM enrollment:' line: Enrolled via DEP: No",
+		"sharing.remote_management", "cannot read "+c.mac.Sources.ARDFlag+": not a directory",
+		"apps", "cannot list "+notAFolder+": not a directory")
+	if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+	wantCoverage := []string{"coverage:collector:apps", "coverage:collector:management.mdm_enrolled",
+		"coverage:collector:pending_updates", "coverage:collector:sharing.remote_management", "coverage:kev-unavailable"}
+	if got := coverageFingerprints(doc); !reflect.DeepEqual(got, wantCoverage) {
+		t.Errorf("coverage findings = %q, want %q", got, wantCoverage)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 	"claude-bloodhounds/internal/store"
 )
 
-// unreadableShown is how many bundles the unreadable Info.plist error names.
+// unreadableShown is how many bundles the unreadable Info.plist error names; it counts the rest.
 const unreadableShown = 20
 
 // bundleInfo are the values of an Info.plist the apps collector reads, each as Python's plistlib gives it: nil when it is
@@ -151,14 +151,18 @@ func collectApps(sources Sources, errs *errorList) []snapshot.App {
 		}
 	}
 	if len(unreadable) > 0 {
-		errs.add("apps", "unreadable Info.plist in: "+strings.Join(unreadable[:min(len(unreadable), unreadableShown)], ", "))
+		message := "unreadable Info.plist in: " + strings.Join(unreadable[:min(len(unreadable), unreadableShown)], ", ")
+		if len(unreadable) > unreadableShown {
+			message += fmt.Sprintf(" and %d more", len(unreadable)-unreadableShown)
+		}
+		errs.addPartial("apps", message)
 	}
 	if hidden > 0 {
 		count := "1 app"
 		if hidden > 1 {
 			count = fmt.Sprintf("%d apps", hidden)
 		}
-		errs.add("apps", "skipped "+count+" whose folder name, bundle id or version holds a control or invisible character")
+		errs.addPartial("apps", "skipped "+count+" whose folder name, bundle id or version holds a control or invisible character")
 	}
 	return apps
 }

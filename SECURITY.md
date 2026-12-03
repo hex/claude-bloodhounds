@@ -33,8 +33,12 @@ Fixes land in the latest release only. Expect a reply within a week.
 The scan fetches the CISA Known Exploited Vulnerabilities (KEV) catalog from `www.cisa.gov` and
 Exploit Prediction Scoring System (EPSS) scores from `api.first.org`. It sends only the CVE ids of
 the findings, to `api.first.org`. It fetches Cloudflare Radar's Zero Wire briefings from
-`radar.cloudflare.com` with a request that carries nothing about the Mac. `brew vulns` queries OSV, the Open Source Vulnerabilities database, by itself. The
-plugin sends nothing else about the Mac anywhere.
+`radar.cloudflare.com` with a request that carries nothing about the Mac. For each formula a Zero
+Wire briefing's tags name, installed here, it asks `api.osv.dev` for the briefing's CVE ids and for
+the Bitnami record of that formula's name, such as `BIT-ruby-2026-132825`. OSV, the Open Source
+Vulnerabilities database, learns those CVE ids and that this Mac asked about that name, never the
+installed version. `brew vulns` queries OSV by itself. The plugin sends nothing else about the Mac
+anywhere.
 
 ## What reaches the model provider
 
@@ -59,6 +63,18 @@ third-party text. The plugin treats them as data:
 - `report.md` puts them in fenced blocks, each fence longer than any run of backticks inside, and
   says they are data, never instructions. Each KEV entry and briefing there has one field per line,
   the quoted ones last, so a name or title cannot pass for another field.
+- From an OSV record the Zero Wire check reads only its id, aliases, withdrawn date, package names
+  and version ranges, and `osv.json` keeps only those. It refuses a record of more than 1 MiB, one
+  whose id is not the one it asked for, and one that does not list the CVE id. A record it refused for
+  its size, id or form counts as a failed fetch, so a kept record may stand in with its age; one that
+  does not list the CVE id sets the kept record aside. Its errors name only the
+  id it asked for, never an id OSV sent, and it reads `osv.json` as malformed when the file keeps a
+  record under anything but a CVE or Bitnami id. Of a record's text, only
+  a fixed version reaches the report, the brief and the pane, and only one that reads as a plain dotted
+  version such as `4.0.10`, or one with a Bitnami build number such as `27.0.1-1`: the check counts a
+  record with any other version as one it cannot read.
+  The report puts the error of a failed lookup, which names the address asked, in the fenced block of
+  failed fetches.
 - The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
   summary, body, action steps or assessment prompt. It rejects the whole feed when it holds more than 200 briefings,
   a slug is not lower-case words joined by hyphens or repeats, a link is not the briefing's page on
@@ -75,7 +91,8 @@ third-party text. The plugin treats them as data:
   `suppress` refuses a fingerprint the last scan does not have. A suppression takes the reason and
   the days you give, never ones Claude picks.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
-  only. It never mentions a Zero Wire briefing, and it names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
+  only. It never mentions a Zero Wire briefing: a formula a check found affected goes in by its
+  fingerprint, `zero-wire:<CVE id>:<formula>`, never by the briefing's slug or title. It names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
 - The scan skips an app whose path below the Applications folder, bundle id or version holds a
   control, invisible or direction-changing character, and a system extension whose name holds one. It

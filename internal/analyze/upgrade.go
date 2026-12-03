@@ -144,15 +144,27 @@ func upgradeReach(installed, target string, fixedVersions []string) string {
 	return fixUnverified
 }
 
-// upgradeAdvice is the fix for one advisory of a vulnerable formula, the version brew upgrade would bring, and the
-// upgrade's key; the last two are nil when there is no upgrade to offer.
+// namesFormula reports whether full, a formula's name as brew vulns and brew outdated give it, names the formula name:
+// the same name, or the short name brew list gives a formula from a tap (terraform for hashicorp/tap/terraform).
+func namesFormula(full, name string) bool {
+	return full == name || full[strings.LastIndex(full, "/")+1:] == name
+}
+
+// upgradeAdvice is upgradeOffer for an advisory fixed in fixedVersions, read as upgradeReach reads them.
+func upgradeAdvice(outdated []snapshot.Outdated, name, installed string, fixedVersions []string, checkedAt string) (string, *string, *string) {
+	return upgradeOffer(outdated, name, checkedAt, func(target string) string { return upgradeReach(installed, target, fixedVersions) })
+}
+
+// upgradeOffer is the fix for one advisory of a vulnerable formula, the version brew upgrade would bring, and the
+// upgrade's key, which reach gives for the version brew upgrade would bring; the last two are nil when there is no
+// upgrade to offer.
 //
 // Only a formula in brew outdated gets an upgrade: upgrading a current one changes nothing, and brew upgrade leaves a
 // pinned one as it is. brew vulns and brew outdated both name a formula from a tap in full, so names match exactly. An
 // advisory brew vulns found at Homebrew's current version affects the upgrade target itself, so the upgrade falls short
 // of its fix whatever the fixed versions say. A carried advisory of a formula that is not outdated now may have been
 // fixed by an upgrade since, so it asks for a recheck. outdated is nil when brew outdated could not be read.
-func upgradeAdvice(outdated []snapshot.Outdated, name, installed string, fixedVersions []string, checkedAt string) (string, *string, *string) {
+func upgradeOffer(outdated []snapshot.Outdated, name, checkedAt string, reach func(target string) string) (string, *string, *string) {
 	if outdated == nil {
 		return fmt.Sprintf("Homebrew's list of outdated formulae could not be read: run `brew outdated %s` "+
 			"to see whether it has a newer version.", name), nil, nil
@@ -176,7 +188,7 @@ func upgradeAdvice(outdated []snapshot.Outdated, name, installed string, fixedVe
 	}
 	upgrade := shortOfFix
 	if checkedAt != checkedAtCurrent {
-		upgrade = upgradeReach(installed, entry.Current, fixedVersions)
+		upgrade = reach(entry.Current)
 	}
 	current := entry.Current
 	return fmt.Sprintf("brew upgrade %s (%s to %s): %s", name, entry.Installed, entry.Current, upgradeLabel(upgrade)),

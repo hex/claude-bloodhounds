@@ -1,5 +1,5 @@
 // ABOUTME: Turns a snapshot into findings: pending updates, settings that are off, sharing that is on, listeners on any
-// ABOUTME: network outside Apple's processes, and one coverage finding per collector that failed or feed unavailable.
+// ABOUTME: network outside Apple's processes, and one coverage finding per collector with errors or feed unavailable.
 package analyze
 
 import (
@@ -150,18 +150,31 @@ func listenerFindings(snap snapshot.Snapshot) []Finding {
 	return found
 }
 
-// coverageFindings gives one finding per collector that failed, in the order of the collectors' names, with its
-// messages joined, and one when the KEV catalog is unavailable. A collector that met a file in a format this scan does
-// not read yet is told that a newer scan is needed, since rerunning this one cannot help.
+// PartialCoverage starts the fingerprint of a check that ran and skipped some items: coverage:partial:<collector>.
+const PartialCoverage = "coverage:partial:"
+
+// coverageFindings gives one finding per collector with an error, in the order of the collectors' names, with its
+// messages joined, and one when the KEV catalog is unavailable. A collector whose every error is partial filled its
+// section and only skipped some items, so it gets coverage:partial; any other error means the check failed, and it gets
+// coverage:collector. A collector that met a file in a format this scan does not read yet is told that a newer scan is
+// needed, since rerunning this one cannot help.
 func coverageFindings(snap snapshot.Snapshot, kev feeds.Status) []Finding {
 	messages := map[string][]string{}
 	unsupported := map[string]bool{}
-	for _, failed := range snap.Errors {
-		messages[failed.Collector] = append(messages[failed.Collector], failed.Message)
-		unsupported[failed.Collector] = unsupported[failed.Collector] || failed.UnsupportedFormat
+	for _, item := range snap.Errors {
+		messages[item.Collector] = append(messages[item.Collector], item.Message)
+		unsupported[item.Collector] = unsupported[item.Collector] || item.UnsupportedFormat
 	}
+	failed := snap.FailedCollectors()
 	var found []Finding
 	for _, collector := range slices.Sorted(maps.Keys(messages)) {
+		if !failed[collector] {
+			found = append(found, newFinding(PartialCoverage+collector, "coverage", "coverage", "info",
+				"Checked "+collector+" but skipped some items", strings.Join(messages[collector], " "),
+				"report.md says under Coverage what the scan skipped or read in part as unknown. Check those items "+
+					"yourself; the rest of this part of the report is checked."))
+			continue
+		}
 		fix := "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean."
 		if unsupported[collector] {
 			fix = "The file's format is a version this scan does not read yet, so a newer bloodhounds is needed. Until " +

@@ -176,6 +176,43 @@ func TestAnAdvisorysSeverityFollowsItsRatingOnlyWhenAFixIsPublished(t *testing.T
 	}
 }
 
+func TestACollectorThatOnlySkippedItemsGetsAPartialFindingAndAnyFailureMakesItFailed(t *testing.T) {
+	snap := snapshot.Snapshot{Errors: []snapshot.CollectorError{
+		{Collector: "apps", Message: "cannot list /Applications: permission denied"},
+		{Collector: "brew.vulns", Message: "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : -", Partial: true},
+		{Collector: "brew.outdated", Message: "skipped examplelib: a version holds characters outside A-Z", Partial: true},
+		{Collector: "brew.vulns", Message: "dropped the summary of CVE-2099-0901: it holds a control or invisible character",
+			Partial: true},
+		{Collector: "brew.outdated", Message: "brew outdated printed unexpected JSON: pinned of otherlib is \"yes\""},
+		{Collector: "apps", Message: "unreadable Info.plist in: /Applications/Example.app", Partial: true},
+	}}
+
+	got := coverageFindings(snap, feeds.Status{})
+
+	want := []Finding{
+		{Fingerprint: "coverage:collector:apps", Kind: "coverage", Source: "coverage", Severity: "info",
+			Title:    "Could not check apps",
+			Evidence: "cannot list /Applications: permission denied unreadable Info.plist in: /Applications/Example.app",
+			Fix:      "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean.", CVEs: []string{},
+			ZeroWire: []string{}},
+		{Fingerprint: "coverage:collector:brew.outdated", Kind: "coverage", Source: "coverage", Severity: "info",
+			Title: "Could not check brew.outdated",
+			Evidence: "skipped examplelib: a version holds characters outside A-Z brew outdated printed unexpected JSON: " +
+				"pinned of otherlib is \"yes\"",
+			Fix: "Rerun the scan. Until it succeeds, this part of the report is unknown, not clean.", CVEs: []string{},
+			ZeroWire: []string{}},
+		{Fingerprint: "coverage:partial:brew.vulns", Kind: "coverage", Source: "coverage", Severity: "info",
+			Title: "Checked brew.vulns but skipped some items",
+			Evidence: "skipped an advisory id that is not PREFIX-id in A-Z a-z 0-9 . _ : - dropped the summary of " +
+				"CVE-2099-0901: it holds a control or invisible character",
+			Fix:  "report.md says under Coverage what the scan skipped or read in part as unknown. Check those items yourself; the rest of this part of the report is checked.",
+			CVEs: []string{}, ZeroWire: []string{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("coverage findings =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestACoverageFindingSaysANewerScanIsNeededOnlyForAFormatItDoesNotReadYet(t *testing.T) {
 	snap := snapshot.Snapshot{Errors: []snapshot.CollectorError{
 		{Collector: "plugins", Message: "~/.claude/plugins/installed_plugins.json is malformed: its version is 3, not 2",

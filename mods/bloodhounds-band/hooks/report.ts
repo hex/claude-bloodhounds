@@ -1,10 +1,10 @@
 // ABOUTME: Reads what the bloodhounds CLI writes: findings.json for the band's counts and brief --json for the pane.
 // ABOUTME: Each parser checks the shape it was given and throws naming the field that is wrong.
-import type { Action, Brief, Briefing, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
+import type { Action, Brief, Briefing, Check, Coverage, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
 
 // The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
 export const SCHEMA = 3
-// The brief --json shape this version reads: VERSION in lib/bloodhounds/brief.py.
+// The brief --json shape this version reads: Version in internal/brief/brief.go.
 export const BRIEF_VERSION = 2
 // Severities in the order status.py and the report list them.
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
@@ -16,6 +16,12 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
 // note's characters (safe_id in lib/bloodhounds/status.py), and a formula name as collect.py's FORMULA_NAME checks it.
 const SUPPRESSIBLE = /^[A-Za-z0-9 ._:@+/()-]{1,120}$/
 const FORMULA_NAME = /^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$/
+// The fingerprint of a check the scan could not run: newFinding("coverage:collector:" + collector) in
+// internal/analyze/findings.go. A check that ran and skipped some items is coverage:partial:, which does not count.
+const FAILED_CHECK = 'coverage:collector:'
+// The fingerprint of a Zero Wire check that found an installed formula affected: zeroWireFingerprint in
+// internal/analyze/osv.go, "zero-wire:" + the CVE id + ":" + the formula.
+const ZERO_WIRE_MATCH = 'zero-wire:'
 const SETTINGS = 'x-apple.systempreferences:'
 // The System Settings pane each fix names, by the finding's fingerprint, as tried on macOS 27.2. The Sharing anchors open
 // the service's own sheet; Network's Firewall anchor opens Network, one click from the Firewall page; File Sharing has no
@@ -35,7 +41,15 @@ export function settingsLink(fingerprint: string): SettingsLink | null {
   return SETTINGS_PANES.get(fingerprint) ?? null
 }
 
-export type Report = { open: OpenCount[]; newFindings: number; newKev: number; kevMatches: number; generatedAtMs: number }
+export type Report = {
+  open: OpenCount[]
+  newFindings: number
+  newKev: number
+  kevMatches: number
+  failedChecks: number
+  zeroWireMatches: number
+  generatedAtMs: number
+}
 
 type Json = Record<string, unknown>
 
@@ -60,6 +74,11 @@ function flag(value: unknown, path: string): boolean {
 
 function score(value: unknown, path: string): number {
   if (typeof value !== 'number' || !(value >= 0 && value <= 1)) throw new Error(`${path} is ${JSON.stringify(value)}, not a score from 0 to 1`)
+  return value
+}
+
+function hours(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !(value >= 0)) throw new Error(`${path} is ${JSON.stringify(value)}, not an age in hours`)
   return value
 }
 
@@ -129,7 +148,13 @@ export function parseFindings(raw: string): Report {
   if (Number.isNaN(generatedAtMs)) throw new Error(`generated_at is ${JSON.stringify(generatedAt)}, not a time`)
   const open = SEVERITIES.map(name => ({ severity: name, count: count(counts, name) })).filter(item => item.count > 0)
   const kevMatches = newKev.filter(entry => isRecord(entry) && entry.possible_match === true).length
-  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, generatedAtMs }
+  const unsuppressed = list(doc.findings, 'findings', (value, path) => {
+    const item = record(value, path)
+    return { fingerprint: text(item.fingerprint, `${path}.fingerprint`), status: text(item.status, `${path}.status`) }
+  }).filter(item => item.status !== 'suppressed')
+  const failedChecks = unsuppressed.filter(item => item.fingerprint.startsWith(FAILED_CHECK)).length
+  const zeroWireMatches = unsuppressed.filter(item => item.fingerprint.startsWith(ZERO_WIRE_MATCH)).length
+  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, failedChecks, zeroWireMatches, generatedAtMs }
 }
 
 function action(value: unknown, path: string): Action {
@@ -181,6 +206,27 @@ function kevMatch(value: unknown, path: string): KevMatch {
   }
 }
 
+const VERDICTS = ['fixed', 'affected', 'unverified'] as const
+
+function check(value: unknown, path: string): Check {
+  const item = record(value, path)
+  const verdict = VERDICTS.find(name => name === item.verdict)
+  if (verdict === undefined) throw new Error(`${path}.verdict is ${JSON.stringify(item.verdict)}, not a verdict`)
+  const reasonLabel = nullable(item.reason_label, `${path}.reason_label`, text)
+  if ((verdict === 'unverified') !== (reasonLabel !== null)) {
+    throw new Error(`${path}.reason_label is ${JSON.stringify(item.reason_label)} for the verdict ${verdict}`)
+  }
+  return {
+    formula: text(item.formula, `${path}.formula`),
+    installed: nullable(item.installed, `${path}.installed`, text),
+    cve: cveRef(item.cve, `${path}.cve`),
+    verdict,
+    fixedIn: nullable(item.fixed_in, `${path}.fixed_in`, text),
+    reasonLabel,
+    recordAgeHours: nullable(item.record_age_hours, `${path}.record_age_hours`, hours),
+  }
+}
+
 function briefing(value: unknown, path: string): Briefing {
   const item = record(value, path)
   return {
@@ -189,7 +235,14 @@ function briefing(value: unknown, path: string): Briefing {
     foundCves: list(item.found_cves, `${path}.found_cves`, cveRef),
     formulae: list(item.formulae, `${path}.formulae`, text),
     matchedOn: list(item.matched_on, `${path}.matched_on`, text),
+    checks: list(item.checks, `${path}.checks`, check),
+    possibleMatch: list(item.possible_match, `${path}.possible_match`, text),
   }
+}
+
+function coverage(value: unknown, path: string): Coverage {
+  const item = record(value, path)
+  return { title: text(item.title, `${path}.title`), fix: text(item.fix, `${path}.fix`) }
 }
 
 // Parses what bloodhounds brief --json printed into the pane's brief.
@@ -219,10 +272,8 @@ export function parseBrief(raw: string): Brief {
     }),
     outdated: nullable(doc.outdated, 'outdated', text),
     newKev: { count: count(newKev, 'count', 'new_kev'), matches: list(newKev.matches, 'new_kev.matches', kevMatch) },
-    unknown: list(doc.unknown, 'unknown', (value, path) => {
-      const item = record(value, path)
-      return { title: text(item.title, `${path}.title`), fix: text(item.fix, `${path}.fix`) }
-    }),
+    unknown: list(doc.unknown, 'unknown', coverage),
+    partial: list(doc.partial, 'partial', coverage),
     report: text(doc.report, 'report'),
     sources: list(doc.sources, 'sources', source),
   }

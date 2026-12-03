@@ -22,24 +22,27 @@ const (
 	kevLimit      = 32 * 1024 * 1024
 	epssLimit     = 4 * 1024 * 1024
 	zeroWireLimit = 4 * 1024 * 1024
+	osvLimit      = 1024 * 1024
 )
 
-// Endpoints are the three feed URLs and the HTTP client that fetches them.
+// Endpoints are the three feed URLs, the start of OSV's URL for one record by id, and the HTTP client that fetches them.
 type Endpoints struct {
 	KEV      string
 	EPSS     string
 	ZeroWire string
+	OSV      string
 	Client   *http.Client
 }
 
-// DefaultEndpoints are CISA's KEV catalog, FIRST's EPSS API and Cloudflare Radar's Zero Wire feed, fetched by a client
-// that gives up when a connection takes 30 s to connect or to complete one read or write.
+// DefaultEndpoints are CISA's KEV catalog, FIRST's EPSS API, Cloudflare Radar's Zero Wire feed and OSV's records,
+// fetched by a client that gives up when a connection takes 30 s to connect or to complete one read or write.
 func DefaultEndpoints() Endpoints {
 	dialer := &net.Dialer{Timeout: timeout}
 	return Endpoints{
 		KEV:      "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
 		EPSS:     "https://api.first.org/data/v1/epss",
 		ZeroWire: "https://radar.cloudflare.com/zero-wire/feed?format=json",
+		OSV:      "https://api.osv.dev/v1/vulns/",
 		Client:   feedClient(dialer.DialContext, timeout),
 	}
 }
@@ -81,15 +84,18 @@ func (c *idleLimitedConn) Write(b []byte) (int, error) {
 }
 
 // feedError is a feed that could not be fetched, or an answer or cache that is not the shape it should be. Its message
-// becomes the feed's error in findings.json and the report.
+// becomes the feed's error in findings.json and the report. unreached is true when no answer came at all (the connection
+// failed, broke off or passed its deadline), and status is the HTTP status of an answer refused for it, 0 otherwise.
 type feedError struct {
-	message string
+	message   string
+	unreached bool
+	status    int
 }
 
 func (e *feedError) Error() string { return e.message }
 
 func refused(format string, args ...any) error {
-	return &feedError{fmt.Sprintf(format, args...)}
+	return &feedError{message: fmt.Sprintf(format, args...)}
 }
 
 // decodeJSON reads body as UTF-8 text holding one JSON value with only whitespace around it. Python's json.loads also
@@ -113,7 +119,12 @@ func decodeJSON(body []byte) (any, error) {
 
 // fetchJSON fetches address and parses its body, refusing a status outside 200 to 299 and a body over limit bytes.
 func fetchJSON(client *http.Client, address string, limit int64) (any, error) {
-	request, err := http.NewRequest(http.MethodGet, address, nil)
+	return fetchJSONContext(context.Background(), client, address, limit)
+}
+
+// fetchJSONContext is fetchJSON with a context that can end the request.
+func fetchJSONContext(ctx context.Context, client *http.Client, address string, limit int64) (any, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, refused("could not fetch %s: %v", address, err)
 	}
@@ -125,15 +136,16 @@ func fetchJSON(client *http.Client, address string, limit int64) (any, error) {
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return nil, refused("could not fetch %s: %v", address, err)
+		return nil, &feedError{message: fmt.Sprintf("could not fetch %s: %v", address, err), unreached: true}
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, refused("%s answered HTTP %d", address, response.StatusCode)
+		return nil, &feedError{message: fmt.Sprintf("%s answered HTTP %d", address, response.StatusCode),
+			status: response.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
-		return nil, refused("could not fetch %s: %v", address, err)
+		return nil, &feedError{message: fmt.Sprintf("could not fetch %s: %v", address, err), unreached: true}
 	}
 	if int64(len(body)) > limit {
 		return nil, refused("%s sent more than %d bytes", address, limit)
