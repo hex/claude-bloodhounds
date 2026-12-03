@@ -79,7 +79,8 @@ func osvLine(osv analyze.OSVState) string {
 	case osv.Status == "stale":
 		return fmt.Sprintf("OSV: stale. A lookup failed; using records cached %s h ago.", pyvalue.Float(*osv.AgeHours))
 	}
-	line := "OSV: unavailable for some checks. A lookup failed with no cached record, so those checks are unverified."
+	line := "OSV: unavailable for some checks. A lookup got no usable answer and no cached record stood in, so those " +
+		"checks are unverified."
 	if osv.AgeHours != nil {
 		line += fmt.Sprintf(" Other checks used records cached %s h ago.", pyvalue.Float(*osv.AgeHours))
 	}

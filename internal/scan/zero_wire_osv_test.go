@@ -376,6 +376,15 @@ func TestABitnamiRecordThatNoLongerListsTheCVEGivesNoVerdictFromTheCache(t *test
 	if found := c.finding(doc, nodeFingerprint); found.Status != "unchanged" || len(doc.Resolved) != 0 {
 		t.Errorf("finding %s, resolved %+v; want it carried, none resolved", found.Status, doc.Resolved)
 	}
+	fetchErr := "OSV's record BIT-node-2026-140001 does not list CVE-2026-140001"
+	if doc.OSV.Status != "unavailable" || text(doc.OSV.Error) != fetchErr {
+		t.Errorf("osv = %s, %q; want unavailable, %q", doc.OSV.Status, text(doc.OSV.Error), fetchErr)
+	}
+	line := "- OSV: unavailable for some checks. A lookup got no usable answer and no cached record stood in, so those " +
+		"checks are unverified.\n"
+	if report := c.read("report.md"); !strings.Contains(report, line) {
+		t.Errorf("report lacks %q:\n%s", line, report)
+	}
 }
 
 func TestAnAffectedFindingResolvesOnceOSVSaysFixedAndCanBeSuppressed(t *testing.T) {
@@ -517,8 +526,8 @@ func TestTheReportSaysHowOSVStood(t *testing.T) {
 	}
 	partly := c.scanWith(now.Add(21*time.Hour+30*time.Minute), c.down("osv"))
 	partlyReport := c.read("report.md")
-	for _, line := range []string{"- OSV: unavailable for some checks. A lookup failed with no cached record, so those " +
-		"checks are unverified. Other checks used records cached 21.5 h ago.\n",
+	for _, line := range []string{"- OSV: unavailable for some checks. A lookup got no usable answer and no cached record " +
+		"stood in, so those checks are unverified. Other checks used records cached 21.5 h ago.\n",
 		"check: fixed here per OSV's Bitnami record: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825), from a record " +
 			"cached 21.5 h before the scan\n",
 		"check: could not verify node (CVE-2026-140001): OSV gave no usable answer and no cached record stood in\n"} {
@@ -549,8 +558,8 @@ func TestTheReportSaysHowOSVStood(t *testing.T) {
 			t.Errorf("the stale report lacks %q:\n%s", line, stale)
 		}
 	}
-	if line := "- OSV: unavailable for some checks. A lookup failed with no cached record, so those checks are " +
-		"unverified.\n"; !strings.Contains(unavailable, line) {
+	if line := "- OSV: unavailable for some checks. A lookup got no usable answer and no cached record stood in, so " +
+		"those checks are unverified.\n"; !strings.Contains(unavailable, line) {
 		t.Errorf("the unavailable report lacks %q:\n%s", line, unavailable)
 	}
 	if line := "- OSV: not needed; no Zero Wire briefing names a formula installed here at one plain version.\n"; !strings.Contains(notNeeded, line) {
