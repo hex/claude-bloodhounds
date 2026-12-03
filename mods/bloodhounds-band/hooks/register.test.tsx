@@ -775,7 +775,7 @@ test('brief output of another version, or with a link that is not https, is refu
   ])
 })
 
-test('a brief whose partial is missing or not a list is refused', async ($, on) => {
+test('a brief whose partial is missing, not a list, or holds a bad entry is refused', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
   const { partial: _, ...missing } = BRIEF
@@ -788,6 +788,11 @@ test('a brief whose partial is missing or not a list is refused', async ($, on) 
   write(findings())
   await clock.advance(MINUTE_MS)
   expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial is null, not a list'])
+
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, partial: [{ title: 7, fix: 'x' }] }) }
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial[0].title is 7, not text'])
 })
 
 test('Suppress on a finding or a formula hands it to the suppress skill; a fingerprint outside the safe characters gets no button', async ($, on) => {

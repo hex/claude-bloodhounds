@@ -4,7 +4,7 @@ import type { Action, Brief, Briefing, Coverage, FormulaRow, KevMatch, OpenCount
 
 // The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
 export const SCHEMA = 3
-// The brief --json shape this version reads: VERSION in lib/bloodhounds/brief.py.
+// The brief --json shape this version reads: Version in internal/brief/brief.go.
 export const BRIEF_VERSION = 2
 // Severities in the order status.py and the report list them.
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const

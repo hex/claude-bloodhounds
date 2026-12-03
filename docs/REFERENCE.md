@@ -297,7 +297,8 @@ it, that agent scans with the Python version, whose `report.md` has no Claude Co
 When a Go scan couldn't read the plugin files, each Python run resolves the coverage finding it made
 for them, and the next Go scan reports that finding as new. A check that ran and skipped some items
 is `coverage:partial` in a Go scan and `coverage:collector` in a Python one, so each switch between
-the two resolves one and reports the other as new.
+the two resolves one and reports the other as new. After a Python scan, the band counts such a skip as a
+failed check and the brief lists it under Not checked.
 
 Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
 counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by

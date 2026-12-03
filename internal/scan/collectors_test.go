@@ -7,6 +7,7 @@ package scan
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -201,6 +202,26 @@ func TestAnUnreadableAppBundleIsAnErrorAndTheOtherAppsAreRead(t *testing.T) {
 		t.Errorf("apps = %q, want %q", got, want)
 	}
 	if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: Broken Markup.app, Listed.app"); !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+}
+
+// The unreadable Info.plist error names the first 20 bundles and counts the rest, so the report says how many it skipped.
+func TestAnUnreadableInfoPlistErrorCountsTheBundlesItDoesNotName(t *testing.T) {
+	t.Parallel()
+	c := newScanCase(t)
+	named := []string{}
+	for i := 1; i <= 22; i++ {
+		name := fmt.Sprintf("Broken %02d", i)
+		c.mac.AddBundle(name, []byte{})
+		if i <= 20 {
+			named = append(named, name+".app")
+		}
+	}
+
+	c.scan(now)
+
+	if got, want := c.snapshot()["errors"], partialErrors("apps", "unreadable Info.plist in: "+strings.Join(named, ", ")+" and 2 more"); !reflect.DeepEqual(got, want) {
 		t.Errorf("errors = %q, want %q", got, want)
 	}
 }
