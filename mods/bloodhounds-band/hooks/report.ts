@@ -16,6 +16,9 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
 // note's characters (safe_id in lib/bloodhounds/status.py), and a formula name as collect.py's FORMULA_NAME checks it.
 const SUPPRESSIBLE = /^[A-Za-z0-9 ._:@+/()-]{1,120}$/
 const FORMULA_NAME = /^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$/
+// The fingerprint of a check the scan could not run: newFinding("coverage:collector:" + collector) in
+// internal/analyze/findings.go.
+const FAILED_CHECK = 'coverage:collector:'
 const SETTINGS = 'x-apple.systempreferences:'
 // The System Settings pane each fix names, by the finding's fingerprint, as tried on macOS 27.2. The Sharing anchors open
 // the service's own sheet; Network's Firewall anchor opens Network, one click from the Firewall page; File Sharing has no
@@ -35,7 +38,14 @@ export function settingsLink(fingerprint: string): SettingsLink | null {
   return SETTINGS_PANES.get(fingerprint) ?? null
 }
 
-export type Report = { open: OpenCount[]; newFindings: number; newKev: number; kevMatches: number; generatedAtMs: number }
+export type Report = {
+  open: OpenCount[]
+  newFindings: number
+  newKev: number
+  kevMatches: number
+  failedChecks: number
+  generatedAtMs: number
+}
 
 type Json = Record<string, unknown>
 
@@ -129,7 +139,11 @@ export function parseFindings(raw: string): Report {
   if (Number.isNaN(generatedAtMs)) throw new Error(`generated_at is ${JSON.stringify(generatedAt)}, not a time`)
   const open = SEVERITIES.map(name => ({ severity: name, count: count(counts, name) })).filter(item => item.count > 0)
   const kevMatches = newKev.filter(entry => isRecord(entry) && entry.possible_match === true).length
-  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, generatedAtMs }
+  const failedChecks = list(doc.findings, 'findings', (value, path) => {
+    const item = record(value, path)
+    return { fingerprint: text(item.fingerprint, `${path}.fingerprint`), status: text(item.status, `${path}.status`) }
+  }).filter(item => item.fingerprint.startsWith(FAILED_CHECK) && item.status !== 'suppressed').length
+  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, failedChecks, generatedAtMs }
 }
 
 function action(value: unknown, path: string): Action {

@@ -97,6 +97,7 @@ function findings(overrides: Doc = {}): Doc {
       { cveID: 'CVE-2026-0001', possible_match: true },
       { cveID: 'CVE-2026-0002', possible_match: false },
     ],
+    findings: [],
     ...overrides,
   }
 }
@@ -318,6 +319,24 @@ test('the band hides while nothing needs a look: nothing new, no critical, no po
   )
 
   write(findings({ counts: quiet, new_kev: [] }))
+  await clock.advance(MINUTE_MS)
+  expect(await bandNow($)).toEqual([])
+
+  // A check the scan could not run leaves part of the report unknown, so it shows until a scan runs it; a suppressed
+  // one, and an incomplete brew vulns run, which stays while any tap is untrusted, do not.
+  const failed = (collector: string, status: string) => ({ fingerprint: `coverage:collector:${collector}`, severity: 'info', status })
+  write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged'), failed('apps', 'new')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 2 checks failed · scanned 25 h ago')
+
+  write(findings({ counts: quiet, new_kev: [], findings: [failed('brew.installed', 'unchanged')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('16 high · 72 medium · 27 low · 3 info open · 1 check failed · scanned 25 h ago')
+
+  write(findings({ counts: quiet, new_kev: [], findings: [
+    failed('brew.installed', 'suppressed'),
+    { fingerprint: 'coverage:brew-vulns-incomplete', severity: 'info', status: 'unchanged' },
+  ] }))
   await clock.advance(MINUTE_MS)
   expect(await bandNow($)).toEqual([])
 

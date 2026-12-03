@@ -166,7 +166,8 @@ the note.
 A row above the prompt shows the last scan: open findings by severity, how many are new, the new
 KEV entries and their possible matches, and how many hours ago the scan ran. It shows only when
 something needs a look: no report yet, a report it can't read, a scan over 26 h old, new findings,
-a critical finding, or a new KEV entry that may match an app or formula here. Otherwise it hides,
+a critical finding, a new KEV entry that may match an app or formula here, or a check the scan could not
+run, such as the list of installed Homebrew packages. Otherwise it hides,
 as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```

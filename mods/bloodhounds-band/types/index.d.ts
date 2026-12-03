@@ -17,6 +17,7 @@ export type Band =
       newFindings: number
       newKev: number
       kevMatches: number
+      failedChecks: number
       ageHours: number
       scannedAtMs: number
       dismissed: boolean

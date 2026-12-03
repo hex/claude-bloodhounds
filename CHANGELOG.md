@@ -4,6 +4,11 @@ Notable changes to claude-bloodhounds, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow
 `YYYY.M.BUILD`, and `BUILD` resets each month.
 
+## Unreleased
+
+### Changed
+- The row above the prompt also shows when the scan could not run one of its checks, such as the list of installed Homebrew packages, and says how many failed. Before, such a scan left the row hidden unless something else needed a look, so part of the report could be unknown with nothing above the prompt to say so. A suppressed failure, and a `brew vulns` run that skipped formulae from untrusted taps, leave it hidden.
+
 ## 2026.11.3
 
 The plugin itself is the same as 2026.11.2: this release adds a README banner and an end-to-end test, and splits the README.

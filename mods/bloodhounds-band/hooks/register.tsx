@@ -32,21 +32,22 @@ export const PANE_ID = 'bloodhounds'
 const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
-const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-3' })
+const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-4' })
 const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-5' })
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
 
 type ShownReport = Extract<NonNullable<Band>, { kind: 'report' }>
 
-// Quiet unless something needs a look: a stale scan, new findings, a new KEV entry that may match this Mac or an open
-// critical finding. /bloodhounds still shows the rest.
+// Quiet unless something needs a look: a stale scan, new findings, a new KEV entry that may match this Mac, an open
+// critical finding or a check the scan could not run. /bloodhounds still shows the rest.
 function needsLook(shown: ShownReport): boolean {
   return (
     shown.ageHours >= STALE_HOURS ||
     shown.newFindings > 0 ||
     shown.kevMatches > 0 ||
-    shown.open.some(item => item.severity === 'critical')
+    shown.open.some(item => item.severity === 'critical') ||
+    shown.failedChecks > 0
   )
 }
 
@@ -159,6 +160,9 @@ export const register: Register = on => {
               <Text weight={shown.kevMatches > 0 ? 'bold' : undefined} dimColor={shown.kevMatches === 0} italic>
                 {` · ${plural(shown.newKev, 'new KEV entry', 'new KEV entries')} (${plural(shown.kevMatches, 'possible match', 'possible matches')})`}
               </Text>
+            ) : null}
+            {shown.failedChecks > 0 ? (
+              <Text color={YELLOW}>{` · ${plural(shown.failedChecks, 'check', 'checks')} failed`}</Text>
             ) : null}
             {isStale ? null : <Text dimColor>{` · scanned ${shown.ageHours} h ago`}</Text>}
           </Text>
