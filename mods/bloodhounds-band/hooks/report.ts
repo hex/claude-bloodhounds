@@ -1,6 +1,6 @@
 // ABOUTME: Reads what the bloodhounds CLI writes: findings.json for the band's counts and brief --json for the pane.
 // ABOUTME: Each parser checks the shape it was given and throws naming the field that is wrong.
-import type { Action, Brief, Briefing, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
+import type { Action, Brief, Briefing, Coverage, FormulaRow, KevMatch, OpenCount, Ref, SettingsLink } from '../types'
 
 // The findings.json shape this version reads: store.SCHEMA in lib/bloodhounds/store.py.
 export const SCHEMA = 3
@@ -206,6 +206,11 @@ function briefing(value: unknown, path: string): Briefing {
   }
 }
 
+function coverage(value: unknown, path: string): Coverage {
+  const item = record(value, path)
+  return { title: text(item.title, `${path}.title`), fix: text(item.fix, `${path}.fix`) }
+}
+
 // Parses what bloodhounds brief --json printed into the pane's brief.
 export function parseBrief(raw: string): Brief {
   const doc = record(JSON.parse(raw), 'the brief')
@@ -233,10 +238,9 @@ export function parseBrief(raw: string): Brief {
     }),
     outdated: nullable(doc.outdated, 'outdated', text),
     newKev: { count: count(newKev, 'count', 'new_kev'), matches: list(newKev.matches, 'new_kev.matches', kevMatch) },
-    unknown: list(doc.unknown, 'unknown', (value, path) => {
-      const item = record(value, path)
-      return { title: text(item.title, `${path}.title`), fix: text(item.fix, `${path}.fix`) }
-    }),
+    unknown: list(doc.unknown, 'unknown', coverage),
+    // A brief with no partial key lists every coverage finding under unknown, so it has none here.
+    partial: doc.partial === undefined ? [] : list(doc.partial, 'partial', coverage),
     report: text(doc.report, 'report'),
     sources: list(doc.sources, 'sources', source),
   }

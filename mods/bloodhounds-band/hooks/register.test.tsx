@@ -68,6 +68,7 @@ const BRIEF = {
   new_kev: { count: 1, matches: [{ cve: 'CVE-2099-0501', url: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2099-0501',
     vendor: 'Examplesoft', product: 'examplelib', matched_on: ['formula:examplelib'] }] },
   unknown: [{ title: 'brew vulns did not check every formula', fix: 'Run brew vulns again.' }],
+  partial: [{ title: 'Checked apps but skipped some items', fix: 'Check those items yourself.' }],
   report: '~/data/report.md',
   sources: [
     { label: 'CISA KEV catalog', url: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog' },
@@ -597,6 +598,12 @@ function seen(drawn: Drawn, text: string): Seen | undefined {
   return drawn.texts.find(t => t.text === text)
 }
 
+// The texts from the Not checked heading to the Sources heading, rules left out.
+function coverageSections(drawn: Drawn): string[] {
+  const texts = drawn.texts.map(t => t.text).filter(text => !/^─*$/.test(text))
+  return texts.slice(texts.indexOf('Not checked'), texts.indexOf('Sources'))
+}
+
 test('the pane shows the brief: severities in colour, fixes under findings, formulae and ids linked to their sources', async ($, on) => {
   mock.clock(on, { now: SCANNED_MS + HOUR_MS })
   const { write } = world(on)
@@ -634,6 +641,11 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
     expect(seen(drawn, 'in examplelib · reviewed 2026-11-19')?.dimColor).toBe(true)
     expect(seen(drawn, 'possible match: app:Widget Viewer · reviewed 2026-11-18')?.dimColor).toBe(true)
     expect(seen(drawn, 'Full report: ~/data/report.md')?.text).toBeDefined()
+    expect(coverageSections(drawn)).toEqual([
+      'Not checked', 'brew vulns did not check every formula.', 'Run brew vulns again.',
+      'Checked with gaps', 'Checked apps but skipped some items.', 'Check those items yourself.',
+    ])
+    expect(seen(drawn, 'Checked with gaps')).toEqual({ text: 'Checked with gaps', color: 'error', weight: 'bold', dimColor: undefined })
     expect(drawn.links).toEqual([
       ['Apple security releases', APPLE],
       ['examplelib', 'https://formulae.brew.sh/formula/examplelib'],
@@ -761,6 +773,21 @@ test('brief output of another version, or with a link that is not https, is refu
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: zero_wire.briefings[0].url is "http://radar.cloudflare.com/zero-wire/widget-flaw", not an https link',
   ])
+})
+
+test('a brief without the partial key reads with nothing under Checked with gaps; a partial that is not a list is refused', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS })
+  const { state, write } = world(on)
+  const { partial: _, ...older } = BRIEF
+  state.brief = { ...state.brief, stdout: JSON.stringify(older) }
+  write(findings())
+  await start($)
+  expect(coverageSections(await paneNow($))).toEqual(['Not checked', 'brew vulns did not check every formula.', 'Run brew vulns again.'])
+
+  state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, partial: null }) }
+  write(findings())
+  await clock.advance(MINUTE_MS)
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial is null, not a list'])
 })
 
 test('Suppress on a finding or a formula hands it to the suppress skill; a fingerprint outside the safe characters gets no button', async ($, on) => {

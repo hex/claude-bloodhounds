@@ -60,7 +60,7 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    first, then by severity, then reachable from the network (a sharing service, a listener on any
    interface) before local-only. It groups `brew-vuln` findings by formula with each one's advisory
    count by severity, whether any is in KEV, its top EPSS and its upgrade, and lists new KEV entries,
-   the Zero Wire briefings that concern this Mac, what the scan did not check, and source links. It quotes no advisory text, and builds links only
+   the Zero Wire briefings that concern this Mac, what the scan did not check (Not checked), the checks that ran and skipped some items (Checked with gaps), and source links. It quotes no advisory text, and builds links only
    from ids it checked. EPSS is FIRST's Exploit Prediction Scoring System: the chance, from 0 to 1, of
    exploitation in the next 30 days. A formula's top EPSS is the score of its one highest CVE, never a
    chance for the formula: never add or combine scores.

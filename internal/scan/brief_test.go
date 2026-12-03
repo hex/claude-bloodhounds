@@ -176,8 +176,8 @@ func TestTheJSONIsThePaneInputWithTheHighestSingleCVEScore(t *testing.T) {
 		}
 	}
 	unknown := []any{map[string]any{"title": "brew vulns did not check every formula", "fix": uncheckedFix}}
-	if !reflect.DeepEqual(view["unknown"], unknown) {
-		t.Errorf("unknown = %v, want %v", view["unknown"], unknown)
+	if !reflect.DeepEqual(view["unknown"], unknown) || !reflect.DeepEqual(view["partial"], []any{}) {
+		t.Errorf("unknown, partial = %v, %v; want %v, []", view["unknown"], view["partial"], unknown)
 	}
 }
 

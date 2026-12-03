@@ -118,6 +118,18 @@ func newKEVLine(b Brief) string {
 		plural(len(matches), "possible match", "possible matches"), strings.Join(named, ", "))
 }
 
+// coverageLines is a section of coverage findings under heading, each its title and fix, or nothing when there are none.
+func coverageLines(heading string, items []Coverage) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	lines := []string{"### " + heading, ""}
+	for _, item := range items {
+		lines = append(lines, fmt.Sprintf("- %s %s", report.Cell(item.Title)+".", report.Cell(item.Fix)))
+	}
+	return append(lines, "")
+}
+
 // Markdown is the brief as Markdown, for Claude to show as it is.
 func Markdown(b Brief) string {
 	var open []string
@@ -173,13 +185,8 @@ func Markdown(b Brief) string {
 		}
 	}
 	lines = append(lines, "")
-	if len(b.Unknown) > 0 {
-		lines = append(lines, "### Not checked", "")
-		for _, u := range b.Unknown {
-			lines = append(lines, fmt.Sprintf("- %s %s", report.Cell(u.Title)+".", report.Cell(u.Fix)))
-		}
-		lines = append(lines, "")
-	}
+	lines = append(lines, coverageLines("Not checked", b.Unknown)...)
+	lines = append(lines, coverageLines("Checked with gaps", b.Partial)...)
 	var named []string
 	for _, source := range b.Sources {
 		named = append(named, link(source.Label, &source.URL))

@@ -46,7 +46,8 @@ type Brief struct {
 	Shared      []Shared       `json:"shared"`
 	Outdated    *string        `json:"outdated"`
 	NewKEV      NewKEV         `json:"new_kev"`
-	Unknown     []Unknown      `json:"unknown"`
+	Unknown     []Coverage     `json:"unknown"`
+	Partial     []Coverage     `json:"partial"`
 	Report      string         `json:"report"`
 	Sources     []Link         `json:"sources"`
 }
@@ -163,8 +164,9 @@ type KEVMatch struct {
 	MatchedOn []string `json:"matched_on"`
 }
 
-// Unknown is a coverage finding: something the scan could not check, in whole or in part.
-type Unknown struct {
+// Coverage is a coverage finding's title and fix: in Unknown, something the scan could not check; in Partial, a check
+// that ran and skipped some items.
+type Coverage struct {
 	Title string `json:"title"`
 	Fix   string `json:"fix"`
 }

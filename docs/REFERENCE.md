@@ -196,7 +196,7 @@ label and the buttons keep their width and the counts lose their end.
 The pane shows the brief beside the transcript: open counts as severity badges, a table of the
 findings to fix first with their fixes, a table of Homebrew formulae with their open advisories by
 severity, highest single-CVE EPSS score and upgrade, new KEV matches, the Zero Wire briefings that
-concern this Mac, what the scan could not check or skipped, and links to the National Vulnerability Database
+concern this Mac, what the scan could not check, the checks that ran and skipped some items, and links to the National Vulnerability Database
 (NVD), Homebrew, CISA, FIRST, OSV, Apple's security releases and Cloudflare Radar. Each section has a heading with a rule under it, and a thin rule separates the
 rows of a table. Details in
 the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to

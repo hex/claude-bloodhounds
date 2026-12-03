@@ -78,6 +78,9 @@ export type Briefing = {
   matchedOn: readonly string[]
 }
 
+// A coverage finding of the brief: its title and its fix.
+export type Coverage = { title: string; fix: string }
+
 // What bloodhounds brief --json says, less the age, which the poll moves on each minute.
 export type Brief = {
   open: readonly OpenCount[]
@@ -91,7 +94,9 @@ export type Brief = {
   shared: readonly { formulae: readonly string[]; cves: readonly Ref[] }[]
   outdated: string | null
   newKev: { count: number; matches: readonly KevMatch[] }
-  unknown: readonly { title: string; fix: string }[]
+  // What the scan could not check; partial, the checks that ran and skipped some items.
+  unknown: readonly Coverage[]
+  partial: readonly Coverage[]
   report: string
   sources: readonly Ref[]
 }

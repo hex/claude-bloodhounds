@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"claude-bloodhounds/internal/analyze"
@@ -187,7 +188,7 @@ func Of(doc analyze.Doc, now time.Time, home string) Brief {
 	slices.SortStableFunc(open, analyze.RankOrder)
 	var actionable, advisories []analyze.Finding
 	var outdated *string
-	unknown := []Unknown{}
+	unknown, partial := []Coverage{}, []Coverage{}
 	for _, item := range open {
 		switch item.Kind {
 		case "brew-vuln":
@@ -198,7 +199,11 @@ func Of(doc analyze.Doc, now time.Time, home string) Brief {
 				outdated = &title
 			}
 		case "coverage":
-			unknown = append(unknown, Unknown{item.Title, item.Fix})
+			if strings.HasPrefix(item.Fingerprint, analyze.PartialCoverage) {
+				partial = append(partial, Coverage{item.Title, item.Fix})
+			} else {
+				unknown = append(unknown, Coverage{item.Title, item.Fix})
+			}
 		default:
 			actionable = append(actionable, item)
 		}
@@ -258,6 +263,7 @@ func Of(doc analyze.Doc, now time.Time, home string) Brief {
 		Outdated:    outdated,
 		NewKEV:      NewKEV{Count: len(doc.NewKEV), Matches: matches},
 		Unknown:     unknown,
+		Partial:     partial,
 		Report:      store.HomeRelative(doc.ReportPath, home),
 		Sources:     sources,
 	}

@@ -150,6 +150,9 @@ func listenerFindings(snap snapshot.Snapshot) []Finding {
 	return found
 }
 
+// PartialCoverage starts the fingerprint of a check that ran and skipped some items: coverage:partial:<collector>.
+const PartialCoverage = "coverage:partial:"
+
 // coverageFindings gives one finding per collector with an error, in the order of the collectors' names, with its
 // messages joined, and one when the KEV catalog is unavailable. A collector whose every error is partial filled its
 // section and only skipped some items, so it gets coverage:partial; any other error means the check failed, and it gets
@@ -166,7 +169,7 @@ func coverageFindings(snap snapshot.Snapshot, kev feeds.Status) []Finding {
 	var found []Finding
 	for _, collector := range slices.Sorted(maps.Keys(messages)) {
 		if !failed[collector] {
-			found = append(found, newFinding("coverage:partial:"+collector, "coverage", "coverage", "info",
+			found = append(found, newFinding(PartialCoverage+collector, "coverage", "coverage", "info",
 				"Checked "+collector+" but skipped some items", strings.Join(messages[collector], " "),
 				"report.md says under Coverage what the scan skipped or read in part as unknown. Check those items "+
 					"yourself; the rest of this part of the report is checked."))

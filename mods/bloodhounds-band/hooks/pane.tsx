@@ -2,7 +2,7 @@
 // ABOUTME: badges, ids linked to their sources. Every colour is a Claude Code theme key, so it follows the light and dark themes.
 import type { Elements, RenderChildren } from 'claude-code'
 
-import type { Action, Brief, Briefing, FormulaRow, PaneView, Ref } from '../types'
+import type { Action, Brief, Briefing, Coverage, FormulaRow, PaneView, Ref } from '../types'
 import { ACTION, ON_FILL, RED, RULE, YELLOW, severityBadge, severityStyle } from './look'
 import { SEVERITIES, STALE_HOURS } from './report'
 
@@ -63,7 +63,8 @@ export function drawPane(ui: Ui, surface: string, view: PaneView, run: Run, body
       {homebrew(ui, surface, view.brief, columns, run)}
       {newKev(ui, view.brief, columns)}
       {zeroWire(ui, view.brief, columns)}
-      {notChecked(ui, view.brief, columns)}
+      {coverage(ui, 'Not checked', view.brief.unknown, columns)}
+      {coverage(ui, 'Checked with gaps', view.brief.partial, columns)}
       {sources(ui, view.brief, columns)}
     </Box>
   )
@@ -373,13 +374,14 @@ function zeroWire(ui: Ui, brief: Brief, columns: number) {
   )
 }
 
-function notChecked(ui: Ui, brief: Brief, columns: number) {
+// A section of coverage findings under title, each its title and fix, or nothing when there are none.
+function coverage(ui: Ui, title: string, items: readonly Coverage[], columns: number) {
   const { Box, Text } = ui
-  if (brief.unknown.length === 0) return null
+  if (items.length === 0) return null
   return (
     <Box flexDirection="column">
-      {heading(ui, 'Not checked', columns)}
-      {brief.unknown.map((item, index) => (
+      {heading(ui, title, columns)}
+      {items.map((item, index) => (
         <Box flexDirection="column">
           {index === 0 ? null : rule(ui, columns)}
           <Text weight="bold">{`${item.title}.`}</Text>
