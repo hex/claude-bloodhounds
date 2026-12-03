@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,3 +285,106 @@ func TestAnAffectedFindingResolvesOnceOSVSaysFixedAndCanBeSuppressed(t *testing.
 }
 
 func ptrTo(text string) *string { return &text }
+
+func TestTheReportAndTheBriefSayEachChecksVerdict(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+
+	doc := c.scan(now)
+
+	report := c.read("report.md")
+	section := "## Zero Wire briefings\n\n" +
+		"Cloudflare Radar's briefings that share a CVE id with a finding, or whose tags name an app or formula here. " +
+		"Each formula they name is checked against OSV's Bitnami version ranges for each of their CVE ids, and an affected " +
+		"one is a finding. A possible match (an app, a cask, or a formula with no CVE id to check) is not a finding until " +
+		"the versions are checked. Titles are quoted from Cloudflare Radar.\n\n" +
+		"```text\n" +
+		"https://radar.cloudflare.com/zero-wire/ruby2shell\nreviewed: 2026-11-19\nfindings: none\npossible match: none\n" +
+		"check: fixed here: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-132825)\ntitle: ruby2shell\n\n" +
+		"https://radar.cloudflare.com/zero-wire/node2shell\nreviewed: 2026-11-19\nfindings: " + nodeFingerprint + "\n" +
+		"possible match: none\n" +
+		"check: could not verify brotli (CVE-2026-140001): OSV has no Bitnami record of this formula for the CVE\n" +
+		"check: affected: node 26.12.0 is below 26.12.1 (CVE-2026-140001)\ntitle: node2shell\n\n" +
+		"https://radar.cloudflare.com/zero-wire/java4shell\nreviewed: 2026-11-19\nfindings: none\npossible match: none\n" +
+		"check: could not verify openjdk@21 (CVE-2026-114938): the installed version is on the patch line of a Bitnami " +
+		"build, which may hold the fix or not\ntitle: java4shell\n\n" +
+		"https://radar.cloudflare.com/zero-wire/lua-flaw\nreviewed: 2026-11-19\nfindings: none\npossible match: none\n" +
+		"check: could not verify lua (CVE-2026-150001): the installed version is unknown or not a plain dotted version\n" +
+		"title: Lua flaw\n\n" +
+		"https://radar.cloudflare.com/zero-wire/temurin-flaw\nreviewed: 2026-11-19\nfindings: none\n" +
+		"possible match: formula:temurin\ntitle: Temurin flaw\n" +
+		"```\n"
+	start := strings.Index(report, "## Zero Wire briefings")
+	if start < 0 || report[start:] != section {
+		t.Errorf("report's Zero Wire section = %q, want %q", report[max(start, 0):], section)
+	}
+	if line := "- OSV: fresh.\n"; !strings.Contains(report, line) {
+		t.Errorf("report lacks %q:\n%s", line, report)
+	}
+
+	markdown := c.markdown(doc, 0)
+	want := "### Zero Wire\n\n" +
+		"- [ruby2shell](https://radar.cloudflare.com/zero-wire/ruby2shell): fixed here: ruby 4.0.10 is at or past 4.0.10 " +
+		"([CVE-2026-132825](https://nvd.nist.gov/vuln/detail/CVE-2026-132825)).\n" +
+		"- [node2shell](https://radar.cloudflare.com/zero-wire/node2shell): " +
+		"[CVE-2026-140001](https://nvd.nist.gov/vuln/detail/CVE-2026-140001) in node; could not verify brotli " +
+		"([CVE-2026-140001](https://nvd.nist.gov/vuln/detail/CVE-2026-140001)): OSV has no Bitnami record of this formula for the CVE; " +
+		"affected: node 26.12.0 is below 26.12.1 ([CVE-2026-140001](https://nvd.nist.gov/vuln/detail/CVE-2026-140001)).\n" +
+		"- [java4shell](https://radar.cloudflare.com/zero-wire/java4shell): could not verify openjdk@21 " +
+		"([CVE-2026-114938](https://nvd.nist.gov/vuln/detail/CVE-2026-114938)): the installed version is on the patch line of a Bitnami build, " +
+		"which may hold the fix or not.\n" +
+		"- [lua-flaw](https://radar.cloudflare.com/zero-wire/lua-flaw): could not verify lua " +
+		"([CVE-2026-150001](https://nvd.nist.gov/vuln/detail/CVE-2026-150001)): the installed version is unknown or not a plain dotted version.\n" +
+		"- [temurin-flaw](https://radar.cloudflare.com/zero-wire/temurin-flaw): possible match (matched on formula:temurin).\n\n"
+	begin, end := strings.Index(markdown, "### Zero Wire"), strings.Index(markdown, "### Sources")
+	if begin < 0 || end < begin || markdown[begin:end] != want {
+		t.Errorf("brief's Zero Wire section =\n%s\nwant\n%s", markdown[max(begin, 0):max(end, 0)], want)
+	}
+
+	view := c.view(doc, 0)
+	node := view["zero_wire"].(map[string]any)["briefings"].([]any)[1].(map[string]any)
+	cve := map[string]any{"cve": "CVE-2026-140001", "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-140001"}
+	wantChecks := []any{
+		map[string]any{"formula": "brotli", "installed": "1.2.0", "cve": cve, "verdict": "unverified", "fixed_in": nil,
+			"reason": "no-bitnami-record", "reason_label": "OSV has no Bitnami record of this formula for the CVE"},
+		map[string]any{"formula": "node", "installed": "26.12.0", "cve": cve, "verdict": "affected", "fixed_in": "26.12.1",
+			"reason": nil, "reason_label": nil},
+	}
+	if !reflect.DeepEqual(node["checks"], wantChecks) || !reflect.DeepEqual(node["possible_match"], []any{}) {
+		t.Errorf("node2shell checks = %v, possible match %v; want %v, []", node["checks"], node["possible_match"], wantChecks)
+	}
+}
+
+func TestTheReportSaysHowOSVStood(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.scan(now)
+	lines := []string{"- OSV: fresh.\n"}
+
+	c.scanWith(now.Add(21*time.Hour), c.down("osv"))
+	lines = append(lines, "- OSV: stale. A lookup failed; using records cached 21.0 h ago.\n",
+		"- The failed fetches, with their errors:\n\n```text\nOSV: could not fetch "+
+			"https://down.example/unreachable/CVE-2026-132825: connection refused\n```\n")
+	stale := c.read("report.md")
+	if err := os.Remove(filepath.Join(c.data, "osv.json")); err != nil {
+		t.Fatal(err)
+	}
+	c.scanWith(now.Add(22*time.Hour), c.down("osv"))
+	unavailable := c.read("report.md")
+	c.mac.Respond("brew", "list --formula --versions", fakemac.Response{Out: "lua\n"})
+	c.scan(now.Add(23 * time.Hour))
+	notNeeded := c.read("report.md")
+
+	for _, line := range lines[1:] {
+		if !strings.Contains(stale, line) {
+			t.Errorf("the stale report lacks %q:\n%s", line, stale)
+		}
+	}
+	if line := "- OSV: unavailable for some checks. A lookup failed with no cached record, so those checks are " +
+		"unverified.\n"; !strings.Contains(unavailable, line) {
+		t.Errorf("the unavailable report lacks %q:\n%s", line, unavailable)
+	}
+	if line := "- OSV: not needed; no Zero Wire briefing names a formula installed here at one plain version.\n"; !strings.Contains(notNeeded, line) {
+		t.Errorf("the not-needed report lacks %q:\n%s", line, notNeeded)
+	}
+}

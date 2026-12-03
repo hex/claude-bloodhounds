@@ -167,9 +167,19 @@ func briefingRow(briefing analyze.Briefing, byFingerprint map[string]analyze.Fin
 	for _, cve := range found {
 		foundCVEs = append(foundCVEs, CVELink{cve, CVEURL(cve)})
 	}
+	checks := []CheckRow{}
+	for _, check := range briefing.Checks {
+		row := CheckRow{Formula: check.Formula, Installed: check.Installed, CVE: CVELink{check.CVE, CVEURL(check.CVE)},
+			Verdict: check.Verdict, FixedIn: check.FixedIn, Reason: check.Reason}
+		if check.Reason != nil {
+			label := analyze.ReasonLabel(*check.Reason)
+			row.ReasonLabel = &label
+		}
+		checks = append(checks, row)
+	}
 	return BriefingRow{Slug: briefing.Slug, Title: briefing.Title, URL: feeds.ZeroWirePage + briefing.Slug,
 		LastReviewed: briefing.LastReviewed, FoundCVEs: foundCVEs, Formulae: orEmpty(formulae),
-		MatchedOn: briefing.MatchedOn}
+		MatchedOn: briefing.MatchedOn, Checks: checks, PossibleMatch: briefing.Unchecked()}
 }
 
 // Of is the brief of a scan's findings at now, the report path written with home as ~. doc must have passed Load's

@@ -26,8 +26,20 @@ const APPLE = 'https://support.apple.com/en-us/100100'
 
 // bloodhounds brief --json output shaped as lib/bloodhounds/brief.py prints it: Remote Login on, a pending macOS update,
 // the firewall off, examplelib upgradable, otherlib in KEV with no newer version, one CVE in both, one possible KEV match,
-// and two Zero Wire briefings: one sharing a CVE with examplelib, one a possible match.
+// and three Zero Wire briefings: one sharing a CVE with examplelib, one a possible match, and one whose tags name node
+// and brotli, checked against OSV's Bitnami ranges.
 const ZERO_WIRE = 'https://radar.cloudflare.com/zero-wire/'
+// A Zero Wire briefing whose tags name brotli and node, each checked against its CVE id in OSV's Bitnami ranges.
+const NODE2SHELL = {
+  slug: 'node2shell', title: 'node2shell', url: ZERO_WIRE + 'node2shell', last_reviewed: '2026-11-17',
+  found_cves: [], formulae: [], matched_on: ['formula:brotli', 'formula:node'], possible_match: [], checks: [
+    { formula: 'brotli', installed: '1.2.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
+      verdict: 'unverified', fixed_in: null, reason: 'no-bitnami-record',
+      reason_label: 'OSV has no Bitnami record of this formula for the CVE' },
+    { formula: 'node', installed: '26.12.0', cve: { cve: 'CVE-2099-0601', url: NVD + 'CVE-2099-0601' },
+      verdict: 'affected', fixed_in: '26.12.1', reason: null, reason_label: null },
+  ],
+}
 const BRIEF = {
   version: 2,
   generated_at: '2026-11-25T11:00:00Z',
@@ -38,9 +50,11 @@ const BRIEF = {
   epss: 'fresh',
   zero_wire: { status: 'fresh', briefings: [
     { slug: 'examplelib-flaw', title: 'Examplelib flaw', url: ZERO_WIRE + 'examplelib-flaw', last_reviewed: '2026-11-19',
-      found_cves: [{ cve: 'CVE-2099-0504', url: NVD + 'CVE-2099-0504' }], formulae: ['examplelib'], matched_on: [] },
+      found_cves: [{ cve: 'CVE-2099-0504', url: NVD + 'CVE-2099-0504' }], formulae: ['examplelib'], matched_on: [],
+      checks: [], possible_match: [] },
     { slug: 'widget-flaw', title: 'Widget flaw', url: ZERO_WIRE + 'widget-flaw', last_reviewed: '2026-11-18',
-      found_cves: [], formulae: [], matched_on: ['app:Widget Viewer'] },
+      found_cves: [], formulae: [], matched_on: ['app:Widget Viewer'], checks: [], possible_match: ['app:Widget Viewer'] },
+    NODE2SHELL,
   ] },
   actions: [
     { fingerprint: 'sharing:remote_login', severity: 'high', title: 'Remote Login (ssh) is on',
@@ -631,6 +645,10 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
     expect(seen(drawn, 'Zero Wire')).toEqual({ text: 'Zero Wire', color: 'error', weight: 'bold', dimColor: undefined })
     expect(seen(drawn, 'in examplelib · reviewed 2026-11-19')?.dimColor).toBe(true)
     expect(seen(drawn, 'possible match: app:Widget Viewer · reviewed 2026-11-18')?.dimColor).toBe(true)
+    expect(seen(drawn, 'reviewed 2026-11-17')?.dimColor).toBe(true)
+    expect(seen(drawn, 'could not verify brotli: OSV has no Bitnami record of this formula for the CVE')?.dimColor).toBe(true)
+    expect(seen(drawn, 'affected: node 26.12.0 is below 26.12.1')).toEqual({ text: 'affected: node 26.12.0 is below 26.12.1',
+      color: 'error', weight: undefined, dimColor: undefined })
     expect(seen(drawn, 'Full report: ~/data/report.md')?.text).toBeDefined()
     expect(drawn.links).toEqual([
       ['Apple security releases', APPLE],
@@ -644,6 +662,9 @@ test('the pane shows the brief: severities in colour, fixes under findings, form
       ['Examplelib flaw', ZERO_WIRE + 'examplelib-flaw'],
       ['CVE-2099-0504', NVD + 'CVE-2099-0504'],
       ['Widget flaw', ZERO_WIRE + 'widget-flaw'],
+      ['node2shell', ZERO_WIRE + 'node2shell'],
+      ['CVE-2099-0601', NVD + 'CVE-2099-0601'],
+      ['CVE-2099-0601', NVD + 'CVE-2099-0601'],
       ['CISA KEV catalog', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog'],
       ['FIRST EPSS', 'https://www.first.org/epss/'],
       ['OSV', 'https://osv.dev'],
@@ -759,6 +780,17 @@ test('brief output of another version, or with a link that is not https, is refu
   expect((await paneNow($)).texts.map(t => t.text)).toEqual([
     'bloodhounds brief --json failed: zero_wire.briefings[0].url is "http://radar.cloudflare.com/zero-wire/widget-flaw", not an https link',
   ])
+
+  for (const [change, error] of [
+    [{ verdict: 'safe' }, 'zero_wire.briefings[0].checks[1].verdict is "safe", not a verdict'],
+    [{ reason_label: 'busy' }, 'zero_wire.briefings[0].checks[1].reason_label is "busy" for the verdict affected'],
+  ] as const) {
+    const checks = [NODE2SHELL.checks[0], { ...NODE2SHELL.checks[1], ...change }]
+    state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, zero_wire: { status: 'fresh', briefings: [{ ...NODE2SHELL, checks }] } }) }
+    write(findings())
+    await clock.advance(MINUTE_MS)
+    expect((await paneNow($)).texts.map(t => t.text)).toEqual([`bloodhounds brief --json failed: ${error}`])
+  }
 })
 
 test('Suppress on a finding or a formula hands it to the suppress skill; a fingerprint outside the safe characters gets no button', async ($, on) => {

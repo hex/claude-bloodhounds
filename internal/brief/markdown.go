@@ -99,6 +99,12 @@ func homebrewLines(b Brief) []string {
 	return append(lines, "")
 }
 
+// checkLine is a check's verdict in words, its CVE id written as cve.
+func checkLine(row CheckRow, cve string) string {
+	return analyze.CheckLine(analyze.Check{Formula: row.Formula, Installed: row.Installed, CVE: row.CVE.CVE,
+		Verdict: row.Verdict, FixedIn: row.FixedIn, Reason: row.Reason}, cve)
+}
+
 func newKEVLine(b Brief) string {
 	matches := b.NewKEV.Matches
 	switch {
@@ -160,17 +166,23 @@ func Markdown(b Brief) string {
 		lines = append(lines, "No briefing concerns this Mac.")
 	}
 	for _, row := range briefings {
+		var parts []string
 		if len(row.FoundCVEs) > 0 {
 			var found []string
 			for _, c := range row.FoundCVEs {
 				found = append(found, link(c.CVE, c.URL))
 			}
-			lines = append(lines, fmt.Sprintf("- %s: %s in %s.", link(row.Slug, &row.URL), strings.Join(found, ", "),
+			parts = append(parts, fmt.Sprintf("%s in %s", strings.Join(found, ", "),
 				report.Cell(strings.Join(row.Formulae, " and "))))
-		} else {
-			lines = append(lines, fmt.Sprintf("- %s: possible match (matched on %s).", link(row.Slug, &row.URL),
-				report.Cell(strings.Join(row.MatchedOn, ", "))))
 		}
+		for _, check := range row.Checks {
+			parts = append(parts, report.Cell(checkLine(check, link(check.CVE.CVE, check.CVE.URL))))
+		}
+		if len(row.PossibleMatch) > 0 {
+			parts = append(parts, fmt.Sprintf("possible match (matched on %s)",
+				report.Cell(strings.Join(row.PossibleMatch, ", "))))
+		}
+		lines = append(lines, fmt.Sprintf("- %s: %s.", link(row.Slug, &row.URL), strings.Join(parts, "; ")))
 	}
 	lines = append(lines, "")
 	if len(b.Unknown) > 0 {

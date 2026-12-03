@@ -273,15 +273,18 @@ func TestBriefingsJoinFindingsByCVEAndFlagAppsAndFormulaeTheirTagsName(t *testin
 	}
 	section := "## Zero Wire briefings\n\n" +
 		"Cloudflare Radar's briefings that share a CVE id with a finding, or whose tags name an app or formula here. " +
-		"A possible match is not a finding until the versions are checked. " +
-		"Titles are quoted from Cloudflare Radar.\n\n" +
+		"Each formula they name is checked against OSV's Bitnami version ranges for each of their CVE ids, and an affected " +
+		"one is a finding. A possible match (an app, a cask, or a formula with no CVE id to check) is not a finding until " +
+		"the versions are checked. Titles are quoted from Cloudflare Radar.\n\n" +
 		"```text\n" +
 		"https://radar.cloudflare.com/zero-wire/examplelib-flaw\nreviewed: 2026-11-19\n" +
 		"findings: brew-vuln:examplelib:CVE-2099-0711\npossible match: none\ntitle: Examplelib flaw\n\n" +
 		"https://radar.cloudflare.com/zero-wire/widget-flaw\nreviewed: 2026-11-19\n" +
 		"findings: none\npossible match: app:Widget Viewer\ntitle: Widget flaw\n\n" +
 		"https://radar.cloudflare.com/zero-wire/php-flaw\nreviewed: 2026-11-19\n" +
-		"findings: none\npossible match: formula:php\ntitle: PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712\n" +
+		"findings: none\npossible match: none\n" +
+		"check: could not verify php (CVE-2099-0798): the installed version is unknown or not a plain dotted version\n" +
+		"title: PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712\n" +
 		"```\n"
 	start := strings.Index(report, "## Zero Wire briefings")
 	if start < 0 || report[start:] != section {

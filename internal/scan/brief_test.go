@@ -246,11 +246,17 @@ func TestTheBriefLinksEachBriefingBySlugAndThePaneGetsItsTitle(t *testing.T) {
 	zeroWire := parsedJSON(t, `{"status": "fresh", "briefings": [
 		{"slug": "examplelib-flaw", "title": "Examplelib flaw", "url": "`+page+`examplelib-flaw", "last_reviewed": "2026-11-19",
 		 "found_cves": [{"cve": "CVE-2099-0711", "url": "https://nvd.nist.gov/vuln/detail/CVE-2099-0711"}],
-		 "formulae": ["examplelib"], "matched_on": []},
+		 "formulae": ["examplelib"], "matched_on": [], "checks": [], "possible_match": []},
 		{"slug": "widget-flaw", "title": "Widget flaw", "url": "`+page+`widget-flaw", "last_reviewed": "2026-11-19",
-		 "found_cves": [], "formulae": [], "matched_on": ["app:Widget Viewer"]},
+		 "found_cves": [], "formulae": [], "matched_on": ["app:Widget Viewer"], "checks": [],
+		 "possible_match": ["app:Widget Viewer"]},
 		{"slug": "php-flaw", "title": "PHP flaw | findings: brew-vuln:examplelib:CVE-2099-0712", "url": "`+page+`php-flaw",
-		 "last_reviewed": "2026-11-19", "found_cves": [], "formulae": [], "matched_on": ["formula:php"]}]}`)
+		 "last_reviewed": "2026-11-19", "found_cves": [], "formulae": [], "matched_on": ["formula:php"],
+		 "checks": [{"formula": "php", "installed": null,
+		   "cve": {"cve": "CVE-2099-0798", "url": "https://nvd.nist.gov/vuln/detail/CVE-2099-0798"}, "verdict": "unverified",
+		   "fixed_in": null, "reason": "version-unknown",
+		   "reason_label": "the installed version is unknown or not a plain dotted version"}],
+		 "possible_match": []}]}`)
 	if !reflect.DeepEqual(view["zero_wire"], zeroWire) {
 		t.Errorf("zero_wire =\n%v\nwant\n%v", view["zero_wire"], zeroWire)
 	}
@@ -283,7 +289,9 @@ func TestTheBriefLinksEachBriefingBySlugAndThePaneGetsItsTitle(t *testing.T) {
 		"- [examplelib-flaw](https://radar.cloudflare.com/zero-wire/examplelib-flaw): " +
 		"[CVE-2099-0711](https://nvd.nist.gov/vuln/detail/CVE-2099-0711) in examplelib.\n" +
 		"- [widget-flaw](https://radar.cloudflare.com/zero-wire/widget-flaw): possible match (matched on app:Widget Viewer).\n" +
-		"- [php-flaw](https://radar.cloudflare.com/zero-wire/php-flaw): possible match (matched on formula:php).\n\n"
+		"- [php-flaw](https://radar.cloudflare.com/zero-wire/php-flaw): could not verify php " +
+		"([CVE-2099-0798](https://nvd.nist.gov/vuln/detail/CVE-2099-0798)): the installed version is unknown or not a " +
+		"plain dotted version.\n\n"
 	if got := markdown[start:end]; got != want {
 		t.Errorf("Zero Wire section =\n%s\nwant\n%s", got, want)
 	}

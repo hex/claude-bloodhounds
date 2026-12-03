@@ -68,14 +68,28 @@ export type FormulaRow = {
 // A KEV entry added since the last scan whose vendor or product shares a word with an app or formula here.
 export type KevMatch = { cve: Ref; vendor: string; product: string; matchedOn: readonly string[] }
 
-// A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or,
-// with neither, one of its tags names what matchedOn lists. The title links to its page.
+// A formula a briefing's tags name, checked against OSV's Bitnami ranges for one of the briefing's CVE ids: fixed, affected,
+// or unverified for the reason reasonLabel words.
+export type Check = {
+  formula: string
+  installed: string | null
+  cve: Ref
+  verdict: 'fixed' | 'affected' | 'unverified'
+  fixedIn: string | null
+  reasonLabel: string | null
+}
+
+// A Cloudflare Radar Zero Wire briefing that concerns this Mac: it shares foundCves with the formulae's findings, or one
+// of its tags names what matchedOn lists. checks are its formulae checked against its CVE ids; possibleMatch is what its
+// tags name that no check covers. The title links to its page.
 export type Briefing = {
   briefing: Ref
   lastReviewed: string
   foundCves: readonly Ref[]
   formulae: readonly string[]
   matchedOn: readonly string[]
+  checks: readonly Check[]
+  possibleMatch: readonly string[]
 }
 
 // What bloodhounds brief --json says, less the age, which the poll moves on each minute.

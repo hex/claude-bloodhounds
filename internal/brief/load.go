@@ -74,6 +74,17 @@ func check(path string, fields map[string]any, doc analyze.Doc) error {
 		for _, key := range []string{"slug", "title", "last_reviewed", "findings", "cves", "matched_on"} {
 			need("zero_wire", "briefings", i, key)
 		}
+		for j, check := range b.Checks {
+			for _, key := range []string{"formula", "cve", "verdict"} {
+				need("zero_wire", "briefings", i, "checks", j, key)
+			}
+			if !slices.Contains(analyze.Verdicts, check.Verdict) {
+				refuse("holds a check of the Zero Wire briefing %s with the verdict %q, which no scan writes", b.Slug, check.Verdict)
+			}
+			if check.Verdict == "unverified" && (check.Reason == nil || !analyze.IsReason(*check.Reason)) {
+				refuse("holds an unverified check of the Zero Wire briefing %s with no reason a scan writes", b.Slug)
+			}
+		}
 		slugs[b.Slug] = true
 	}
 	fingerprints := map[string]bool{}

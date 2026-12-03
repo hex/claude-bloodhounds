@@ -72,6 +72,17 @@ type Briefing struct {
 	Checks       []Check  `json:"checks"`
 }
 
+// Unchecked are the apps and formulae the briefing's tags name that no check covers: a possible match.
+func (b Briefing) Unchecked() []string {
+	unchecked := []string{}
+	for _, hit := range b.MatchedOn {
+		if !slices.ContainsFunc(b.Checks, func(c Check) bool { return hit == "formula:"+c.Formula }) {
+			unchecked = append(unchecked, hit)
+		}
+	}
+	return unchecked
+}
+
 // OSVState is how the OSV lookups of the checks stood for this scan: fresh, stale when a cached record stood in for a
 // failed fetch (FetchedAt is the oldest such record's), unavailable when a lookup had no answer, or not-needed. Status
 // is empty in a findings.json written before checks were made.

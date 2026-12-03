@@ -62,6 +62,36 @@ type Check struct {
 	Reason    *string `json:"reason"`
 }
 
+// CheckLine says a check's verdict in words, cve standing for its CVE id as the caller writes it (a link or the id):
+// "fixed here: ruby 4.0.10 is at or past 4.0.10 (CVE-2026-1)", "affected: node 26.12.0 is below 26.12.1 (...)" or
+// "could not verify brotli (...): <the reason's label>".
+func CheckLine(check Check, cve string) string {
+	formula := check.Formula
+	if check.Installed != nil {
+		formula += " " + *check.Installed
+	}
+	switch {
+	case check.Verdict == verdictFixed && check.FixedIn != nil:
+		return fmt.Sprintf("fixed here: %s is at or past %s (%s)", formula, *check.FixedIn, cve)
+	case check.Verdict == verdictFixed:
+		return fmt.Sprintf("fixed here: %s is outside every Bitnami affected range (%s)", formula, cve)
+	case check.Verdict == verdictAffected && check.FixedIn != nil:
+		return fmt.Sprintf("affected: %s is below %s (%s)", formula, *check.FixedIn, cve)
+	case check.Verdict == verdictAffected:
+		return fmt.Sprintf("affected: %s (%s)", formula, cve)
+	case check.Verdict == verdictUnverified:
+		return fmt.Sprintf("could not verify %s (%s): %s", check.Formula, cve, ReasonLabel(*check.Reason))
+	}
+	panic("unknown check verdict " + check.Verdict)
+}
+
+// Verdicts are the verdicts a check gives, and IsReason tells whether a key is one a check gives as its reason.
+var Verdicts = []string{verdictFixed, verdictAffected, verdictUnverified}
+
+func IsReason(key string) bool {
+	return slices.ContainsFunc(ReasonLabels, func(label struct{ Key, Label string }) bool { return label.Key == key })
+}
+
 // bitnamiNames are the Bitnami package names of formulae Bitnami spells differently, beside the formula's own name.
 var bitnamiNames = map[string][]string{"openjdk": {"java", "jre"}}
 
