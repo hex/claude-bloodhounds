@@ -33,7 +33,7 @@ const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
 const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-5' })
-const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-5' })
+const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-6' })
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
 
