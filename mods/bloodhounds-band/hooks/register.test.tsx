@@ -775,14 +775,14 @@ test('brief output of another version, or with a link that is not https, is refu
   ])
 })
 
-test('a brief without the partial key reads with nothing under Checked with gaps; a partial that is not a list is refused', async ($, on) => {
+test('a brief whose partial is missing or not a list is refused', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS })
   const { state, write } = world(on)
-  const { partial: _, ...older } = BRIEF
-  state.brief = { ...state.brief, stdout: JSON.stringify(older) }
+  const { partial: _, ...missing } = BRIEF
+  state.brief = { ...state.brief, stdout: JSON.stringify(missing) }
   write(findings())
   await start($)
-  expect(coverageSections(await paneNow($))).toEqual(['Not checked', 'brew vulns did not check every formula.', 'Run brew vulns again.'])
+  expect((await paneNow($)).texts.map(t => t.text)).toEqual(['bloodhounds brief --json failed: partial is undefined, not a list'])
 
   state.brief = { ...state.brief, stdout: JSON.stringify({ ...BRIEF, partial: null }) }
   write(findings())

@@ -239,8 +239,7 @@ export function parseBrief(raw: string): Brief {
     outdated: nullable(doc.outdated, 'outdated', text),
     newKev: { count: count(newKev, 'count', 'new_kev'), matches: list(newKev.matches, 'new_kev.matches', kevMatch) },
     unknown: list(doc.unknown, 'unknown', coverage),
-    // A brief with no partial key lists every coverage finding under unknown, so it has none here.
-    partial: doc.partial === undefined ? [] : list(doc.partial, 'partial', coverage),
+    partial: list(doc.partial, 'partial', coverage),
     report: text(doc.report, 'report'),
     sources: list(doc.sources, 'sources', source),
   }
