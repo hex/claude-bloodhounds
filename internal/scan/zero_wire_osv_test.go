@@ -187,6 +187,53 @@ func TestAnOpenBrewVulnsAdvisoryMakesTheCheckAffectedWithoutASecondFinding(t *te
 	}
 }
 
+// A zero-wire finding carried beside brew vulns' advisory for the same formula and CVE never promises more of the upgrade
+// than the advisory does. brew vulns and brew outdated name a formula from a tap in full, and brew list by its short name.
+func TestACarriedFindingBesideAnAdvisoryPromisesNoMoreOfTheUpgradeThanTheAdvisory(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"node", "example/tap/node"} {
+		cases := []struct {
+			name    string
+			report  fakemac.VulnsReport
+			upgrade string
+			label   string
+		}{
+			{"found in Homebrew's version", fakemac.VulnsReport{Findings: []map[string]any{fakemac.Formula(name, "26.12.0",
+				fakemac.Vuln("CVE-2026-140001", "HIGH", "26.12.1"))}, OutdatedWithoutSBOM: []string{name}},
+				"short-of-fix", "not fixed by the upgrade"},
+			{"found in the installed version, fixed past the upgrade", fakemac.VulnsReport{Findings: []map[string]any{
+				fakemac.Formula(name, "26.12.0", fakemac.Vuln("CVE-2026-140001", "HIGH", "26.12.2"))}},
+				"short-of-fix", "not fixed by the upgrade"},
+			{"found in the installed version, with no fixed version", fakemac.VulnsReport{Findings: []map[string]any{
+				fakemac.Formula(name, "26.12.0", fakemac.Vuln("CVE-2026-140001", "HIGH"))}},
+				"fix-unverified", "fix unverified"},
+		}
+		for _, step := range cases {
+			c := newOSVCase(t)
+			c.mac.Respond("brew", "outdated --json=v2 --greedy", fakemac.Response{Out: `{"formulae": [{"name": "` + name +
+				`", "installed_versions": ["26.12.0"], "current_version": "26.12.1", "pinned": false}], "casks": []}`})
+			first := c.finding(c.scan(now), nodeFingerprint)
+			if want := "brew upgrade " + name + " (26.12.0 to 26.12.1): fixed by the upgrade"; first.Fix != want {
+				t.Fatalf("%s, %s: first scan's fix = %q, want %q", name, step.name, first.Fix, want)
+			}
+			c.mac.BrewVulns(step.report)
+
+			doc := c.scan(now.Add(time.Hour))
+
+			found := c.finding(doc, nodeFingerprint)
+			fix := "brew upgrade " + name + " (26.12.0 to 26.12.1): " + step.label
+			if found.Status != "unchanged" || found.Fix != fix || text(found.Formula.Upgrade) != step.upgrade {
+				t.Errorf("%s, %s: carried finding = %s, %q, %s; want unchanged, %q, %s", name, step.name, found.Status,
+					found.Fix, text(found.Formula.Upgrade), fix, step.upgrade)
+			}
+			if advisory := c.finding(doc, "brew-vuln:"+name+":CVE-2026-140001"); text(advisory.Formula.Upgrade) != step.upgrade {
+				t.Errorf("%s, %s: the advisory's upgrade = %s, want %s", name, step.name, text(advisory.Formula.Upgrade),
+					step.upgrade)
+			}
+		}
+	}
+}
+
 func TestACarriedFindingWhoseVersionChangedOffersNoUpgrade(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)

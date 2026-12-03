@@ -179,7 +179,9 @@ A `zero-wire` finding's fix labels Homebrew's newer version by what a check of t
 against every range of every record the scan read for the formula and CVE: "fixed by the upgrade"
 when it would say fixed, "not fixed by the upgrade" when it would say affected, and "fix unverified"
 when it would be unverified for any reason, such as a version on a Bitnami build's patch line, or when
-the scan has no record to check it against. For example, ruby 3.3.13 with Homebrew at 4.0.9, which a
+the scan has no record to check it against. It never promises more than the same scan's `brew vulns`
+advisory for that formula and CVE says of the same upgrade: beside an advisory found in Homebrew's
+version, it reads "not fixed by the upgrade". For example, ruby 3.3.13 with Homebrew at 4.0.9, which a
 range from 4.0.0 to 4.0.10 holds, reads "not fixed by the upgrade", though 4.0.9 is past the 3.3.14
 fix of its own line.
 

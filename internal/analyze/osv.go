@@ -372,22 +372,56 @@ func boundText(b *bound) *string {
 	return &text
 }
 
-// upgradeVerdict is the upgrade key for upgrading formula to target against cve: what a check of target would say with
-// results, this scan's OSV lookups. Fixed reaches the fix and affected falls short. Unverified, for any reason or because
-// this scan did not look the CVE up, leaves the fix unverified, so no label promises more than a check of target would.
-func upgradeVerdict(formula, cve, target string, results map[feeds.OSVKey]feeds.OSVResult, now time.Time) string {
+// upgradeJudge labels the upgrade on offer for a scan's zero-wire findings: results and now are the scan's OSV lookups
+// and time, and advisories are its findings so far, among them the brew vulns advisories it found or carried.
+type upgradeJudge struct {
+	results    map[feeds.OSVKey]feeds.OSVResult
+	now        time.Time
+	advisories []Finding
+}
+
+// reach is the upgrade key for upgrading formula to target against cve: what a check of target would say with the
+// scan's OSV results, and never more than an open brew vulns advisory of the formula for cve says of the same upgrade.
+// Fixed reaches the fix and affected falls short. Unverified, for any reason or because the scan did not look the CVE
+// up, leaves the fix unverified.
+func (j upgradeJudge) reach(formula, cve, target string) string {
+	key := j.checked(formula, cve, target)
+	for _, item := range j.advisories {
+		if item.Kind == "brew-vuln" && namesFormula(item.Formula.Name, formula) && slices.Contains(item.CVEs, cve) &&
+			item.Formula.Upgrade != nil && promise(*item.Formula.Upgrade) < promise(key) {
+			key = *item.Formula.Upgrade
+		}
+	}
+	return key
+}
+
+// checked is the upgrade key a check of target against cve gives with the scan's OSV results.
+func (j upgradeJudge) checked(formula, cve, target string) string {
 	for _, name := range bitnamiCandidates(formula) {
-		if _, looked := results[feeds.OSVKey{CVE: cve, Candidate: name}]; !looked {
+		if _, looked := j.results[feeds.OSVKey{CVE: cve, Candidate: name}]; !looked {
 			return fixUnverified
 		}
 	}
-	switch checkCVE(formula, &snapshot.Installed{Name: formula, Version: &target}, cve, results, false, now).Verdict {
+	switch checkCVE(formula, &snapshot.Installed{Name: formula, Version: &target}, cve, j.results, false, j.now).Verdict {
 	case verdictFixed:
 		return reachesFix
 	case verdictAffected:
 		return shortOfFix
 	}
 	return fixUnverified
+}
+
+// promise ranks an upgrade key by how much it promises: short of the fix least, then unverified, then the fix.
+func promise(key string) int {
+	switch key {
+	case shortOfFix:
+		return 0
+	case fixUnverified:
+		return 1
+	case reachesFix:
+		return 2
+	}
+	panic("unknown upgrade key " + key)
 }
 
 // installedFormula is the formula Homebrew lists by name, nil when it lists none; cask is true when the name is a cask's.
@@ -414,11 +448,10 @@ func comparable(installed *snapshot.Installed) bool {
 
 // zeroWireFindings are the findings of the affected checks, one per formula and CVE id, leaving out a check that is
 // affected because brew vulns has an open advisory for it: that advisory is the finding. KEV makes one critical, as it
-// does an advisory. EPSS scores are fetched before the checks are made, so these findings have none. results and now
-// are the checks' OSV lookups and time, which judge the upgrade on offer.
+// does an advisory. EPSS scores are fetched before the checks are made, so these findings have none. judge labels the
+// upgrade on offer.
 func zeroWireFindings(briefings []feeds.Briefing, checks map[string][]Check, snap snapshot.Snapshot,
-	advised func(formula, cve string) bool, kevIDs map[string]bool, results map[feeds.OSVKey]feeds.OSVResult,
-	now time.Time) []Finding {
+	advised func(formula, cve string) bool, kevIDs map[string]bool, judge upgradeJudge) []Finding {
 	var found []Finding
 	seen := map[string]bool{}
 	for _, briefing := range briefings {
@@ -428,7 +461,7 @@ func zeroWireFindings(briefings []feeds.Briefing, checks map[string][]Check, sna
 				continue
 			}
 			seen[fingerprint] = true
-			found = append(found, zeroWireFinding(check, snap, kevIDs[check.CVE], results, now))
+			found = append(found, zeroWireFinding(check, snap, kevIDs[check.CVE], judge))
 		}
 	}
 	return found
@@ -449,8 +482,7 @@ func zeroWireFingerprint(cve, formula string) string {
 	return "zero-wire:" + cve + ":" + formula
 }
 
-func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, results map[feeds.OSVKey]feeds.OSVResult,
-	now time.Time) Finding {
+func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, judge upgradeJudge) Finding {
 	version := *check.Installed
 	fixed := []string{}
 	evidence := fmt.Sprintf("OSV's Bitnami ranges for %s hold %s %s; ", check.CVE, check.Formula, version)
@@ -470,7 +502,7 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, results ma
 		evidence += " CISA lists it as exploited in the wild (KEV)."
 	}
 	fix, upgradeTo, upgrade := upgradeOffer(snap.Brew.Outdated, outdatedName(snap, check.Formula), checkedAtInstalled,
-		func(target string) string { return upgradeVerdict(check.Formula, check.CVE, target, results, now) })
+		func(target string) string { return judge.reach(check.Formula, check.CVE, target) })
 	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
 		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
 	found.CVEs = []string{check.CVE}
@@ -482,10 +514,10 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, results ma
 // carryZeroWire returns the last scan's zero-wire findings this scan did not find again, carried with the time of the
 // scan that last found them. Only proof settles one: a check of the formula against the CVE that says fixed, Homebrew
 // gone, or brew list read without the formula. Anything else (OSV unreachable or over the limit, the briefing gone, brew
-// list unread, an open brew vulns advisory, the version unknown or changed) leaves it open, whatever the version. Its
-// upgrade reads as a check of the target would with results, this scan's OSV lookups, at now.
+// list unread, an open brew vulns advisory, the version unknown or changed) leaves it open, whatever the version. judge
+// labels the upgrade on offer.
 func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check, snap snapshot.Snapshot,
-	results map[feeds.OSVKey]feeds.OSVResult, now time.Time) []Finding {
+	judge upgradeJudge) []Finding {
 	if previous == nil {
 		return nil
 	}
@@ -523,7 +555,7 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 				cve = old.CVEs[0]
 			}
 			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeOffer(snap.Brew.Outdated, outdatedName(snap, formula.Name),
-				checkedAtInstalled, func(target string) string { return upgradeVerdict(formula.Name, cve, target, results, now) })
+				checkedAtInstalled, func(target string) string { return judge.reach(formula.Name, cve, target) })
 		}
 		item.Formula = &formula
 		carried = append(carried, item)

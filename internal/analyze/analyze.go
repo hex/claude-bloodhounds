@@ -256,8 +256,10 @@ func Analyze(snap snapshot.Snapshot, kev feeds.KEV, epss feeds.EPSS, zeroWire fe
 		})
 	}
 	checks := zeroWireChecks(zeroWire.Briefings, snap, osv, advised, now)
-	found = append(found, zeroWireFindings(zeroWire.Briefings, checks, snap, advised, kevIDs, osv.Results, now)...)
-	found = append(found, carryZeroWire(previous, found, checks, snap, osv.Results, now)...)
+	// The upgrade on offer for a zero-wire finding promises no more than brew vulns' advisory for the same formula and CVE.
+	judge := upgradeJudge{results: osv.Results, now: now, advisories: slices.Clone(found)}
+	found = append(found, zeroWireFindings(zeroWire.Briefings, checks, snap, advised, kevIDs, judge)...)
+	found = append(found, carryZeroWire(previous, found, checks, snap, judge)...)
 	// A finding carried from an earlier scan keeps that scan's slugs: the join starts over with this feed.
 	for i := range found {
 		found[i].ZeroWire = []string{}

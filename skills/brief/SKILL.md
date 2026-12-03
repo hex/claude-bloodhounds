@@ -97,7 +97,7 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    advisory names only a fix commit, a version that does not compare, or fixes on two or more release lines).
    Offer all three, with these labels; never say an upgrade fixes an advisory that is not `reaches-fix`.
    Rank them as in step 3. A `zero-wire` finding's label is what its check would say of Homebrew's
-   version. The finding resolves only when a later scan's check says fixed, the user uninstalls the
+   version, and never more than a `brew vulns` advisory for the same formula and CVE says. The finding resolves only when a later scan's check says fixed, the user uninstalls the
    formula, or the user removes Homebrew. A scan by the Python version, which has no Zero Wire checks, lists it
    resolved; the next Go scan reports it again as new if the formula is still affected, so never call it
    fixed on the Python scan's word.
