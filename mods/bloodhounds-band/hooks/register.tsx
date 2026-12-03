@@ -32,7 +32,7 @@ export const PANE_ID = 'bloodhounds'
 const SYMBOL = '◉'
 
 // Change a tag when its value's type changes: the atom then declines what an earlier version stored.
-const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-4' })
+const band = atom({ plugin: 'claude-bloodhounds', key: 'band' } as const, null as Band, { shape: 'band-5' })
 const pane = atom({ plugin: 'claude-bloodhounds', key: 'pane' } as const, null as PaneView, { shape: 'pane-5' })
 // The store key of the scan Dismiss hid, by the time it ran: kept across sessions, so every session hides that scan.
 const DISMISSED_KEY = 'dismissedScanMs'
@@ -40,14 +40,16 @@ const DISMISSED_KEY = 'dismissedScanMs'
 type ShownReport = Extract<NonNullable<Band>, { kind: 'report' }>
 
 // Quiet unless something needs a look: a stale scan, new findings, a new KEV entry that may match this Mac, an open
-// critical finding or a check the scan could not run. /bloodhounds still shows the rest.
+// critical finding, a check the scan could not run or an open Zero Wire match, which keeps it up on every scan until the
+// match resolves. /bloodhounds still shows the rest.
 function needsLook(shown: ShownReport): boolean {
   return (
     shown.ageHours >= STALE_HOURS ||
     shown.newFindings > 0 ||
     shown.kevMatches > 0 ||
     shown.open.some(item => item.severity === 'critical') ||
-    shown.failedChecks > 0
+    shown.failedChecks > 0 ||
+    shown.zeroWireMatches > 0
   )
 }
 
@@ -139,7 +141,8 @@ export const register: Register = on => {
     const isStale = shown.ageHours >= STALE_HOURS
     if (!needsLook(shown) || isDismissedOut(shown)) return next(e)
     // One line: on a narrow terminal the counts are cut at their end, and the label and buttons keep their width.
-    // A stale age and failed checks lead, so their warnings survive the cut.
+    // A stale age, failed checks and Zero Wire matches lead, so the reasons the row is up survive the cut. The matches
+    // are red, as their high severity is drawn.
     return (
       <Box flexDirection="row" gap={1} paddingTop={1}>
         {label}
@@ -148,6 +151,9 @@ export const register: Register = on => {
             {isStale ? <Text color={YELLOW}>{`scanned ${shown.ageHours} h ago · `}</Text> : null}
             {shown.failedChecks > 0 ? (
               <Text color={YELLOW}>{`${plural(shown.failedChecks, 'check', 'checks')} failed · `}</Text>
+            ) : null}
+            {shown.zeroWireMatches > 0 ? (
+              <Text color={RED}>{`${plural(shown.zeroWireMatches, 'Zero Wire match', 'Zero Wire matches')} affected · `}</Text>
             ) : null}
             {shown.open.length === 0 ? <Text dimColor>nothing open</Text> : null}
             {shown.open.map((item, index) => (

@@ -365,6 +365,48 @@ test('the band hides while nothing needs a look: nothing new, no critical, no po
   expect((await bandNow($))[2]?.text).toBe('scanned 26 h ago · 16 high · 72 medium · 27 low · 3 info open')
 })
 
+test('an open Zero Wire match keeps the band up on every scan until it resolves, and says how many in red', async ($, on) => {
+  const clock = mock.clock(on, { now: SCANNED_MS + HOUR_MS })
+  const { write } = world(on)
+  // zeroWireFingerprint in internal/analyze/osv.go: zero-wire:<CVE id>:<formula>.
+  const match = (formula: string, status: string) => ({ fingerprint: `zero-wire:CVE-2099-0601:${formula}`, severity: 'high', status })
+  const quiet = { critical: 0, high: 1, medium: 0, low: 0, info: 0, new: 0, suppressed: 0, resolved: 0 }
+  write(findings({ counts: { ...quiet, new: 1 }, new_kev: [], findings: [match('node', 'new')] }))
+  await start($)
+  const found = await bandNow($)
+  expect(found[2]?.text).toBe('1 Zero Wire match affected · 1 high open · 1 new · scanned 1 h ago')
+  expect(found[3]).toEqual({ text: '1 Zero Wire match affected · ', color: 'error', weight: undefined, dimColor: undefined })
+
+  // The next scan carries the finding unchanged, with nothing new: the band stays up for it.
+  write(findings({ generated_at: '2026-11-25T12:00:00Z', counts: quiet, new_kev: [], findings: [match('node', 'unchanged')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 Zero Wire match affected · 1 high open · scanned 0 h ago')
+
+  // Failed checks stay first; the matches follow them, ahead of the counts the end of the row may lose.
+  write(findings({ generated_at: '2026-11-25T12:00:00Z', counts: { ...quiet, high: 2 }, new_kev: [], findings: [
+    match('node', 'unchanged'),
+    match('ruby', 'unchanged'),
+    { fingerprint: 'coverage:collector:apps', severity: 'info', status: 'unchanged' },
+  ] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 check failed · 2 Zero Wire matches affected · 2 high open · scanned 0 h ago')
+
+  // Dismiss hides it until the next scan, which shows it again.
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'dismiss' })
+  await ui.unmount()
+  expect(await bandNow($)).toEqual([])
+  write(findings({ generated_at: '2026-11-25T12:02:00Z', counts: quiet, new_kev: [], findings: [match('node', 'unchanged')] }))
+  await clock.advance(MINUTE_MS)
+  expect((await bandNow($))[2]?.text).toBe('1 Zero Wire match affected · 1 high open · scanned 0 h ago')
+
+  // A suppressed match does not keep it up.
+  write(findings({ generated_at: '2026-11-25T12:03:00Z', counts: { ...quiet, high: 0, suppressed: 1 }, new_kev: [],
+    findings: [match('node', 'suppressed')] }))
+  await clock.advance(MINUTE_MS)
+  expect(await bandNow($)).toEqual([])
+})
+
 test('a scan 26 hours old shows its age in yellow at the front of the row, and the band moves the age on each minute', async ($, on) => {
   const clock = mock.clock(on, { now: SCANNED_MS + 25 * HOUR_MS + 59 * MINUTE_MS })
   const { write } = world(on)
@@ -532,6 +574,7 @@ test('findings.json that is not JSON, or misses a count, says what is wrong', as
     [[3], 'findings[0] is 3, not an object'],
     [[{ fingerprint: null, status: 'new' }], 'findings[0].fingerprint is null, not text'],
     [[{ fingerprint: 'coverage:collector:apps' }], 'findings[0].status is undefined, not text'],
+    [[{ fingerprint: 'zero-wire:CVE-2099-0601:node', status: 7 }], 'findings[0].status is 7, not text'],
   ] as const) {
     write(findings({ findings: list }))
     await clock.advance(MINUTE_MS)

@@ -19,6 +19,9 @@ const FORMULA_NAME = /^[A-Za-z0-9][A-Za-z0-9@._+/-]{0,127}$/
 // The fingerprint of a check the scan could not run: newFinding("coverage:collector:" + collector) in
 // internal/analyze/findings.go. A check that ran and skipped some items is coverage:partial:, which does not count.
 const FAILED_CHECK = 'coverage:collector:'
+// The fingerprint of a Zero Wire check that found an installed formula affected: zeroWireFingerprint in
+// internal/analyze/osv.go, "zero-wire:" + the CVE id + ":" + the formula.
+const ZERO_WIRE_MATCH = 'zero-wire:'
 const SETTINGS = 'x-apple.systempreferences:'
 // The System Settings pane each fix names, by the finding's fingerprint, as tried on macOS 27.2. The Sharing anchors open
 // the service's own sheet; Network's Firewall anchor opens Network, one click from the Firewall page; File Sharing has no
@@ -44,6 +47,7 @@ export type Report = {
   newKev: number
   kevMatches: number
   failedChecks: number
+  zeroWireMatches: number
   generatedAtMs: number
 }
 
@@ -144,11 +148,13 @@ export function parseFindings(raw: string): Report {
   if (Number.isNaN(generatedAtMs)) throw new Error(`generated_at is ${JSON.stringify(generatedAt)}, not a time`)
   const open = SEVERITIES.map(name => ({ severity: name, count: count(counts, name) })).filter(item => item.count > 0)
   const kevMatches = newKev.filter(entry => isRecord(entry) && entry.possible_match === true).length
-  const failedChecks = list(doc.findings, 'findings', (value, path) => {
+  const unsuppressed = list(doc.findings, 'findings', (value, path) => {
     const item = record(value, path)
     return { fingerprint: text(item.fingerprint, `${path}.fingerprint`), status: text(item.status, `${path}.status`) }
-  }).filter(item => item.fingerprint.startsWith(FAILED_CHECK) && item.status !== 'suppressed').length
-  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, failedChecks, generatedAtMs }
+  }).filter(item => item.status !== 'suppressed')
+  const failedChecks = unsuppressed.filter(item => item.fingerprint.startsWith(FAILED_CHECK)).length
+  const zeroWireMatches = unsuppressed.filter(item => item.fingerprint.startsWith(ZERO_WIRE_MATCH)).length
+  return { open, newFindings: count(counts, 'new'), newKev: newKev.length, kevMatches, failedChecks, zeroWireMatches, generatedAtMs }
 }
 
 function action(value: unknown, path: string): Action {
