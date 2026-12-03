@@ -183,8 +183,12 @@ done
 
 dir=$(make_repo 2026.12.1 2026.11.1)
 tip=$(git -C "$dir" rev-parse release)
+mkdir -p "$dir/build/plugin"
+printf 'an earlier build\n' > "$dir/build/plugin/marker"
 RELEASE_TEST_BUILD=fail run_release "$dir" 2026.12.1
 expect_refusal 'build fails' 1 'go build failed' "$dir" "$tip"
+[[ -f $dir/build/plugin/marker ]] || fail 'build fails' "deleted the earlier build's build/plugin"
+rm -rf -- "$dir/build"
 
 mkdir "$scratch/tmp-corrupt"
 TMPDIR=$scratch/tmp-corrupt RELEASE_TEST_BUILD=corrupt run_release "$dir" 2026.12.1
@@ -261,6 +265,7 @@ want_files=$(printf '%s\n' .claude-plugin/plugin.json .gitignore bin/SHA256SUMS 
 [[ -z $(git -C "$dir" status --porcelain --untracked-files=all) ]] || fail release 'the worktree changed'
 [[ -z $(ls -A "$scratch/tmp-release") ]] || fail release "left $(ls -A "$scratch/tmp-release") in TMPDIR"
 [[ ! -e $dir/build/plugin ]] || fail release 'left build/plugin'
+[[ -f $dir/build/bin/bloodhounds ]] || fail release 'deleted build/bin'
 
 if ((failures > 0)); then
     printf '%d failed\n' "$failures" >&2

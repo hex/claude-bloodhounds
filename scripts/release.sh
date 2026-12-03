@@ -79,12 +79,14 @@ if [[ $'\n'$worktrees$'\n' == *$'\nbranch refs/heads/release\n'* ]]; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
-plugin_tree=$(pwd)/build/plugin
-# The build/plugin this run builds goes when the script ends, whether the release succeeds or not: left
-# behind, its copy of main's tests runs in claude plugin test beside the mod's own and fails once main moves on.
-trap 'rm -rf -- "$work" "$plugin_tree"' EXIT
+trap 'rm -rf -- "$work"' EXIT
 # build.sh's summary goes to stderr, so stdout holds only the release line.
 scripts/build.sh >&2
+plugin_tree=$(pwd)/build/plugin
+# The build/plugin this run built goes when the script ends, whether the release succeeds or not: left
+# behind, its copy of main's tests runs in claude plugin test beside the mod's own and fails once main moves on.
+# A build that fails leaves alone the one an earlier build made.
+trap 'rm -rf -- "$work" "$plugin_tree"' EXIT
 
 git_dir=$(git rev-parse --absolute-git-dir)
 # A separate index takes build/plugin as it is, ignored files included, and leaves main's index alone.
