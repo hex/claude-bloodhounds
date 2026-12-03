@@ -91,6 +91,10 @@ func TestAFindingsFileTheBriefCannotReadIsRefused(t *testing.T) {
 			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711",
 				"verdict": "unverified", "reason": "busy"}}
 		}, "holds an unverified check of the Zero Wire briefing examplelib-flaw with no reason a scan writes"},
+		{"a fixed check with a reason", func(doc map[string]any) {
+			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711",
+				"verdict": "fixed", "reason": "busy"}}
+		}, "holds a fixed check of the Zero Wire briefing examplelib-flaw with a reason, which only an unverified check has"},
 		{"a check with no verdict", func(doc map[string]any) {
 			briefingOf(doc)["checks"] = []any{map[string]any{"formula": "examplelib", "cve": "CVE-2099-0711"}}
 		}, "has no zero_wire.briefings[0].checks[0].verdict"},

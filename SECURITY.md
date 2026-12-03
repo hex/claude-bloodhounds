@@ -65,9 +65,11 @@ third-party text. The plugin treats them as data:
   the quoted ones last, so a name or title cannot pass for another field.
 - From an OSV record the Zero Wire check reads only its id, aliases, withdrawn date, package names
   and version ranges, and `osv.json` keeps only those. It refuses a record of more than 1 MiB, one
-  whose id is not the one it asked for, and one that does not list the CVE id. No text from a record
-  reaches the report, the brief or the pane; the report puts the error of a failed lookup, which names
-  the address asked, in the fenced block of failed fetches.
+  whose id is not the one it asked for, and one that does not list the CVE id. Of a record's text, only
+  a fixed version reaches the report, the brief and the pane, and only one that reads as a plain dotted
+  version such as `4.0.10`: the check counts a record with any other version as one it cannot read.
+  The report puts the error of a failed lookup, which names the address asked, in the fenced block of
+  failed fetches.
 - The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
   summary, body, action steps or assessment prompt. It rejects the whole feed when it holds more than 200 briefings,
   a slug is not lower-case words joined by hyphens or repeats, a link is not the briefing's page on
@@ -84,7 +86,8 @@ third-party text. The plugin treats them as data:
   `suppress` refuses a fingerprint the last scan does not have. A suppression takes the reason and
   the days you give, never ones Claude picks.
 - The session-start note carries counts, fingerprints, formula names, KEV ids and the report's path
-  only. It never mentions a Zero Wire briefing, and it names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
+  only. It never mentions a Zero Wire briefing: a formula a check found affected goes in by its
+  fingerprint, `zero-wire:<CVE id>:<formula>`, never by the briefing's slug or title. It names a listener by its port alone. Its fingerprints and names keep only letters, digits, spaces and `._:@+/()-`, 120 characters
   at most.
 - The scan skips an app whose path below the Applications folder, bundle id or version holds a
   control, invisible or direction-changing character, and a system extension whose name holds one. It

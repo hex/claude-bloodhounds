@@ -206,6 +206,7 @@ func TestARecordTheCheckCannotReadLeavesItUnverified(t *testing.T) {
 		"two starts in a row":    record("ruby", events("introduced", "0", "introduced", "1.0", "fixed", "4.0.10")),
 		"an empty version":       record("ruby", events("introduced", "")),
 		"an empty event":         record("ruby", []map[string]string{{}}),
+		"a link as a version":    record("ruby", events("introduced", "0", "fixed", "[4.0.10](https://example.invalid) | x")),
 	}
 	for name, r := range cases {
 		got := checkCVE("ruby", installedAt("4.0.11"), testCVE, found(map[string]*feeds.OSVRecord{"ruby": r}), false)

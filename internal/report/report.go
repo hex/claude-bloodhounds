@@ -123,8 +123,11 @@ func zeroWireSection(zeroWire analyze.ZeroWireState) []string {
 }
 
 func coverage(doc analyze.Doc, snap snapshot.Snapshot) []string {
-	lines := []string{"## Coverage", "", "- " + kevLine(doc.KEV), "- " + epssLine(doc.EPSS), "- " + zeroWireLine(doc.ZeroWire),
-		"- " + osvLine(doc.OSV)}
+	lines := []string{"## Coverage", "", "- " + kevLine(doc.KEV), "- " + epssLine(doc.EPSS), "- " + zeroWireLine(doc.ZeroWire)}
+	// A findings.json with no OSV status, such as one the Python version wrote, gets no OSV line.
+	if doc.OSV.Status != "" {
+		lines = append(lines, "- "+osvLine(doc.OSV))
+	}
 	if leftOut := doc.KEV.LeftOut; len(leftOut) > 0 {
 		named := strings.Join(leftOut[:min(len(leftOut), leftOutNamed)], ", ")
 		if len(leftOut) > leftOutNamed {

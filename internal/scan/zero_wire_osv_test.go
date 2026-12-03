@@ -388,3 +388,18 @@ func TestTheReportSaysHowOSVStood(t *testing.T) {
 		t.Errorf("the not-needed report lacks %q:\n%s", line, notNeeded)
 	}
 }
+
+func TestTheSessionStartNoteNamesAnAffectedFormulaByItsFingerprintNeverItsBriefing(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.scan(now)
+
+	note := c.note(now)
+
+	if listed := newFindingsListed(t, note); listed != "zero-wire:CVE-2026-140001:node" {
+		t.Errorf("new findings = %q, want zero-wire:CVE-2026-140001:node", listed)
+	}
+	if context := note.HookSpecificOutput.AdditionalContext; strings.Contains(context, "node2shell") {
+		t.Errorf("the note names the briefing: %s", context)
+	}
+}

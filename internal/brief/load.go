@@ -37,7 +37,8 @@ func Load(path string) (analyze.Doc, error) {
 
 // check refuses a findings.json whose fields the brief reads are absent, or null where the scan never writes null; whose
 // findings have a severity the brief cannot rank or, for a Homebrew advisory, no formula; whose briefings and findings
-// name each other where the other is not there; or whose generated_at is no time.
+// name each other where the other is not there; whose checks have a verdict or a reason no scan writes; or whose
+// generated_at is no time.
 func check(path string, fields map[string]any, doc analyze.Doc) error {
 	var err error
 	need := func(steps ...any) {
@@ -83,6 +84,10 @@ func check(path string, fields map[string]any, doc analyze.Doc) error {
 			}
 			if check.Verdict == "unverified" && (check.Reason == nil || !analyze.IsReason(*check.Reason)) {
 				refuse("holds an unverified check of the Zero Wire briefing %s with no reason a scan writes", b.Slug)
+			}
+			if check.Verdict != "unverified" && check.Reason != nil {
+				refuse("holds a %s check of the Zero Wire briefing %s with a reason, which only an unverified check has",
+					check.Verdict, b.Slug)
 			}
 		}
 		slugs[b.Slug] = true
