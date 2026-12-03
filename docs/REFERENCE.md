@@ -61,6 +61,7 @@ current version because it could not tell the installed one (`outdated_without_s
 | Outdated formulae and casks, in one finding | `brew-outdated` | info |
 | `brew vulns` did not check every formula | `coverage:brew-vulns-incomplete` | info |
 | A check that failed | `coverage:collector:<check>` | info |
+| A check that ran and skipped some items, such as an app whose `Info.plist` it can't read | `coverage:partial:<check>` | info |
 | No KEV catalog, cached or fetched | `coverage:kev-unavailable` | info |
 
 An advisory has a published fix when the Open Source Vulnerabilities database (OSV) lists any fixed
@@ -167,7 +168,7 @@ A row above the prompt shows the last scan: how many of its checks failed, open 
 KEV entries and their possible matches, and how many hours ago the scan ran. It shows only when
 something needs a look: no report yet, a report it can't read, a scan over 26 h old, new findings,
 a critical finding, a new KEV entry that may match an app or formula here, or a check the scan could not
-run, such as the list of installed Homebrew packages. A failed check you suppressed doesn't count, nor does a `brew vulns` run that skipped formulae from untrusted taps. Otherwise it hides,
+run, such as the list of installed Homebrew packages. A failed check you suppressed doesn't count, nor does a check that ran and only skipped some items (`coverage:partial`), nor a `brew vulns` run that skipped formulae from untrusted taps. Otherwise it hides,
 as the session-start note prints nothing when nothing is new, and `/bloodhounds` still opens the pane.
 
 ```
@@ -195,7 +196,7 @@ label and the buttons keep their width and the counts lose their end.
 The pane shows the brief beside the transcript: open counts as severity badges, a table of the
 findings to fix first with their fixes, a table of Homebrew formulae with their open advisories by
 severity, highest single-CVE EPSS score and upgrade, new KEV matches, the Zero Wire briefings that
-concern this Mac, what the scan could not check, and links to the National Vulnerability Database
+concern this Mac, what the scan could not check or skipped, and links to the National Vulnerability Database
 (NVD), Homebrew, CISA, FIRST, OSV, Apple's security releases and Cloudflare Radar. Each section has a heading with a rule under it, and a thin rule separates the
 rows of a table. Details in
 the band and `/bloodhounds` open it. Nothing opens it on its own. When the terminal is too narrow to
@@ -294,7 +295,9 @@ stopped partway leaves the last whole copy in place and the next session start f
 the Python version installed and removes the copy that version kept in the data folder. Until you run
 it, that agent scans with the Python version, whose `report.md` has no Claude Code plugins section.
 When a Go scan couldn't read the plugin files, each Python run resolves the coverage finding it made
-for them, and the next Go scan reports that finding as new.
+for them, and the next Go scan reports that finding as new. A check that ran and skipped some items
+is `coverage:partial` in a Go scan and `coverage:collector` in a Python one, so each switch between
+the two resolves one and reports the other as new.
 
 Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
 counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by
@@ -393,6 +396,7 @@ one gets.
 | "no data folder" | Run it from Claude Code, or set `BLOODHOUNDS_DATA_DIR`. |
 | "another scan is already running" | Wait for it. The lock is an flock on `scan.lock`, released when the scan's process exits, so it never goes stale. |
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
+| `coverage:partial` names skipped items | The Coverage section of `report.md` names each one and why: a name, version, advisory id, severity or fixed version the scan doesn't accept, a control or invisible character, or an `Info.plist` it can't read. Check those items yourself. A rerun skips them again until they change. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
 | A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`. `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
 | "is not a schema 3 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |

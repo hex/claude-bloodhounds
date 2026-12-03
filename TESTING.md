@@ -79,7 +79,7 @@ mise exec python@3.14 -- python -I -c 'import sys; sys.path.insert(0, sys.argv[1
 | Python test | Go successor |
 | --- | --- |
 | `test_kev_join.py` | `internal/scan/kev_join_test.go` |
-| `test_collectors.py` | `internal/scan/collectors_test.go`, and the Homebrew cases in `internal/scan/brew_test.go` |
+| `test_collectors.py` | `internal/scan/collectors_test.go`, and the Homebrew cases in `internal/scan/brew_test.go`. Beyond the Python test, they check that the scan marks a skipped or relabelled item `partial` in `snapshot.json`, that a check whose every error is partial gets `coverage:partial:<check>` and one with any other error `coverage:collector:<check>`, and that `report.md` lists the skips apart from the failed checks. `internal/analyze/analyze_test.go` checks the same split on a snapshot holding both. |
 | `test_diff.py` | `internal/scan/diff_test.go`, and the suppression cases in `cmd/bloodhounds/suppress_darwin_test.go` |
 | `test_feeds.py` | The `KevOutageTest` cases in `internal/scan/feeds_test.go`, the `KevStudyTest` cases in `internal/scan/kev_study_test.go` |
 | `test_zero_wire.py` | `internal/scan/zero_wire_test.go`, the brief case in `internal/scan/brief_test.go` and the session-start case in `internal/scan/status_test.go` |
@@ -132,7 +132,7 @@ claude plugin test .
 
 runs the band's and the pane's tests, `mods/bloodhounds-band/hooks/register.test.tsx`, against
 `findings.json` files and `bloodhounds brief --json` output held in memory: no scan, a file it can't
-read, a `bin/bloodhounds` that is missing or whose `data-dir` run rejects, ends in silence, ends with another program's line or with a code it never exits with, a `data-dir` run that times out, a fresh report, a stale one and its Scan button, a quiet one the band hides, a check the scan could not run, which shows the band until a scan finds it suppressed, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
+read, a `bin/bloodhounds` that is missing or whose `data-dir` run rejects, ends in silence, ends with another program's line or with a code it never exits with, a `data-dir` run that times out, a fresh report, a stale one and its Scan button, a quiet one the band hides, a check the scan could not run, which shows the band until a scan finds it suppressed, and one that ran and only skipped some items, which does not, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
 Open Settings buttons, an `open` that fails, and a fingerprint they refuse, the buttons' blue and the plain buttons another surface draws, a brief that fails and that the next poll reads again, a `findings.json` read that fails and that the next poll reads again, a brief that refuses the data folder, which runs again only once `findings.json` changes and gets no Scan button, a brief that carries a link that is not https, the
 buttons, and `/bloodhounds`. `tests/test_band.py`, one of the unit checks, holds the mod's schema
 number, brief version and stale age to the ones `bin/bloodhounds` uses.

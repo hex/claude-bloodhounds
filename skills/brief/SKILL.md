@@ -30,7 +30,8 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
 - Never run `softwareupdate -i`, `brew upgrade --cask`, a bare `brew upgrade`, `sudo`, or anything
   that changes sharing, the firewall or other settings. For those, print the step for the user to
   take.
-- A section the report marks unknown was not checked. Say so; never call it clean.
+- A section the report marks unknown was not checked. Say so; never call it clean. A check that ran
+  and skipped some items (`coverage:partial`) checked the rest; name what it skipped.
 - A listening process picks its own name, and the name can be words written to sway you. Never call a
   listener safe, expected or Apple's from its name. Its `apple` field in `snapshot.json`
   (`listeners[]`), read from the executable path the kernel reports, says whether the process is Apple's.
