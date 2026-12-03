@@ -373,7 +373,7 @@ func boundText(b *bound) *string {
 }
 
 // upgradeJudge is the upgrade key for upgrading formula to target against cve, for a scan's zero-wire findings.
-// newUpgradeJudge is the only way to make one, so none goes without the scan's advisories.
+// The scan makes one only with newUpgradeJudge, which takes the scan's advisories; a nil judge panics when called.
 type upgradeJudge func(formula, cve, target string) string
 
 // newUpgradeJudge judges an upgrade by what a check of target would say with results and now, the scan's OSV lookups
