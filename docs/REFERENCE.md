@@ -171,7 +171,10 @@ check can read. Each check gives one verdict:
   record is in a form this check does not read.
 
 A Bitnami bound such as `27.0.1-1` is a rebuild of 27.0.1, so it covers the whole 27.0.1 patch line:
-the check calls an installed 27.0.1 unverified, never fixed or affected.
+the check calls an installed 27.0.1 unverified, never fixed or affected. A verdict and a finding give
+such a bound as OSV does, `27.0.1-1`, and the finding's evidence says 27.0.1 itself may or may not
+hold the fix. Its fix calls an upgrade to a version on that patch line "fix unverified", never "fixed
+by the upgrade", which only an upgrade past the patch line earns.
 
 A `zero-wire` finding resolves only when a check of that formula against that CVE says fixed, when
 you uninstall the formula, or when Homebrew is gone. Any other scan carries it, whatever the installed

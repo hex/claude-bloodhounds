@@ -117,15 +117,15 @@ func TestASuffixedBitnamiBoundLeavesItsWholePatchLineUnverified(t *testing.T) {
 	}{
 		{java, "27.0.1", "unverified", nil, ptr("same-patch-line")},
 		{java, "27.0.1.2", "unverified", nil, ptr("same-patch-line")},
-		{java, "27.0.0", "affected", ptr("27.0.1"), nil},
-		{java, "27.0.2", "fixed", ptr("27.0.1"), nil},
-		{java, "17.0.20", "affected", ptr("17.0.21"), nil},
-		{java, "17.0.22", "fixed", ptr("17.0.21"), nil},
+		{java, "27.0.0", "affected", ptr("27.0.1-1"), nil},
+		{java, "27.0.2", "fixed", ptr("27.0.1-1"), nil},
+		{java, "17.0.20", "affected", ptr("17.0.21-1"), nil},
+		{java, "17.0.22", "fixed", ptr("17.0.21-1"), nil},
 		{java, "8.0.513", "fixed", ptr("8.0.513"), nil},
 		{line, "4.0", "unverified", nil, ptr("same-patch-line")},
 		{line, "4.0.0.1", "unverified", nil, ptr("same-patch-line")},
-		{line, "3.9", "affected", ptr("4.0.0"), nil},
-		{line, "4.0.1", "fixed", ptr("4.0.0"), nil},
+		{line, "3.9", "affected", ptr("4.0.0-1"), nil},
+		{line, "4.0.1", "fixed", ptr("4.0.0-1"), nil},
 	}
 	for _, c := range cases {
 		installed := &snapshot.Installed{Name: "openjdk", Version: &c.installed}
@@ -136,6 +136,48 @@ func TestASuffixedBitnamiBoundLeavesItsWholePatchLineUnverified(t *testing.T) {
 			Reason: c.reason}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: check = %v, want %v", c.installed, describe(got), describe(want))
+		}
+	}
+}
+
+func TestAnUpgradeOntoASuffixedBitnamiBoundsPatchLineLeavesTheFixUnverified(t *testing.T) {
+	java := record("java", events("introduced", "0", "fixed", "27.0.1-1"))
+	installed := snapshot.Installed{Name: "openjdk", Version: ptr("27.0.0")}
+	check := checkCVE("openjdk", &installed, testCVE, found(map[string]*feeds.OSVRecord{"openjdk": nil, "java": java, "jre": nil}),
+		false, checkedAt)
+	evidence := "OSV's Bitnami ranges for " + testCVE + " hold openjdk 27.0.0; fixed in 27.0.1-1, a Bitnami build of 27.0.1, " +
+		"so 27.0.1 itself may or may not hold the fix."
+	cases := []struct {
+		current string
+		upgrade string
+		label   string
+	}{
+		{"27.0.1", "fix-unverified", "fix unverified"},
+		{"27.0.1.2", "fix-unverified", "fix unverified"},
+		{"27.0.2", "reaches-fix", "fixed by the upgrade"},
+		{"27.0.0_1", "short-of-fix", "not fixed by the upgrade"},
+	}
+	text := func(value *string) string {
+		if value == nil {
+			return "nil"
+		}
+		return *value
+	}
+	for _, c := range cases {
+		snap := snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Installed: []snapshot.Installed{installed},
+			Outdated: []snapshot.Outdated{{Name: "openjdk", Installed: "27.0.0", Current: c.current}}}}
+		fix := "brew upgrade openjdk (27.0.0 to " + c.current + "): " + c.label
+
+		finding := zeroWireFinding(check, snap, false)
+		carried := carryZeroWire(&Previous{SnapshotTakenAt: ptr("2026-11-19T09:00:00Z"), Findings: []Finding{finding}}, nil, nil,
+			snap)
+
+		if finding.Fix != fix || text(finding.Formula.Upgrade) != c.upgrade || finding.Evidence != evidence {
+			t.Errorf("to %s: finding = %q, %s, %q; want %q, %s, %q", c.current, finding.Fix, text(finding.Formula.Upgrade),
+				finding.Evidence, fix, c.upgrade, evidence)
+		}
+		if len(carried) != 1 || carried[0].Fix != fix || text(carried[0].Formula.Upgrade) != c.upgrade {
+			t.Errorf("to %s: carried = %v; want one with %q, %s", c.current, carried, fix, c.upgrade)
 		}
 	}
 }

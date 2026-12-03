@@ -115,9 +115,11 @@ func bitnamiCandidates(formula string) []string {
 // packageRevision is a Bitnami version with a package revision after its last hyphen, as in 27.0.1-1.
 var packageRevision = regexp.MustCompile(`^(.+)-[0-9]+$`)
 
-// bound is a version in a Bitnami range: the version without a package revision, its key, and whether it had one. A
-// bound with a revision is a Bitnami build of that version, which may or may not hold a fix the version itself lacks.
+// bound is a version in a Bitnami range: the text OSV gives, the version without a package revision, its key, and
+// whether it had one. A bound with a revision is a Bitnami build of that version, which may or may not hold a fix the
+// version itself lacks.
 type bound struct {
+	text    string
 	version string
 	key     []string
 	revised bool
@@ -129,7 +131,7 @@ func parseBound(text string) (bound, bool) {
 		version, revised = match[1], true
 	}
 	key, ok := versionKey(version)
-	return bound{version, key, revised}, ok
+	return bound{text, version, key, revised}, ok
 }
 
 // patchLine is a version key's first three parts, with zeros for any it lacks.
@@ -333,7 +335,7 @@ func checkCVE(formula string, installed *snapshot.Installed, cve string, results
 		read := readRecord(result.Record, name, key)
 		age := hoursSince(now, result.StandIn)
 		if read.says == verdictAffected {
-			check.Verdict, check.FixedIn, check.RecordAgeHours = verdictAffected, versionOf(read.fixed), age
+			check.Verdict, check.FixedIn, check.RecordAgeHours = verdictAffected, boundText(read.fixed), age
 			return check
 		}
 		says[read.says] = true
@@ -357,17 +359,38 @@ func checkCVE(formula string, installed *snapshot.Installed, cve string, results
 	if !says[verdictFixed] {
 		return unverified(reasonNoRecord)
 	}
-	check.Verdict, check.FixedIn, check.RecordAgeHours = verdictFixed, versionOf(clear), oldest
+	check.Verdict, check.FixedIn, check.RecordAgeHours = verdictFixed, boundText(clear), oldest
 	return check
 }
 
-// versionOf is a bound's version without its package revision, or nil with no bound.
-func versionOf(b *bound) *string {
+// boundText is a bound as OSV gives it, with any package revision, or nil with no bound.
+func boundText(b *bound) *string {
 	if b == nil {
 		return nil
 	}
-	version := b.version
-	return &version
+	text := b.text
+	return &text
+}
+
+// boundReach is the upgrade key for upgrading to target, for a zero-wire finding fixed at the bounds fixedVersions holds
+// as OSV gives them, at most one: at or past the bound, or past the patch line of a Bitnami build's bound, the upgrade
+// reaches the fix; below it, it falls short; on that patch line, the fix is unverified, as a check of that version is.
+func boundReach(target string, fixedVersions []string) string {
+	targetKey, ok := versionKey(target)
+	if !ok || len(fixedVersions) != 1 {
+		return fixUnverified
+	}
+	fixed, ok := parseBound(fixedVersions[0])
+	if !ok {
+		return fixUnverified
+	}
+	switch holds(targetKey, fixed, true, false) {
+	case yes:
+		return reachesFix
+	case no:
+		return shortOfFix
+	}
+	return fixUnverified
 }
 
 // installedFormula is the formula Homebrew lists by name, nil when it lists none; cask is true when the name is a cask's.
@@ -433,7 +456,11 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
 	evidence := fmt.Sprintf("OSV's Bitnami ranges for %s hold %s %s; ", check.CVE, check.Formula, version)
 	if check.FixedIn != nil {
 		fixed = append(fixed, *check.FixedIn)
-		evidence += "fixed in " + *check.FixedIn + "."
+		evidence += "fixed in " + *check.FixedIn
+		if b, _ := parseBound(*check.FixedIn); b.revised {
+			evidence += fmt.Sprintf(", a Bitnami build of %s, so %[1]s itself may or may not hold the fix", b.version)
+		}
+		evidence += "."
 	} else {
 		evidence += "no fixed version is listed."
 	}
@@ -442,8 +469,8 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool) Finding {
 		severity = "critical"
 		evidence += " CISA lists it as exploited in the wild (KEV)."
 	}
-	fix, upgradeTo, upgrade := upgradeAdvice(snap.Brew.Outdated, outdatedName(snap, check.Formula), version, fixed,
-		checkedAtInstalled)
+	fix, upgradeTo, upgrade := upgradeOffer(snap.Brew.Outdated, outdatedName(snap, check.Formula), checkedAtInstalled,
+		func(target string) string { return boundReach(target, fixed) })
 	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
 		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
 	found.CVEs = []string{check.CVE}
@@ -488,8 +515,8 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 				"finds that version fixed.", formula.Name, *installed.Version)
 			formula.UpgradeTo, formula.Upgrade = nil, nil
 		} else {
-			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeAdvice(snap.Brew.Outdated, outdatedName(snap, formula.Name),
-				formula.Version, formula.FixedVersions, checkedAtInstalled)
+			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeOffer(snap.Brew.Outdated, outdatedName(snap, formula.Name),
+				checkedAtInstalled, func(target string) string { return boundReach(target, formula.FixedVersions) })
 		}
 		item.Formula = &formula
 		carried = append(carried, item)

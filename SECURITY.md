@@ -71,7 +71,8 @@ third-party text. The plugin treats them as data:
   id it asked for, never an id OSV sent, and it reads `osv.json` as malformed when the file keeps a
   record under anything but a CVE or Bitnami id. Of a record's text, only
   a fixed version reaches the report, the brief and the pane, and only one that reads as a plain dotted
-  version such as `4.0.10`: the check counts a record with any other version as one it cannot read.
+  version such as `4.0.10`, or one with a Bitnami build number such as `27.0.1-1`: the check counts a
+  record with any other version as one it cannot read.
   The report puts the error of a failed lookup, which names the address asked, in the fenced block of
   failed fetches.
 - The scan keeps only a Zero Wire briefing's slug, title, CVE ids, tags and review date, never its
