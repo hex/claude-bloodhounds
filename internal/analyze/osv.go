@@ -499,7 +499,7 @@ func zeroWireFinding(check Check, snap snapshot.Snapshot, inKEV bool, judge upgr
 		severity = "critical"
 		evidence += " CISA lists it as exploited in the wild (KEV)."
 	}
-	fix, upgradeTo, upgrade := upgradeOffer(snap.Brew.Outdated, outdatedName(snap, check.Formula), checkedAtInstalled,
+	fix, upgradeTo, upgrade := upgradeOffer(snap, outdatedName(snap, check.Formula), checkedAtInstalled,
 		func(target string) string { return judge(check.Formula, check.CVE, target) })
 	found := newFinding(zeroWireFingerprint(check.CVE, check.Formula), "zero-wire", "zero-wire", severity,
 		fmt.Sprintf("%s %s is affected by %s", check.Formula, version, check.CVE), evidence, fix)
@@ -547,7 +547,7 @@ func carryZeroWire(previous *Previous, have []Finding, checks map[string][]Check
 				"finds that version fixed.", formula.Name, *installed.Version)
 			formula.UpgradeTo, formula.Upgrade = nil, nil
 		} else {
-			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeOffer(snap.Brew.Outdated, outdatedName(snap, formula.Name),
+			item.Fix, formula.UpgradeTo, formula.Upgrade = upgradeOffer(snap, outdatedName(snap, formula.Name),
 				checkedAtInstalled, func(target string) string { return judge(formula.Name, old.CVEs[0], target) })
 		}
 		item.Formula = &formula

@@ -40,8 +40,10 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    that the list may be out of date and that `/claude-bloodhounds:scan` brings it up to date, then go on.
 2. Take its `findings` whose `kind` is `brew-vuln`, whose `formula.name` is the argument and whose
    `status` is not `suppressed`. If there are none, say that the last scan has no open advisory for
-   that formula, and stop. If `formula.upgrade_to` is null, Homebrew has nothing newer to install:
-   show the finding's `fix`, which says why, and stop.
+   that formula, and stop. If `formula.upgrade_to` is null, the last scan saw nothing newer to install:
+   show the finding's `fix`, which says why, and stop. A fix that ends "Run `brew update`, then scan
+   again." means Homebrew may have a newer version the scan did not see: tell the user to run
+   `brew update` and then `/claude-bloodhounds:scan`, and never run `brew update` yourself.
 3. List the advisories, one line each: id, severity, whether the CISA Known Exploited Vulnerabilities
    (KEV) catalog lists it (`kev`), its Exploit Prediction Scoring System score (`epss`), and what the
    upgrade does for it by `formula.upgrade`: `reaches-fix` is "fixed by the upgrade", `short-of-fix`

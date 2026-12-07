@@ -111,7 +111,7 @@ func buildFindings(snap snapshot.Snapshot, fresh []Finding, previous *Previous) 
 		}
 		if old.Kind == "brew-vuln" {
 			// The upgrade on offer is the one Homebrew has now, not the one it had at the last scan.
-			fix, upgradeTo, upgrade := upgradeAdvice(snap.Brew.Outdated, old.Formula.Name, old.Formula.Version,
+			fix, upgradeTo, upgrade := upgradeAdvice(snap, old.Formula.Name, old.Formula.Version,
 				old.Formula.FixedVersions, notRecheckedHere)
 			formula := *old.Formula
 			formula.UpgradeTo, formula.Upgrade = upgradeTo, upgrade

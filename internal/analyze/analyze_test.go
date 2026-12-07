@@ -12,6 +12,9 @@ import (
 	"claude-bloodhounds/internal/snapshot"
 )
 
+// scanMoment is when these tests' snapshots were taken and when their Homebrew last checked for updates.
+var scanMoment = "2026-11-20T09:00:00Z"
+
 // The cases of tests/test_collectors.py's test_the_fix_offers_an_upgrade_only_when_homebrew_has_a_newer_version: upgrading
 // examplelib from 1.0.0 to 1.0.3.
 func TestAnUpgradeReachesFallsShortOfOrLeavesUnverifiedAnAdvisorysFix(t *testing.T) {
@@ -68,7 +71,8 @@ func TestTheFixOffersAnUpgradeOnlyWhenHomebrewHasANewerVersion(t *testing.T) {
 			"to see whether it has a newer version.", "nil", "nil"},
 	}
 	for _, c := range cases {
-		fix, upgradeTo, upgrade := upgradeAdvice(c.outdated, c.name, "1.0.0", []string{"1.0.1"}, c.checkedAt)
+		snap := snapshot.Snapshot{TakenAt: scanMoment, Brew: snapshot.Brew{Present: true, Outdated: c.outdated, UpdatedAt: &scanMoment}}
+		fix, upgradeTo, upgrade := upgradeAdvice(snap, c.name, "1.0.0", []string{"1.0.1"}, c.checkedAt)
 		if fix != c.fix || text(upgradeTo) != c.upgradeTo || text(upgrade) != c.upgrade {
 			t.Errorf("upgradeAdvice(%s, %s) = %q, %s, %s; want %q, %s, %s", c.name, c.checkedAt, fix, text(upgradeTo),
 				text(upgrade), c.fix, c.upgradeTo, c.upgrade)
@@ -135,7 +139,8 @@ func TestAnAdvisoryTakesTheHighestEPSSScoreOfItsCVEIds(t *testing.T) {
 		{Formula: "examplelib", Version: "1.0.0", Vulnerabilities: []snapshot.Advisory{advisory}}}}
 	scores := map[string]float64{"CVE-2099-0001": 0.1, "CVE-2099-0002": 0.4, "CVE-2099-0003": 0.2}
 
-	found := brewFindings(snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{}, Vulns: &vulns}}, nil, scores)
+	found := brewFindings(snapshot.Snapshot{TakenAt: scanMoment, Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{},
+		Vulns: &vulns, UpdatedAt: &scanMoment}}, nil, scores)
 
 	if len(found) != 1 || found[0].EPSS == nil || *found[0].EPSS != 0.4 {
 		t.Errorf("brewFindings = %+v, want one finding with EPSS 0.4", found)
@@ -165,7 +170,8 @@ func TestAnAdvisorysSeverityFollowsItsRatingOnlyWhenAFixIsPublished(t *testing.T
 			CVEs: []string{"CVE-2099-0601"}, FixedVersions: c.fixed, FixCommits: []string{}, FixPublished: c.published}
 		vulns := snapshot.Vulns{Complete: true, Findings: []snapshot.VulnFormula{
 			{Formula: "examplelib", Version: "1.0.0", Vulnerabilities: []snapshot.Advisory{advisory}}}}
-		found := brewFindings(snapshot.Snapshot{Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{}, Vulns: &vulns}}, nil, nil)
+		found := brewFindings(snapshot.Snapshot{TakenAt: scanMoment, Brew: snapshot.Brew{Present: true, Outdated: []snapshot.Outdated{},
+			Vulns: &vulns, UpdatedAt: &scanMoment}}, nil, nil)
 		if len(found) != 1 {
 			t.Fatalf("%s with fixes %q: %d findings, want 1", c.rating, c.fixed, len(found))
 		}

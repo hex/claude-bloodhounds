@@ -1,11 +1,16 @@
-// ABOUTME: Reads Homebrew: the installed formulae and casks, what brew outdated lists, and the advisories brew vulns finds.
+// ABOUTME: Reads Homebrew: the installed formulae and casks, what brew outdated lists, the advisories brew vulns finds, and
+// ABOUTME: when it last checked for updates.
 // ABOUTME: A name or version outside its characters is skipped or read as unknown with an error, never quoted as found.
 package collect
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,8 +56,39 @@ func collectBrew(sources Sources, errs *errorList) (snapshot.Brew, error) {
 	if brew.Outdated, err = brewOutdated(*sources.Brew, errs); err != nil {
 		return brew, err
 	}
-	brew.Vulns, err = brewVulns(*sources.Brew, errs)
+	if brew.Vulns, err = brewVulns(*sources.Brew, errs); err != nil {
+		return brew, err
+	}
+	brew.UpdatedAt, err = brewUpdatedAt(*sources.Brew, errs)
 	return brew, err
+}
+
+// brewUpdatedAt is when Homebrew last checked for updates: the modification time of .git/FETCH_HEAD in the folder brew
+// --repository names, which Homebrew touches at every check and reads to decide whether its automatic update is due. The
+// scan runs brew with that update off, so every version brew outdated compares with is as old as this moment. It is nil
+// when brew --repository fails or names no absolute path, or the file cannot be read.
+func brewUpdatedAt(tool run.Tool, errs *errorList) (*string, error) {
+	const collector = "brew.updated_at"
+	answer, ok, err := outputOf(tool, "brew", collector, errs, "--repository")
+	if err != nil || !ok {
+		return nil, err
+	}
+	repository := strings.TrimSuffix(answer.Stdout, "\n")
+	if !filepath.IsAbs(repository) || strings.ContainsAny(repository, "\n\x00") {
+		errs.add(collector, "brew --repository printed no absolute path")
+		return nil, nil
+	}
+	info, err := os.Stat(filepath.Join(repository, ".git", "FETCH_HEAD"))
+	if err != nil {
+		var failed *fs.PathError
+		if !errors.As(err, &failed) {
+			return nil, err
+		}
+		errs.add(collector, "cannot read when Homebrew last checked for updates: .git/FETCH_HEAD in its folder: "+failed.Err.Error())
+		return nil, nil
+	}
+	updated := info.ModTime().UTC().Format(snapshot.TimeFormat)
+	return &updated, nil
 }
 
 // validFormula returns name as text when it is text of a formula name's characters; ok is false, with the skipped name

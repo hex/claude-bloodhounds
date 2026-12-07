@@ -33,7 +33,7 @@ daily scan needs a plugin installed from a marketplace or kept in `~/.claude/ski
 | Remote Management | Whether `/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd` exists. launchd keeps the agent alive only while it does. |
 | TCP ports in the listen state | `lsof -nP -iTCP -sTCP:LISTEN`, and each process's executable path from the kernel (`proc_pidpath`) |
 | Apps | The `Info.plist` of each `.app` in `/Applications` and `~/Applications`, one folder deep |
-| Homebrew | `brew list --formula --versions`, `brew list --cask --versions`, `brew outdated --json=v2 --greedy`, `brew vulns --json` |
+| Homebrew | `brew list --formula --versions`, `brew list --cask --versions`, `brew outdated --json=v2 --greedy`, `brew vulns --json`, and `brew --repository` for the folder whose `.git/FETCH_HEAD` Homebrew touches when it checks for updates |
 
 `lsof` without root lists only your own processes, so ports that launchd opens for system services
 are not in the port list. The sharing rows cover the ones that matter.
@@ -43,6 +43,13 @@ error. The report shows unknown, never clean. The findings that section produced
 carry forward, marked as not rechecked, instead of showing as resolved. The same goes for the
 advisories of a formula that `brew vulns` skipped or did not scan, or checked against Homebrew's
 current version because it could not tell the installed one (`outdated_without_sbom`).
+
+The scan runs every `brew` command with `HOMEBREW_NO_AUTO_UPDATE=1` and never runs `brew update`,
+so `brew outdated` compares with the versions Homebrew knew of at its last update check. The scan
+reads when that was from the modification time of `.git/FETCH_HEAD` in Homebrew's folder and writes
+it to `snapshot.json` as `brew.updated_at`, null when it can't read it. A check over 24 h before the
+scan, Homebrew's default wait between automatic updates, or one the scan can't date, gets the
+`coverage:brew-metadata-stale` finding, which says to run `brew update` and scan again.
 
 ## Findings and severity
 
@@ -61,6 +68,7 @@ current version because it could not tell the installed one (`outdated_without_s
 | A process outside Apple's system folders that listens on every interface while the firewall is off or unknown | `listener:any:<port>:<process>` | medium |
 | Outdated formulae and casks, in one finding | `brew-outdated` | info |
 | `brew vulns` did not check every formula | `coverage:brew-vulns-incomplete` | info |
+| Homebrew last checked for updates over 24 h before the scan, or the scan can't tell when | `coverage:brew-metadata-stale` | info |
 | A check that failed | `coverage:collector:<check>` | info |
 | A check that ran and skipped some items, such as an app whose `Info.plist` it can't read | `coverage:partial:<check>` | info |
 | No KEV catalog, cached or fetched | `coverage:kev-unavailable` | info |
@@ -322,7 +330,11 @@ A `zero-wire` finding's labels come from a check of Homebrew's version instead; 
 [Checking a formula match](#checking-a-formula-match). The report's Homebrew advisories table and the session-start note use the same labels.
 
 A vulnerable formula Homebrew has no newer version of gets the fix "Homebrew has no newer version
-yet". An advisory carried from an earlier scan whose formula is not outdated now asks for a recheck
+yet", but only when Homebrew checked for updates within the 24 h before the scan. After an older
+check, or one the scan can't date, Homebrew may have a newer version the scan did not see, so the
+fix says how many days ago the check was and to run `brew update`, then scan again. The brief lists
+those formulae on a line of their own and never offers them: run `brew update` yourself, since the
+scan and the brief never do. An advisory carried from an earlier scan whose formula is not outdated now asks for a recheck
 once `brew vulns` checks that formula again, since an upgrade may have fixed it.
 
 For the formulae you pick, the brief first runs `brew upgrade --dry-run --formula <names>` and shows
@@ -463,5 +475,6 @@ one gets.
 | A section reads unknown | The Coverage section of `report.md` gives the command's error. `softwareupdate` needs the network. |
 | `coverage:partial` says a check skipped items | The Coverage section of `report.md` says what the scan skipped and why: a name, version, advisory id, severity or fixed version the scan doesn't accept, a control or invisible character, or an `Info.plist` it can't read. It names an item only where the name is safe to show: it counts the apps and system extensions it skipped, leaves out a package name or advisory id it refused, and names 20 apps whose `Info.plist` it can't read, then counts the rest. Check those items yourself. A rerun skips them again until they change. |
 | `coverage:brew-vulns-incomplete` lists formulae from taps | `brew vulns` skips formulae from untrusted taps until you run `brew trust` on them. |
+| `coverage:brew-metadata-stale`, or a fix that says to run `brew update` | Homebrew last checked for updates over 24 h before the scan, so it may have newer versions than the scan saw. This happens on every scan when your shell sets `HOMEBREW_NO_AUTO_UPDATE`. Run `brew update`, then scan again. |
 | A scheduled scan did not run | The error is in `~/Library/Logs/claude-bloodhounds/scan.err.log`. `/claude-bloodhounds:schedule status` says whether launchd has the agent loaded. |
 | "is not a schema 3 file" | Another version of claude-bloodhounds wrote `findings.json`. Delete it and scan again. The next scan starts over and reports everything as new. |

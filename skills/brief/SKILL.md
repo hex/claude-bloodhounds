@@ -103,7 +103,11 @@ on the Mac. Exit 1 or 2 prints why on stderr: show it and stop.
    fixed on the Python scan's word.
    Never offer a formula whose fix says Homebrew has no newer version, or that reading the outdated
    list failed: upgrading it changes nothing. Say that its advisories stay open until Homebrew ships a
-   fix. Never offer a formula whose fix starts "Carried from an earlier scan": for a `brew-vuln` finding,
+   fix. Never offer a formula whose fix ends "Run `brew update`, then scan again." either. Homebrew
+   last checked for updates too long ago, or at a time the scan could not tell, so it may have a newer
+   version that the scan did not see. Never say Homebrew has no newer version of it, and never run
+   `brew update` yourself: tell the user to run it, then to scan again with
+   `/claude-bloodhounds:scan`. Never offer a formula whose fix starts "Carried from an earlier scan": for a `brew-vuln` finding,
    `brew vulns` did not recheck it this run, so say it stays open until `brew vulns` checks that formula
    again; a `zero-wire` one stays open until a scan's check against OSV says fixed, the user
    uninstalls the formula, or the user removes Homebrew.
