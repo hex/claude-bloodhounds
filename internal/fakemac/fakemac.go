@@ -198,7 +198,8 @@ func (m *Mac) Called(name string) bool {
 }
 
 // Clean answers as a patched Mac: every setting on, nothing shared, no updates, one process outside Apple's folders
-// listening on 127.0.0.1 only, and Homebrew with two formulae, one cask, nothing outdated and no advisories.
+// listening on 127.0.0.1 only, and Homebrew with two formulae, one cask, nothing outdated, no advisories and an update
+// check at lastUpdateCheck.
 func (m *Mac) Clean() {
 	m.RespondFixed("sw_vers", Response{Out: "ProductName:\t\tmacOS\nProductVersion:\t\t27.0\nBuildVersion:\t\t26A100\n"})
 	m.RespondFixed("softwareupdate", Response{Err: "Software Update Tool\n\nFinding available software\nNo new software available.\n"})
@@ -217,6 +218,41 @@ func (m *Mac) Clean() {
 	m.Respond("brew", "list --cask --versions", Response{Out: "example-cask 4.0\n"})
 	m.Respond("brew", "outdated --json=v2 --greedy", Response{Out: `{"formulae": [], "casks": []}`})
 	m.BrewVulns(VulnsReport{})
+	m.BrewCheckedForUpdates(lastUpdateCheck)
+}
+
+// lastUpdateCheck is when a clean fake Mac's Homebrew last checked for updates: later than any moment a test scans at,
+// so no scan finds the check too long ago.
+var lastUpdateCheck = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// fetchHead is the file Homebrew touches whenever it checks for updates, in the folder the fake brew --repository names.
+func (m *Mac) fetchHead() string {
+	return filepath.Join(m.Root, "homebrew", ".git", "FETCH_HEAD")
+}
+
+// BrewCheckedForUpdates makes brew --repository name a folder inside the root whose .git/FETCH_HEAD was last modified at
+// the moment given, as Homebrew leaves it after checking for updates then.
+func (m *Mac) BrewCheckedForUpdates(at time.Time) {
+	m.t.Helper()
+	path := m.fetchHead()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		m.t.Fatal(err)
+	}
+	m.Respond("brew", "--repository", Response{Out: filepath.Join(m.Root, "homebrew") + "\n"})
+}
+
+// BrewNeverCheckedForUpdates removes the .git/FETCH_HEAD of the folder brew --repository names.
+func (m *Mac) BrewNeverCheckedForUpdates() {
+	m.t.Helper()
+	if err := os.Remove(m.fetchHead()); err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 // Formula is a formula as brew vulns lists it in findings, with the fields support.py's formula gives it.
