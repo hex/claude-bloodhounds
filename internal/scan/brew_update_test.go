@@ -6,6 +6,8 @@
 package scan
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -152,6 +154,48 @@ func TestAZeroWireFindingAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
 	if got, want := c.finding(doc, nodeFingerprint).Fix, "Homebrew last checked for updates 3 days ago, so it may have a newer "+
 		"version of node that this scan did not see. Run `brew update`, then scan again."; got != want {
 		t.Errorf("fix = %q, want %q", got, want)
+	}
+}
+
+// brew vulns did not recheck otherlib on the second scan, so its advisory is carried; Homebrew may still have a newer
+// version than it knew of at its old update check.
+func TestACarriedAdvisoryAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
+	t.Parallel()
+	c := newUpdateCase(t)
+	c.mac.BrewCheckedForUpdates(now.Add(-25 * time.Hour))
+	c.scan(now)
+	c.mac.BrewVulns(fakemac.VulnsReport{Skipped: []string{"otherlib"}})
+
+	doc := c.scan(now.Add(time.Hour))
+
+	carried := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108")
+	if want := "Homebrew last checked for updates 1 day ago, so it may have a newer version of otherlib that this scan did " +
+		"not see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
+		t.Errorf("otherlib = carried_from %s, fix %q; want 2026-11-20T09:00:00Z, %q", text(carried.CarriedFrom), carried.Fix, want)
+	}
+	lines := strings.Split(c.markdown(doc, 2), "\n")
+	if want := "Homebrew may have a newer version of these; run `brew update`, then scan again: " +
+		"[otherlib](https://formulae.brew.sh/formula/otherlib) 2.0.0 (1 high)."; !slices.Contains(lines, want) {
+		t.Errorf("the brief lacks the line %q:\n%s", want, strings.Join(lines, "\n"))
+	}
+}
+
+// OSV is down on the second scan, so the Zero Wire finding of node is carried.
+func TestACarriedZeroWireFindingAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
+	t.Parallel()
+	c := newOSVCase(t)
+	c.mac.BrewCheckedForUpdates(now.Add(-3 * 24 * time.Hour))
+	c.scan(now)
+	if err := os.Remove(filepath.Join(c.data, "osv.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := c.scanWith(now.Add(time.Hour), c.down("osv"))
+
+	carried := c.finding(doc, nodeFingerprint)
+	if want := "Homebrew last checked for updates 3 days ago, so it may have a newer version of node that this scan did not " +
+		"see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
+		t.Errorf("node = carried_from %s, fix %q; want 2026-11-20T09:00:00Z, %q", text(carried.CarriedFrom), carried.Fix, want)
 	}
 }
 
