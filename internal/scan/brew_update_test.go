@@ -1,5 +1,5 @@
-// ABOUTME: Tests what a scan says of a vulnerable formula brew outdated does not list, by when Homebrew last checked for
-// ABOUTME: updates: nothing newer after a check within a day, and to run brew update after an older or unknown one.
+// ABOUTME: Tests what a scan says of a vulnerable formula brew outdated does not list, by when Homebrew last refreshed its
+// ABOUTME: list of versions: nothing newer within a day of it, and to run brew update after longer or when unknown.
 
 //go:build darwin
 
@@ -18,13 +18,10 @@ import (
 )
 
 const (
-	nothingNewer = "Homebrew has no newer version of otherlib yet. Remove it if you do not need it."
-	checkUnknown = "The scan could not tell when Homebrew last checked for updates, so it may have a newer version of " +
-		"otherlib that this scan did not see. Run `brew update`, then scan again."
-	staleFingerprint = "coverage:brew-metadata-stale"
-	staleTitle       = "Homebrew's list of versions may be out of date"
-	staleFix         = "The scan never updates Homebrew, so it sees only the versions Homebrew knew of at its last check. " +
-		"Run `brew update`, then scan again."
+	nothingNewer   = "Homebrew has no newer version of otherlib yet. Remove it if you do not need it."
+	refreshUnknown = "The scan could not tell when Homebrew last refreshed its list of versions, so it may have a newer " +
+		"version of otherlib that this scan did not see. Run `brew update`, then scan again."
+	examplelibUpgrade = "brew upgrade examplelib (1.0.0 to 1.0.3): fixed by the upgrade"
 )
 
 // newUpdateCase is a Mac whose examplelib and otherlib have one advisory each, with brew outdated listing only
@@ -40,77 +37,116 @@ func newUpdateCase(t *testing.T) *scanCase {
 	return c
 }
 
-func TestHomebrewHasNoNewerVersionOnlyAfterAnUpdateCheckWithinADay(t *testing.T) {
+// updatedAt is brew.updated_at of the snapshot the last scan wrote; present is false when the snapshot lacks the key.
+func (c *scanCase) updatedAt() (value any, present bool) {
+	c.t.Helper()
+	value, present = c.snapshot()["brew"].(map[string]any)["updated_at"]
+	return value, present
+}
+
+func TestHomebrewHasNoNewerVersionOnlyWithinADayOfRefreshingItsVersions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
-		checked   time.Duration
+		refreshed time.Duration
 		updatedAt string
 		fix       string
-		evidence  string
 	}{
-		{"a day ago", 24 * time.Hour, "2026-11-19T09:00:00Z", nothingNewer, ""},
+		{"a day ago", 24 * time.Hour, "2026-11-19T09:00:00Z", nothingNewer},
 		{"a second over a day ago", 24*time.Hour + time.Second, "2026-11-19T08:59:59Z",
-			"Homebrew last checked for updates 1 day ago, so it may have a newer version of otherlib that this scan did " +
-				"not see. Run `brew update`, then scan again.",
-			"Homebrew last checked for updates at 2026-11-19T08:59:59Z, 1 day before this scan."},
+			"Homebrew last refreshed its list of versions 1 day ago, so it may have a newer version of otherlib that this " +
+				"scan did not see. Run `brew update`, then scan again."},
 		{"a second under 22 days ago", 22*24*time.Hour - time.Second, "2026-10-29T09:00:01Z",
-			"Homebrew last checked for updates 21 days ago, so it may have a newer version of otherlib that this scan did " +
-				"not see. Run `brew update`, then scan again.",
-			"Homebrew last checked for updates at 2026-10-29T09:00:01Z, 21 days before this scan."},
+			"Homebrew last refreshed its list of versions 21 days ago, so it may have a newer version of otherlib that this " +
+				"scan did not see. Run `brew update`, then scan again."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := newUpdateCase(t)
-			c.mac.BrewCheckedForUpdates(now.Add(-tc.checked))
+			c.mac.BrewRefreshedVersions(now.Add(-tc.refreshed))
 
 			doc := c.scan(now)
 
-			snapshot := c.snapshot()
-			if got := snapshot["brew"].(map[string]any)["updated_at"]; got != tc.updatedAt {
+			if got, _ := c.updatedAt(); got != tc.updatedAt {
 				t.Errorf("updated_at = %v, want %s", got, tc.updatedAt)
 			}
-			if got, want := snapshot["errors"], collectorErrors(); !reflect.DeepEqual(got, want) {
+			if got, want := c.snapshot()["errors"], collectorErrors(); !reflect.DeepEqual(got, want) {
 				t.Errorf("errors = %q, want none", got)
 			}
 			if fix := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108").Fix; fix != tc.fix {
 				t.Errorf("otherlib fix = %q, want %q", fix, tc.fix)
 			}
 			listed := c.finding(doc, "brew-vuln:examplelib:CVE-2099-0107")
-			if want := "brew upgrade examplelib (1.0.0 to 1.0.3): fixed by the upgrade"; listed.Fix != want ||
-				text(listed.Formula.UpgradeTo) != "1.0.3" {
-				t.Errorf("examplelib = fix %q, upgrade_to %s; want %q, 1.0.3", listed.Fix, text(listed.Formula.UpgradeTo), want)
+			if listed.Fix != examplelibUpgrade || text(listed.Formula.UpgradeTo) != "1.0.3" {
+				t.Errorf("examplelib = fix %q, upgrade_to %s; want %q, 1.0.3", listed.Fix, text(listed.Formula.UpgradeTo),
+					examplelibUpgrade)
 			}
-			if tc.evidence == "" {
-				if slices.Contains(fingerprints(doc), staleFingerprint) {
-					t.Errorf("the scan has %s after an update check %s", staleFingerprint, tc.name)
-				}
-				return
-			}
-			stale := c.finding(doc, staleFingerprint)
-			got := []string{stale.Kind, stale.Source, stale.Severity, stale.Title, stale.Evidence, stale.Fix}
-			if want := []string{"coverage", "coverage", "info", staleTitle, tc.evidence, staleFix}; !reflect.DeepEqual(got, want) {
-				t.Errorf("%s = %q, want %q", staleFingerprint, got, want)
+			if want := []string{"coverage:kev-unavailable"}; !reflect.DeepEqual(coverageFingerprints(doc), want) {
+				t.Errorf("coverage = %v, want %v", coverageFingerprints(doc), want)
 			}
 		})
 	}
 }
 
-func TestAnUpdateCheckTheScanCannotDateIsUnknownNotRecent(t *testing.T) {
+// Homebrew keeps the list beside its ETag and its unpacked payload, and keeps one list per macOS version it ran on.
+func TestTheVersionsAreAsOldAsTheNewestPackagesFile(t *testing.T) {
 	t.Parallel()
+	c := newUpdateCase(t)
+	c.mac.BrewRefreshedVersions(now.Add(-30 * 24 * time.Hour))
+	c.mac.BrewVersionsFile("packages.arm64_sequoia.jws.json", now.Add(-2*time.Hour))
+	for _, other := range []string{"packages.arm64_tahoe.jws.json.etag", "packages.arm64_tahoe.jws.json.etag.url",
+		"packages.arm64_tahoe.jws.json.payload", "packages.arm64_tahoe.jws.json.payload.index", "executables.txt",
+		"formula.arm64_tahoe.jws.json"} {
+		c.mac.BrewVersionsFile(other, now.Add(-time.Hour))
+	}
+	if err := os.Mkdir(filepath.Join(c.mac.BrewVersionsFolder(), "packages.folder.jws.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := c.scan(now)
+
+	if got, _ := c.updatedAt(); got != "2026-11-20T07:00:00Z" {
+		t.Errorf("updated_at = %v, want 2026-11-20T07:00:00Z", got)
+	}
+	if fix := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108").Fix; fix != nothingNewer {
+		t.Errorf("otherlib fix = %q, want %q", fix, nothingNewer)
+	}
+}
+
+func TestVersionsTheScanCannotDateAreUnknownNotCurrent(t *testing.T) {
+	t.Parallel()
+	removeAll := func(path string) func(c *scanCase) {
+		return func(c *scanCase) {
+			if err := os.RemoveAll(filepath.Join(c.mac.Root, "brew-cache", path)); err != nil {
+				c.t.Fatal(err)
+			}
+		}
+	}
 	for _, tc := range []struct {
-		name  string
-		undo  func(c *scanCase)
-		error string
+		name   string
+		undo   func(c *scanCase)
+		errors []any
 	}{
-		{"no FETCH_HEAD", func(c *scanCase) { c.mac.BrewNeverCheckedForUpdates() },
-			"cannot read when Homebrew last checked for updates: .git/FETCH_HEAD in its folder: no such file or directory"},
-		{"brew --repository fails", func(c *scanCase) {
-			c.mac.Respond("brew", "--repository", fakemac.Response{Err: "Error: no repository", Code: 1})
-		}, "brew exited 1: Error: no repository"},
-		{"brew --repository names no folder", func(c *scanCase) {
-			c.mac.Respond("brew", "--repository", fakemac.Response{Out: "homebrew\n"})
-		}, "brew --repository printed no absolute path"},
+		{"no packages file", removeAll("api/internal/packages.arm64_tahoe.jws.json"), collectorErrors()},
+		{"only the files beside a packages file", func(c *scanCase) {
+			removeAll("api/internal/packages.arm64_tahoe.jws.json")(c)
+			c.mac.BrewVersionsFile("packages.arm64_tahoe.jws.json.payload", now)
+			c.mac.BrewVersionsFile("packages.arm64_tahoe.jws.json.etag", now)
+		}, collectorErrors()},
+		{"no folder of downloads", removeAll("api"), collectorErrors()},
+		{"a file where the folder of downloads belongs", func(c *scanCase) {
+			removeAll("api/internal")(c)
+			if err := os.WriteFile(c.mac.BrewVersionsFolder(), nil, 0o644); err != nil {
+				c.t.Fatal(err)
+			}
+		}, collectorErrors("brew.updated_at", "cannot read when Homebrew last refreshed its list of versions: api/internal in "+
+			"its cache: not a directory")},
+		{"brew --cache fails", func(c *scanCase) {
+			c.mac.Respond("brew", "--cache", fakemac.Response{Err: "Error: no cache", Code: 1})
+		}, collectorErrors("brew.updated_at", "brew exited 1: Error: no cache")},
+		{"brew --cache names no folder", func(c *scanCase) {
+			c.mac.Respond("brew", "--cache", fakemac.Response{Out: "brew-cache\n"})
+		}, collectorErrors("brew.updated_at", "brew --cache printed no absolute path")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -119,58 +155,56 @@ func TestAnUpdateCheckTheScanCannotDateIsUnknownNotRecent(t *testing.T) {
 
 			doc := c.scan(now)
 
-			snapshot := c.snapshot()
-			if got, present := snapshot["brew"].(map[string]any)["updated_at"]; got != nil || !present {
+			if got, present := c.updatedAt(); got != nil || !present {
 				t.Errorf("updated_at = %v, present %t; want null", got, present)
 			}
-			if got, want := snapshot["errors"], collectorErrors("brew.updated_at", tc.error); !reflect.DeepEqual(got, want) {
-				t.Errorf("errors = %q, want %q", got, want)
+			if got := c.snapshot()["errors"]; !reflect.DeepEqual(got, tc.errors) {
+				t.Errorf("errors = %q, want %q", got, tc.errors)
 			}
-			if fix := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108").Fix; fix != checkUnknown {
-				t.Errorf("otherlib fix = %q, want %q", fix, checkUnknown)
+			if fix := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108").Fix; fix != refreshUnknown {
+				t.Errorf("otherlib fix = %q, want %q", fix, refreshUnknown)
 			}
-			if fix := c.finding(doc, "brew-vuln:examplelib:CVE-2099-0107").Fix; fix != "brew upgrade examplelib (1.0.0 to 1.0.3): fixed by the upgrade" {
-				t.Errorf("examplelib fix = %q, want the upgrade to 1.0.3", fix)
+			if fix := c.finding(doc, "brew-vuln:examplelib:CVE-2099-0107").Fix; fix != examplelibUpgrade {
+				t.Errorf("examplelib fix = %q, want %q", fix, examplelibUpgrade)
 			}
-			stale := c.finding(doc, staleFingerprint)
-			got := []string{stale.Title, stale.Evidence, stale.Fix}
-			if want := []string{staleTitle, "The scan could not tell when Homebrew last checked for updates.", staleFix}; !reflect.DeepEqual(got, want) {
-				t.Errorf("%s = %q, want %q", staleFingerprint, got, want)
+			want := []string{"coverage:kev-unavailable"}
+			if len(tc.errors) > 0 {
+				want = []string{"coverage:collector:brew.updated_at", "coverage:kev-unavailable"}
 			}
-			if want := []string{staleFingerprint, "coverage:collector:brew.updated_at", "coverage:kev-unavailable"}; !reflect.DeepEqual(coverageFingerprints(doc), want) {
+			if !reflect.DeepEqual(coverageFingerprints(doc), want) {
 				t.Errorf("coverage = %v, want %v", coverageFingerprints(doc), want)
 			}
 		})
 	}
 }
 
-func TestAZeroWireFindingAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
+func TestAZeroWireFindingAsksForBrewUpdateWhenTheVersionsAreOld(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)
-	c.mac.BrewCheckedForUpdates(now.Add(-3 * 24 * time.Hour))
+	c.mac.BrewRefreshedVersions(now.Add(-3 * 24 * time.Hour))
 
 	doc := c.scan(now)
 
-	if got, want := c.finding(doc, nodeFingerprint).Fix, "Homebrew last checked for updates 3 days ago, so it may have a newer "+
-		"version of node that this scan did not see. Run `brew update`, then scan again."; got != want {
+	if got, want := c.finding(doc, nodeFingerprint).Fix, "Homebrew last refreshed its list of versions 3 days ago, so it may "+
+		"have a newer version of node that this scan did not see. Run `brew update`, then scan again."; got != want {
 		t.Errorf("fix = %q, want %q", got, want)
 	}
 }
 
 // brew vulns did not recheck otherlib on the second scan, so its advisory is carried; Homebrew may still have a newer
-// version than it knew of at its old update check.
-func TestACarriedAdvisoryAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
+// version than its old list holds.
+func TestACarriedAdvisoryAsksForBrewUpdateWhenTheVersionsAreOld(t *testing.T) {
 	t.Parallel()
 	c := newUpdateCase(t)
-	c.mac.BrewCheckedForUpdates(now.Add(-25 * time.Hour))
+	c.mac.BrewRefreshedVersions(now.Add(-25 * time.Hour))
 	c.scan(now)
 	c.mac.BrewVulns(fakemac.VulnsReport{Skipped: []string{"otherlib"}})
 
 	doc := c.scan(now.Add(time.Hour))
 
 	carried := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108")
-	if want := "Homebrew last checked for updates 1 day ago, so it may have a newer version of otherlib that this scan did " +
-		"not see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
+	if want := "Homebrew last refreshed its list of versions 1 day ago, so it may have a newer version of otherlib that this " +
+		"scan did not see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
 		t.Errorf("otherlib = carried_from %s, fix %q; want 2026-11-20T09:00:00Z, %q", text(carried.CarriedFrom), carried.Fix, want)
 	}
 	lines := strings.Split(c.markdown(doc, 2), "\n")
@@ -181,10 +215,10 @@ func TestACarriedAdvisoryAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
 }
 
 // OSV is down on the second scan, so the Zero Wire finding of node is carried.
-func TestACarriedZeroWireFindingAsksForBrewUpdateAfterAnOldUpdateCheck(t *testing.T) {
+func TestACarriedZeroWireFindingAsksForBrewUpdateWhenTheVersionsAreOld(t *testing.T) {
 	t.Parallel()
 	c := newOSVCase(t)
-	c.mac.BrewCheckedForUpdates(now.Add(-3 * 24 * time.Hour))
+	c.mac.BrewRefreshedVersions(now.Add(-3 * 24 * time.Hour))
 	c.scan(now)
 	if err := os.Remove(filepath.Join(c.data, "osv.json")); err != nil {
 		t.Fatal(err)
@@ -193,8 +227,8 @@ func TestACarriedZeroWireFindingAsksForBrewUpdateAfterAnOldUpdateCheck(t *testin
 	doc := c.scanWith(now.Add(time.Hour), c.down("osv"))
 
 	carried := c.finding(doc, nodeFingerprint)
-	if want := "Homebrew last checked for updates 3 days ago, so it may have a newer version of node that this scan did not " +
-		"see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
+	if want := "Homebrew last refreshed its list of versions 3 days ago, so it may have a newer version of node that this " +
+		"scan did not see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
 		t.Errorf("node = carried_from %s, fix %q; want 2026-11-20T09:00:00Z, %q", text(carried.CarriedFrom), carried.Fix, want)
 	}
 }
@@ -202,9 +236,9 @@ func TestACarriedZeroWireFindingAsksForBrewUpdateAfterAnOldUpdateCheck(t *testin
 func TestTheBriefListsFormulaeThatWaitForBrewUpdateApartFromThoseWithNothingNewer(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		checked time.Duration
-		line    string
+		name      string
+		refreshed time.Duration
+		line      string
 	}{
 		{"within a day", time.Hour, "Homebrew has no newer version yet, so these stay open: " +
 			"[otherlib](https://formulae.brew.sh/formula/otherlib) 2.0.0 (1 high)."},
@@ -214,7 +248,7 @@ func TestTheBriefListsFormulaeThatWaitForBrewUpdateApartFromThoseWithNothingNewe
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := newUpdateCase(t)
-			c.mac.BrewCheckedForUpdates(now.Add(-tc.checked))
+			c.mac.BrewRefreshedVersions(now.Add(-tc.refreshed))
 
 			lines := strings.Split(c.markdown(c.scan(now), 1), "\n")
 
