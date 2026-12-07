@@ -379,7 +379,9 @@ is `coverage:partial` in a Go scan and `coverage:collector` in a Python one, so 
 the two resolves one and reports the other as new. After a Python scan, the band counts such a skip as a
 failed check and the brief lists it under Not checked, unless you suppressed that finding. The Python
 version has no Zero Wire checks either: each Python run resolves every `zero-wire` finding, so the band
-shows no Zero Wire match, and the next Go scan reports each one still affected as new.
+shows no Zero Wire match, and the next Go scan reports each one still affected as new. The Python
+version also never reads the age of Homebrew's list of versions: its fix says "Homebrew has no newer
+version yet" for a formula `brew outdated` does not list, whatever the age of that list.
 
 Each run first checks that Claude Code still lists the plugin, by name, so a disabled plugin still
 counts: it reads `installed_plugins.json` in Claude Code's plugins folder (`~/.claude/plugins/` by
