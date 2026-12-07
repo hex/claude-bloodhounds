@@ -1,5 +1,5 @@
 // ABOUTME: Reads Homebrew: the installed formulae and casks, what brew outdated lists, the advisories brew vulns finds, and
-// ABOUTME: when it last checked for updates.
+// ABOUTME: when it last refreshed its list of versions.
 // ABOUTME: A name or version outside its characters is skipped or read as unknown with an error, never quoted as found.
 package collect
 
@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"claude-bloodhounds/internal/feeds"
@@ -63,31 +64,63 @@ func collectBrew(sources Sources, errs *errorList) (snapshot.Brew, error) {
 	return brew, err
 }
 
-// brewUpdatedAt is when Homebrew last checked for updates: the modification time of .git/FETCH_HEAD in the folder brew
-// --repository names, which Homebrew touches at every check and reads to decide whether its automatic update is due. The
-// scan runs brew with that update off, so every version brew outdated compares with is as old as this moment. It is nil
-// when brew --repository fails or names no absolute path, or the file cannot be read.
+// packagesFile matches the files Homebrew downloads its list of formulae and casks into, one per macOS version and
+// processor, and not the ETag or unpacked payload it keeps beside each.
+const packagesFile = "packages.*.jws.json"
+
+// brewUpdatedAt is when Homebrew last refreshed the list of versions brew outdated compares with: the newest
+// modification time among the regular files matching packagesFile in api/internal of the folder brew --cache names.
+// Homebrew sets that time only after a download or revalidation of the list that succeeded. The scan runs brew with its
+// automatic update off, which leaves the list as it is. It is nil without an error when there is no such file, as for a
+// Homebrew that reads its formulae from taps, and nil with one when brew --cache fails or names no absolute path, or the
+// folder cannot be read.
 func brewUpdatedAt(tool run.Tool, errs *errorList) (*string, error) {
 	const collector = "brew.updated_at"
-	answer, ok, err := outputOf(tool, "brew", collector, errs, "--repository")
+	answer, ok, err := outputOf(tool, "brew", collector, errs, "--cache")
 	if err != nil || !ok {
 		return nil, err
 	}
-	repository := strings.TrimSuffix(answer.Stdout, "\n")
-	if !filepath.IsAbs(repository) || strings.ContainsAny(repository, "\n\x00") {
-		errs.add(collector, "brew --repository printed no absolute path")
+	cache := strings.TrimSuffix(answer.Stdout, "\n")
+	if !filepath.IsAbs(cache) || strings.ContainsAny(cache, "\n\x00") {
+		errs.add(collector, "brew --cache printed no absolute path")
 		return nil, nil
 	}
-	info, err := os.Stat(filepath.Join(repository, ".git", "FETCH_HEAD"))
-	if err != nil {
+	unreadable := func(err error) (*string, error) {
 		var failed *fs.PathError
 		if !errors.As(err, &failed) {
 			return nil, err
 		}
-		errs.add(collector, "cannot read when Homebrew last checked for updates: .git/FETCH_HEAD in its folder: "+failed.Err.Error())
+		errs.add(collector, "cannot read when Homebrew last refreshed its list of versions: api/internal in its cache: "+
+			failed.Err.Error())
 		return nil, nil
 	}
-	updated := info.ModTime().UTC().Format(snapshot.TimeFormat)
+	entries, err := os.ReadDir(filepath.Join(cache, "api", "internal"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return unreadable(err)
+	}
+	var newest *time.Time
+	for _, entry := range entries {
+		if matches, _ := filepath.Match(packagesFile, entry.Name()); !matches || !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return unreadable(err)
+		}
+		if modified := info.ModTime(); newest == nil || modified.After(*newest) {
+			newest = &modified
+		}
+	}
+	if newest == nil {
+		return nil, nil
+	}
+	updated := newest.UTC().Format(snapshot.TimeFormat)
 	return &updated, nil
 }
 

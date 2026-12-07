@@ -151,17 +151,17 @@ func namesFormula(full, name string) bool {
 	return full == name || full[strings.LastIndex(full, "/")+1:] == name
 }
 
-// updateCheckLimit is how long after Homebrew's last update check the scan takes a formula brew outdated does not list
-// to have no newer version: the wait Homebrew's automatic update has by default. The scan runs brew with that update
-// off, so brew outdated compares with the versions Homebrew knew of at that check.
-const updateCheckLimit = 24 * time.Hour
+// versionsAgeLimit is how long after Homebrew last refreshed its list of versions the scan takes a formula brew outdated
+// does not list to have no newer version: the wait Homebrew's automatic brew update has by default. The scan runs brew
+// with its automatic update off, so brew outdated compares with the list as it was then.
+const versionsAgeLimit = 24 * time.Hour
 
-// UpdateFirst ends the fix of an advisory whose formula may have a newer version that Homebrew has not learned of.
+// UpdateFirst ends the fix of an advisory whose formula may have a newer version that Homebrew's list does not hold yet.
 const UpdateFirst = "Run `brew update`, then scan again."
 
-// sinceUpdateCheck is how long before the scan Homebrew last checked for updates; known is false when the scan could not
-// tell when that was.
-func sinceUpdateCheck(snap snapshot.Snapshot) (age time.Duration, known bool) {
+// versionsAge is how long before the scan Homebrew last refreshed its list of versions; known is false when the scan
+// could not tell when that was.
+func versionsAge(snap snapshot.Snapshot) (age time.Duration, known bool) {
 	if snap.Brew.UpdatedAt == nil {
 		return 0, false
 	}
@@ -200,9 +200,9 @@ func upgradeAdvice(snap snapshot.Snapshot, name, installed string, fixedVersions
 // fixed by an upgrade since, so it asks for a recheck. The snapshot's list of outdated formulae is nil when brew outdated
 // could not be read.
 //
-// A formula brew outdated does not list has no newer version only as far as Homebrew knew at its last update check. After
-// a check longer ago than updateCheckLimit, or one the scan could not date, the fix asks for brew update instead, for a
-// carried advisory too: not outdated says as little of it then.
+// A formula brew outdated does not list has no newer version only as far as Homebrew's list of versions goes. When
+// Homebrew last refreshed the list longer ago than versionsAgeLimit, or at a moment the scan could not tell, the fix asks
+// for brew update instead, for a carried advisory too: not outdated says as little of it then.
 func upgradeOffer(snap snapshot.Snapshot, name, checkedAt string, reach func(target string) string) (string, *string, *string) {
 	outdated := snap.Brew.Outdated
 	if outdated == nil {
@@ -218,14 +218,14 @@ func upgradeOffer(snap snapshot.Snapshot, name, checkedAt string, reach func(tar
 	}
 	switch {
 	case entry == nil:
-		age, known := sinceUpdateCheck(snap)
+		age, known := versionsAge(snap)
 		switch {
 		case !known:
-			return fmt.Sprintf("The scan could not tell when Homebrew last checked for updates, so it may have a newer version "+
-				"of %s that this scan did not see. %s", name, UpdateFirst), nil, nil
-		case age > updateCheckLimit:
-			return fmt.Sprintf("Homebrew last checked for updates %s ago, so it may have a newer version of %s that this scan "+
-				"did not see. %s", wholeDays(age), name, UpdateFirst), nil, nil
+			return fmt.Sprintf("The scan could not tell when Homebrew last refreshed its list of versions, so it may have a "+
+				"newer version of %s that this scan did not see. %s", name, UpdateFirst), nil, nil
+		case age > versionsAgeLimit:
+			return fmt.Sprintf("Homebrew last refreshed its list of versions %s ago, so it may have a newer version of %s that "+
+				"this scan did not see. %s", wholeDays(age), name, UpdateFirst), nil, nil
 		case checkedAt == notRecheckedHere:
 			return fmt.Sprintf("Carried from an earlier scan; %[1]s is not outdated now, so recheck this advisory once brew vulns "+
 				"checks %[1]s again.", name), nil, nil

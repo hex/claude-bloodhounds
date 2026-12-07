@@ -162,7 +162,7 @@ type App struct {
 }
 
 // Brew is what Homebrew reported. Installed, Outdated and Vulns are nil when unknown or when Homebrew is not present.
-// UpdatedAt is when Homebrew last checked for updates, in TimeFormat, which dates the versions Outdated compares with;
+// UpdatedAt is when Homebrew last refreshed its list of versions, in TimeFormat, which dates what Outdated compares with;
 // it is nil when unknown, when Homebrew is not present, and in a snapshot written before the scan read it.
 type Brew struct {
 	Present   bool        `json:"present"`

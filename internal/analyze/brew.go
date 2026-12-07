@@ -1,6 +1,5 @@
 // ABOUTME: Turns what Homebrew reported into findings: one per advisory brew vulns found, with the upgrade on offer, one
-// ABOUTME: when brew vulns did not check every formula, one when Homebrew's update check is old or unknown, and one listing
-// ABOUTME: the outdated formulae and casks.
+// ABOUTME: when brew vulns did not check every formula, and one listing the outdated formulae and casks.
 package analyze
 
 import (
@@ -8,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"claude-bloodhounds/internal/snapshot"
 )
@@ -21,8 +19,7 @@ var severityWithFix = map[string]string{"CRITICAL": "high", "HIGH": "high", "MED
 const unratedWithFix = "medium"
 
 // brewFindings gives one finding per advisory of a vulnerable formula, then one when brew vulns left formulae unchecked,
-// then one when Homebrew last checked for updates too long ago for its versions to count as current, then one when
-// Homebrew has newer versions of any formula or cask. kevIDs are the CVE ids KEV lists and scores the
+// then one when Homebrew has newer versions of any formula or cask. kevIDs are the CVE ids KEV lists and scores the
 // EPSS scores by CVE id.
 func brewFindings(snap snapshot.Snapshot, kevIDs map[string]bool, scores map[string]float64) []Finding {
 	brew := snap.Brew
@@ -44,9 +41,6 @@ func brewFindings(snap snapshot.Snapshot, kevIDs map[string]bool, scores map[str
 		if !vulns.Complete || len(vulns.Skipped) > 0 || len(vulns.Unscanned) > 0 || len(vulns.OutdatedWithoutSBOM) > 0 {
 			found = append(found, incompleteVulnsFinding(*vulns))
 		}
-	}
-	if age, known := sinceUpdateCheck(snap); !known || age > updateCheckLimit {
-		found = append(found, staleVersionsFinding(snap, age, known))
 	}
 	if len(brew.Outdated) > 0 {
 		var formulae, casks []string
@@ -102,18 +96,6 @@ func incompleteVulnsFinding(vulns snapshot.Vulns) Finding {
 		"Formulae from untrusted taps are skipped until you run `brew trust` on them; the others lack data. "+
 			"brew vulns checks an outdated formula whose installed version it cannot tell against Homebrew's "+
 			"current version; upgrade it for an exact check.")
-}
-
-// staleVersionsFinding says once that Homebrew may have newer versions than the scan saw: its last update check was age
-// before the scan, or at a moment the scan could not tell when known is false.
-func staleVersionsFinding(snap snapshot.Snapshot, age time.Duration, known bool) Finding {
-	evidence := "The scan could not tell when Homebrew last checked for updates."
-	if known {
-		evidence = fmt.Sprintf("Homebrew last checked for updates at %s, %s before this scan.", *snap.Brew.UpdatedAt, wholeDays(age))
-	}
-	return newFinding("coverage:brew-metadata-stale", "coverage", "coverage", "info",
-		"Homebrew's list of versions may be out of date", evidence,
-		"The scan never updates Homebrew, so it sees only the versions Homebrew knew of at its last check. "+UpdateFirst)
 }
 
 // fixWords says where an advisory is fixed: its fixed versions and upstream fix commits, or whether a fix is published.

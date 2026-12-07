@@ -12,7 +12,7 @@ import (
 	"claude-bloodhounds/internal/snapshot"
 )
 
-// scanMoment is when these tests' snapshots were taken and when their Homebrew last checked for updates.
+// scanMoment is when these tests' snapshots were taken and when their Homebrew last refreshed its list of versions.
 var scanMoment = "2026-11-20T09:00:00Z"
 
 // The cases of tests/test_collectors.py's test_the_fix_offers_an_upgrade_only_when_homebrew_has_a_newer_version: upgrading
