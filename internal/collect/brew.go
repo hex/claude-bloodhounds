@@ -64,16 +64,16 @@ func collectBrew(sources Sources, errs *errorList) (snapshot.Brew, error) {
 	return brew, err
 }
 
-// packagesFile matches the files Homebrew downloads its list of formulae and casks into, one per macOS version and
-// processor, and not the ETag or unpacked payload it keeps beside each.
+// packagesFile matches the file Homebrew downloads its list of formulae and casks into, named for the macOS version and
+// processor, and not the ETag or unpacked payload it keeps beside it.
 const packagesFile = "packages.*.jws.json"
 
 // brewUpdatedAt is when Homebrew last refreshed the list of versions brew outdated compares with: the newest
 // modification time among the regular files matching packagesFile in api/internal of the folder brew --cache names.
 // Homebrew sets that time only after a download or revalidation of the list that succeeded. The scan runs brew with its
-// automatic update off, which leaves the list as it is. It is nil without an error when there is no such file, as for a
-// Homebrew that reads its formulae from taps, and nil with one when brew --cache fails or names no absolute path, or the
-// folder cannot be read.
+// automatic update off, which leaves the list as it is unless HOMEBREW_FORCE_API_AUTO_UPDATE is set. It is nil without an
+// error when there is no such file, as for a Homebrew that has only ever read its formulae from taps, and nil with one
+// when brew --cache fails or names no absolute path, or the folder cannot be read.
 func brewUpdatedAt(tool run.Tool, errs *errorList) (*string, error) {
 	const collector = "brew.updated_at"
 	answer, ok, err := outputOf(tool, "brew", collector, errs, "--cache")

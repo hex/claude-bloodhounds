@@ -88,7 +88,8 @@ func TestHomebrewHasNoNewerVersionOnlyWithinADayOfRefreshingItsVersions(t *testi
 	}
 }
 
-// Homebrew keeps the list beside its ETag and its unpacked payload, and keeps one list per macOS version it ran on.
+// Homebrew keeps the list beside its ETag and its unpacked payload, and keeps the list of an earlier macOS version until
+// the next brew update.
 func TestTheVersionsAreAsOldAsTheNewestPackagesFile(t *testing.T) {
 	t.Parallel()
 	c := newUpdateCase(t)
@@ -192,25 +193,43 @@ func TestAZeroWireFindingAsksForBrewUpdateWhenTheVersionsAreOld(t *testing.T) {
 }
 
 // brew vulns did not recheck otherlib on the second scan, so its advisory is carried; Homebrew may still have a newer
-// version than its old list holds.
-func TestACarriedAdvisoryAsksForBrewUpdateWhenTheVersionsAreOld(t *testing.T) {
+// version than its list holds.
+func TestACarriedAdvisoryAsksForBrewUpdateWhenTheVersionsAreOldOrUndated(t *testing.T) {
 	t.Parallel()
-	c := newUpdateCase(t)
-	c.mac.BrewRefreshedVersions(now.Add(-25 * time.Hour))
-	c.scan(now)
-	c.mac.BrewVulns(fakemac.VulnsReport{Skipped: []string{"otherlib"}})
+	for _, tc := range []struct {
+		name string
+		list func(c *scanCase)
+		fix  string
+	}{
+		{"an old list", func(c *scanCase) { c.mac.BrewRefreshedVersions(now.Add(-25 * time.Hour)) },
+			"Homebrew last refreshed its list of versions 1 day ago, so it may have a newer version of otherlib that this " +
+				"scan did not see. Run `brew update`, then scan again."},
+		{"no list", func(c *scanCase) {
+			if err := os.RemoveAll(c.mac.BrewVersionsFolder()); err != nil {
+				c.t.Fatal(err)
+			}
+		}, refreshUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := newUpdateCase(t)
+			tc.list(c)
+			c.scan(now)
+			c.mac.BrewVulns(fakemac.VulnsReport{Skipped: []string{"otherlib"}})
 
-	doc := c.scan(now.Add(time.Hour))
+			doc := c.scan(now.Add(time.Hour))
 
-	carried := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108")
-	if want := "Homebrew last refreshed its list of versions 1 day ago, so it may have a newer version of otherlib that this " +
-		"scan did not see. Run `brew update`, then scan again."; text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != want {
-		t.Errorf("otherlib = carried_from %s, fix %q; want 2026-11-20T09:00:00Z, %q", text(carried.CarriedFrom), carried.Fix, want)
-	}
-	lines := strings.Split(c.markdown(doc, 2), "\n")
-	if want := "Homebrew may have a newer version of these; run `brew update`, then scan again: " +
-		"[otherlib](https://formulae.brew.sh/formula/otherlib) 2.0.0 (1 high)."; !slices.Contains(lines, want) {
-		t.Errorf("the brief lacks the line %q:\n%s", want, strings.Join(lines, "\n"))
+			carried := c.finding(doc, "brew-vuln:otherlib:CVE-2099-0108")
+			if text(carried.CarriedFrom) != "2026-11-20T09:00:00Z" || carried.Fix != tc.fix {
+				t.Errorf("otherlib = carried_from %s, fix %q; want 2026-11-20T09:00:00Z, %q", text(carried.CarriedFrom), carried.Fix,
+					tc.fix)
+			}
+			lines := strings.Split(c.markdown(doc, 2), "\n")
+			if want := "Homebrew may have a newer version of these; run `brew update`, then scan again: " +
+				"[otherlib](https://formulae.brew.sh/formula/otherlib) 2.0.0 (1 high)."; !slices.Contains(lines, want) {
+				t.Errorf("the brief lacks the line %q:\n%s", want, strings.Join(lines, "\n"))
+			}
+		})
 	}
 }
 
