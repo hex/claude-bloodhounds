@@ -198,7 +198,8 @@ func (m *Mac) Called(name string) bool {
 }
 
 // Clean answers as a patched Mac: every setting on, nothing shared, no updates, one process outside Apple's folders
-// listening on 127.0.0.1 only, and Homebrew with two formulae, one cask, nothing outdated and no advisories.
+// listening on 127.0.0.1 only, and Homebrew with two formulae, one cask, nothing outdated, no advisories and a list
+// of versions refreshed at versionsRefreshed.
 func (m *Mac) Clean() {
 	m.RespondFixed("sw_vers", Response{Out: "ProductName:\t\tmacOS\nProductVersion:\t\t27.0\nBuildVersion:\t\t26A100\n"})
 	m.RespondFixed("softwareupdate", Response{Err: "Software Update Tool\n\nFinding available software\nNo new software available.\n"})
@@ -217,6 +218,40 @@ func (m *Mac) Clean() {
 	m.Respond("brew", "list --cask --versions", Response{Out: "example-cask 4.0\n"})
 	m.Respond("brew", "outdated --json=v2 --greedy", Response{Out: `{"formulae": [], "casks": []}`})
 	m.BrewVulns(VulnsReport{})
+	m.BrewRefreshedVersions(versionsRefreshed)
+}
+
+// versionsRefreshed is when a clean fake Mac's Homebrew last refreshed its list of versions: later than any moment a
+// test scans at, so no scan finds the list too old.
+var versionsRefreshed = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// BrewVersionsFolder is the folder Homebrew keeps its downloaded list of versions in, inside the folder the fake brew
+// --cache names.
+func (m *Mac) BrewVersionsFolder() string {
+	return filepath.Join(m.Root, "brew-cache", "api", "internal")
+}
+
+// BrewVersionsFile writes a file of the name given in BrewVersionsFolder, last modified at the moment given.
+func (m *Mac) BrewVersionsFile(name string, at time.Time) {
+	m.t.Helper()
+	path := filepath.Join(m.BrewVersionsFolder(), name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// BrewRefreshedVersions makes brew --cache name a folder inside the root whose packages file was last modified at the
+// moment given, as Homebrew leaves it after downloading or revalidating its list of versions then.
+func (m *Mac) BrewRefreshedVersions(at time.Time) {
+	m.t.Helper()
+	m.BrewVersionsFile("packages.arm64_tahoe.jws.json", at)
+	m.Respond("brew", "--cache", Response{Out: filepath.Join(m.Root, "brew-cache") + "\n"})
 }
 
 // Formula is a formula as brew vulns lists it in findings, with the fields support.py's formula gives it.

@@ -1,14 +1,20 @@
-// ABOUTME: Reads Homebrew: the installed formulae and casks, what brew outdated lists, and the advisories brew vulns finds.
+// ABOUTME: Reads Homebrew: the installed formulae and casks, what brew outdated lists, the advisories brew vulns finds, and
+// ABOUTME: when it last refreshed its list of versions.
 // ABOUTME: A name or version outside its characters is skipped or read as unknown with an error, never quoted as found.
 package collect
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"claude-bloodhounds/internal/feeds"
@@ -51,8 +57,71 @@ func collectBrew(sources Sources, errs *errorList) (snapshot.Brew, error) {
 	if brew.Outdated, err = brewOutdated(*sources.Brew, errs); err != nil {
 		return brew, err
 	}
-	brew.Vulns, err = brewVulns(*sources.Brew, errs)
+	if brew.Vulns, err = brewVulns(*sources.Brew, errs); err != nil {
+		return brew, err
+	}
+	brew.UpdatedAt, err = brewUpdatedAt(*sources.Brew, errs)
 	return brew, err
+}
+
+// packagesFile matches the file Homebrew downloads its list of formulae and casks into, named for the macOS version and
+// processor, and not the ETag or unpacked payload it keeps beside it.
+const packagesFile = "packages.*.jws.json"
+
+// brewUpdatedAt is when Homebrew last refreshed the list of versions brew outdated compares with: the newest
+// modification time among the regular files matching packagesFile in api/internal of the folder brew --cache names.
+// Homebrew sets that time only after a download or revalidation of the list that succeeded. The scan runs brew with its
+// automatic update off, which leaves the list as it is unless HOMEBREW_FORCE_API_AUTO_UPDATE is set. It is nil without an
+// error when there is no such file, as for a Homebrew that has only ever read its formulae from taps, and nil with one
+// when brew --cache fails or names no absolute path, or the folder cannot be read.
+func brewUpdatedAt(tool run.Tool, errs *errorList) (*string, error) {
+	const collector = "brew.updated_at"
+	answer, ok, err := outputOf(tool, "brew", collector, errs, "--cache")
+	if err != nil || !ok {
+		return nil, err
+	}
+	cache := strings.TrimSuffix(answer.Stdout, "\n")
+	if !filepath.IsAbs(cache) || strings.ContainsAny(cache, "\n\x00") {
+		errs.add(collector, "brew --cache printed no absolute path")
+		return nil, nil
+	}
+	unreadable := func(err error) (*string, error) {
+		var failed *fs.PathError
+		if !errors.As(err, &failed) {
+			return nil, err
+		}
+		errs.add(collector, "cannot read when Homebrew last refreshed its list of versions: api/internal in its cache: "+
+			failed.Err.Error())
+		return nil, nil
+	}
+	entries, err := os.ReadDir(filepath.Join(cache, "api", "internal"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return unreadable(err)
+	}
+	var newest *time.Time
+	for _, entry := range entries {
+		if matches, _ := filepath.Match(packagesFile, entry.Name()); !matches || !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return unreadable(err)
+		}
+		if modified := info.ModTime(); newest == nil || modified.After(*newest) {
+			newest = &modified
+		}
+	}
+	if newest == nil {
+		return nil, nil
+	}
+	updated := newest.UTC().Format(snapshot.TimeFormat)
+	return &updated, nil
 }
 
 // validFormula returns name as text when it is text of a formula name's characters; ok is false, with the skipped name

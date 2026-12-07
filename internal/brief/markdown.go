@@ -47,11 +47,13 @@ func plural(count int, one, many string) string {
 
 func homebrewLines(b Brief) []string {
 	lines := []string{"### Homebrew advisories", ""}
-	var upgradable, waiting, others []HomebrewRow
+	var upgradable, unrefreshed, waiting, others []HomebrewRow
 	for _, row := range b.Homebrew {
 		switch {
 		case row.UpgradeTo != nil && *row.UpgradeTo != "":
 			upgradable = append(upgradable, row)
+		case strings.HasSuffix(*row.Fix, analyze.UpdateFirst):
+			unrefreshed = append(unrefreshed, row)
 		case strings.HasPrefix(*row.Fix, noNewer):
 			waiting = append(waiting, row)
 		default:
@@ -71,13 +73,20 @@ func homebrewLines(b Brief) []string {
 		}
 		lines = append(lines, "")
 	}
-	if len(waiting) > 0 {
-		var named []string
-		for _, row := range waiting {
-			named = append(named, fmt.Sprintf("%s %s (%s)", link(row.Formula, row.URL), report.Cell(row.Version),
+	named := func(rows []HomebrewRow) string {
+		var names []string
+		for _, row := range rows {
+			names = append(names, fmt.Sprintf("%s %s (%s)", link(row.Formula, row.URL), report.Cell(row.Version),
 				severitiesText(row)))
 		}
-		lines = append(lines, fmt.Sprintf("Homebrew has no newer version yet, so these stay open: %s.", strings.Join(named, ", ")))
+		return strings.Join(names, ", ")
+	}
+	if len(unrefreshed) > 0 {
+		lines = append(lines, fmt.Sprintf("Homebrew may have a newer version of these; run `brew update`, then scan again: %s.",
+			named(unrefreshed)))
+	}
+	if len(waiting) > 0 {
+		lines = append(lines, fmt.Sprintf("Homebrew has no newer version yet, so these stay open: %s.", named(waiting)))
 	}
 	for _, row := range others {
 		lines = append(lines, fmt.Sprintf("- %s %s (%s): %s", link(row.Formula, row.URL), report.Cell(row.Version),

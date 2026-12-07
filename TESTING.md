@@ -105,6 +105,8 @@ The Claude Code plugins section exists only in the Go build, so its tests have n
 | `internal/scan/plugins_test.go` | A scan writes the plugins of the fake Mac's home folder, and a section it can't read writes null with the "Could not check plugins" finding, whose fix says to rerun the scan, as for an `installed_plugins.json` of version 1, or, for one of version 3, marked `unsupported_format` in `snapshot.json`, that it takes a newer `bloodhounds`. |
 | `internal/report/plugins_test.go` | The exact lines of the section after Machine state: the counts, which count every plugin alike, the synced line or its not-counted line, the skills folder's state, the unreadable-name line, the table's rows, order and flags, a value with a backtick or two kept in its code span, a carriage return, newline, `U+007F`, a C1 control, format character or line or paragraph separator written as an escape so it can't split a row or hide text, the line for no listed plugin and for each blocklist state, the line that says the list may be incomplete when the scan can't list `~/.claude/skills` or a synced folder, and the unknown line. A snapshot the Python wrote gets no section. |
 
+The age of Homebrew's list of versions exists only in the Go build too. `internal/scan/brew_update_test.go` proves that a vulnerable formula `brew outdated` does not list has no newer version only when Homebrew refreshed the list within 24 h, that with an older list its fix gives the whole days and asks for `brew update`, as do a Zero Wire finding's, a carried Zero Wire finding's and a carried advisory's, the last with no list too, that `brew.updated_at` is the newest time among the `packages.*.jws.json` files and ignores the files beside them, that no such file or no `api` folder leaves it null with no failed check, that a failing `brew --cache`, one that prints no absolute path or a file in place of the folder leaves it null with a failed check, each with the same request, that no case adds a coverage finding for the list's age (the failed-check cases keep the usual `coverage:collector:brew.updated_at`), that a formula `brew outdated` lists keeps its upgrade in every case, and that the brief lists the formulae that wait for `brew update` apart from those with nothing newer.
+
 The Zero Wire checks against OSV exist only in the Go build too, so their tests have no Python predecessor.
 
 | File | What it proves |
@@ -145,7 +147,9 @@ runs the band's and the pane's tests, `mods/bloodhounds-band/hooks/register.test
 read, a `bin/bloodhounds` that is missing or whose `data-dir` run rejects, ends in silence, ends with another program's line or with a code it never exits with, a `data-dir` run that times out, a fresh report, a stale one and its Scan button, a quiet one the band hides, a check the scan could not run, which shows the band until a scan finds it suppressed, and one that ran and only skipped some items, which does not, an open Zero Wire match, which keeps the band up on a later scan that finds it unchanged and says how many in red, until Dismiss or a scan that finds it suppressed, Dismiss, a dismissal made in another session and Show band, which undoes it, the pane's Suppress, Upgrade and
 Open Settings buttons, an `open` that fails, and a fingerprint they refuse, the buttons' blue and the plain buttons another surface draws, a brief that fails and that the next poll reads again, a `findings.json` read that fails and that the next poll reads again, a brief that refuses the data folder, which runs again only once `findings.json` changes and gets no Scan button, a brief that carries a link that is not https, a Zero Wire briefing's checks, an affected one in the error color, a check whose verdict or reason label does not fit, a brief whose checks that skipped some items show under their own heading, and briefs whose `partial` is missing, is not a list or holds an entry without text, the
 buttons, and `/bloodhounds`. `internal/brief/band_test.go` holds the mod's schema
-number, brief version and stale age to the ones `bin/bloodhounds` uses.
+number, brief version and stale age to the ones `bin/bloodhounds` uses. `claude plugin test .` also runs the copy of those
+tests in a `build/plugin/` that `scripts/build.sh` left, which fails once `main` has moved past that build: delete
+`build/plugin/`, or build again. `scripts/release.sh` deletes the one it builds.
 
 `tsc -p mods/bloodhounds-band` type-checks the mod once Claude Code has loaded the plugin with
 `claude --plugin-dir .`, which writes the API types into `.claude-plugin/types/`.
@@ -163,10 +167,10 @@ writes `build/plugin/` without a Go build. It checks each refusal's exit code an
 of another version, a `plugin.json` of another version, no `release` branch, a version that is not
 above the `release` tip's (equal, `2026.11.9` against `2026.11.10` and `2026.9.1` against
 `2026.10.1`), a `release` tip whose version is malformed, a `release` branch checked out in another
-worktree, a build that fails, a `bin/SHA256SUMS` that does not match the binary or leaves a binary
+worktree, a build that refuses before it starts, which leaves the `build/plugin/` an earlier build made, a `bin/SHA256SUMS` that does not match the binary or leaves a binary
 out, a file outside `bin/` that differs from main's, a binary that is not executable, an empty folder the
 release commit cannot hold, a tracked dangling link `diff` cannot read, a `release` branch that
 moves while the script runs, and one whose lock file is in the way. For a release, from an annotated tag in a repository that records no file modes,
 it checks the one new commit: its parent, message and files, an executable `bin/bloodhounds`, a tracked file that `.gitignore` matches,
-`main` and the worktree left as they were, and nothing left in `TMPDIR`. It opens no socket and
+`main` and the worktree left as they were, and nothing left in `TMPDIR`, and `build/bin/` with no `build/plugin/`, which a refusal after the build removes too. It opens no socket and
 pushes nothing.

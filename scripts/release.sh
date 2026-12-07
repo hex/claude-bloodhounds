@@ -78,13 +78,17 @@ if [[ $'\n'$worktrees$'\n' == *$'\nbranch refs/heads/release\n'* ]]; then
     refuse 'the release branch is checked out in another worktree'
 fi
 
-# build.sh's summary goes to stderr, so stdout holds only the release line.
-scripts/build.sh >&2
-
 work=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-git_dir=$(git rev-parse --absolute-git-dir)
+# build.sh's summary goes to stderr, so stdout holds only the release line.
+scripts/build.sh >&2
 plugin_tree=$(pwd)/build/plugin
+# The build/plugin this run built goes when the script ends, whether the release succeeds or not: left
+# behind, its copy of main's tests runs in claude plugin test beside the mod's own and fails once main moves on.
+# A build that refuses before it starts leaves alone the one an earlier build made.
+trap 'rm -rf -- "$work" "$plugin_tree"' EXIT
+
+git_dir=$(git rev-parse --absolute-git-dir)
 # A separate index takes build/plugin as it is, ignored files included, and leaves main's index alone.
 # core.fileMode=true keeps the executable bits where the repository records none.
 GIT_INDEX_FILE=$work/index git -c core.fileMode=true -C "$plugin_tree" --git-dir="$git_dir" \

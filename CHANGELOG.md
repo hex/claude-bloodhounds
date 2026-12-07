@@ -4,6 +4,12 @@ Notable changes to claude-bloodhounds, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow
 `YYYY.M.BUILD`, and `BUILD` resets each month.
 
+## 2026.12.2
+
+### Changed
+- A vulnerable formula that `brew outdated` does not list reads "Homebrew has no newer version yet" only when Homebrew refreshed its list of versions within the 24 h before the scan. The scan runs `brew` with its automatic update off and never runs `brew update`, so with an older list Homebrew may have a newer version that the scan did not see. Homebrew refreshes the list by itself only when you run a command such as `brew install` or `brew upgrade`, and never with `HOMEBREW_NO_AUTO_UPDATE` set. The scan now reads when that was, from the newest modification time among the `api/internal/packages.*.jws.json` files in the folder `brew --cache` names, and writes it to `snapshot.json` as `brew.updated_at`; the file stays schema 3. The key is null when there is no such file, as for a Homebrew that has only ever read its formulae from taps, and null with a failed `brew.updated_at` check when `brew --cache` fails or the scan can't read the folder. When the list is over 24 h old, or the scan can't tell its age, the fix says how many days ago Homebrew refreshed it and to run `brew update`, then scan again. An advisory or Zero Wire finding carried from an earlier scan gets the same fix. The brief lists those formulae on their own line, apart from the ones with no newer version, and never offers them.
+- `scripts/release.sh` deletes the `build/plugin/` its build made when it ends, whether it made the release commit or refused after the build. A copy left there held `main`'s band tests, which `claude plugin test .` also ran and which failed once `main` moved past that build.
+
 ## 2026.12.1
 
 ### Added

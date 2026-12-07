@@ -50,7 +50,7 @@ func TestAbsentBrewGivesNoBrewFindings(t *testing.T) {
 
 	doc := c.scan(now)
 
-	want := map[string]any{"present": false, "installed": nil, "outdated": nil, "vulns": nil}
+	want := map[string]any{"present": false, "installed": nil, "outdated": nil, "vulns": nil, "updated_at": nil}
 	if got := c.snapshot()["brew"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("brew = %v, want %v", got, want)
 	}

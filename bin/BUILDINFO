@@ -1,5 +1,5 @@
-Commit: 758d3e8634048e06dc3051f314e4d245de94fd62
-Go: go1.27.3
+Commit: c50b0d433f3d16b3394e3ff5475c4617fcf13479
+Go: go1.27.4
 Clang: Apple clang version 21.0.0 (clang-2100.4.1.1)
 Xcode: 27.2 (27B52)
 macOS SDK: 27.2

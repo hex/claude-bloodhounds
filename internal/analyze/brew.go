@@ -34,7 +34,7 @@ func brewFindings(snap snapshot.Snapshot, kevIDs map[string]bool, scores map[str
 				checkedAt = checkedAtCurrent
 			}
 			for _, advisory := range item.Vulnerabilities {
-				fix, upgradeTo, upgrade := upgradeAdvice(brew.Outdated, item.Formula, item.Version, advisory.FixedVersions, checkedAt)
+				fix, upgradeTo, upgrade := upgradeAdvice(snap, item.Formula, item.Version, advisory.FixedVersions, checkedAt)
 				found = append(found, brewVulnFinding(item, advisory, fix, upgradeTo, upgrade, kevIDs, scores))
 			}
 		}
