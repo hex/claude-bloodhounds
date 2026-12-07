@@ -201,7 +201,8 @@ func upgradeAdvice(snap snapshot.Snapshot, name, installed string, fixedVersions
 // could not be read.
 //
 // A formula brew outdated does not list has no newer version only as far as Homebrew knew at its last update check. After
-// a check longer ago than updateCheckLimit, or one the scan could not date, the fix asks for brew update instead.
+// a check longer ago than updateCheckLimit, or one the scan could not date, the fix asks for brew update instead, for a
+// carried advisory too: not outdated says as little of it then.
 func upgradeOffer(snap snapshot.Snapshot, name, checkedAt string, reach func(target string) string) (string, *string, *string) {
 	outdated := snap.Brew.Outdated
 	if outdated == nil {
@@ -216,9 +217,6 @@ func upgradeOffer(snap snapshot.Snapshot, name, checkedAt string, reach func(tar
 		}
 	}
 	switch {
-	case entry == nil && checkedAt == notRecheckedHere:
-		return fmt.Sprintf("Carried from an earlier scan; %[1]s is not outdated now, so recheck this advisory once brew vulns "+
-			"checks %[1]s again.", name), nil, nil
 	case entry == nil:
 		age, known := sinceUpdateCheck(snap)
 		switch {
@@ -228,6 +226,9 @@ func upgradeOffer(snap snapshot.Snapshot, name, checkedAt string, reach func(tar
 		case age > updateCheckLimit:
 			return fmt.Sprintf("Homebrew last checked for updates %s ago, so it may have a newer version of %s that this scan "+
 				"did not see. %s", wholeDays(age), name, UpdateFirst), nil, nil
+		case checkedAt == notRecheckedHere:
+			return fmt.Sprintf("Carried from an earlier scan; %[1]s is not outdated now, so recheck this advisory once brew vulns "+
+				"checks %[1]s again.", name), nil, nil
 		}
 		return fmt.Sprintf("Homebrew has no newer version of %s yet. Remove it if you do not need it.", name), nil, nil
 	case entry.Pinned:
